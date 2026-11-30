@@ -94,6 +94,12 @@ pub struct ScoreboardRowResponse {
     pub solves: i64,
     /// Challenges this competitor has solved, under the scoreboard's concealment rules.
     pub solved_challenge_ids: Vec<Uuid>,
+    /// Challenges this competitor solved first among the solves this board shows.
+    pub first_blood_ids: Vec<Uuid>,
+    /// Challenges this competitor solved second among the solves this board shows.
+    pub second_blood_ids: Vec<Uuid>,
+    /// Challenges this competitor solved third among the solves this board shows.
+    pub third_blood_ids: Vec<Uuid>,
     /// Earliest-to-reach tie-break timestamp.
     pub reached_at: DateTime<Utc>,
 }
@@ -750,6 +756,9 @@ impl ScoreboardRowResponse {
             score: row.score,
             solves: row.solves,
             solved_challenge_ids: row.solved_challenge_ids,
+            first_blood_ids: row.first_blood_ids,
+            second_blood_ids: row.second_blood_ids,
+            third_blood_ids: row.third_blood_ids,
             reached_at: row.reached_at,
         }
     }

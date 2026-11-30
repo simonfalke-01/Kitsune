@@ -2985,6 +2985,14 @@
             "description": "`user` or `team`.",
             "type": "string"
           },
+          "first_blood_ids": {
+            "description": "Challenges this competitor solved first among the solves this board shows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "name": {
             "description": "Public display name.",
             "type": "string"
@@ -3004,6 +3012,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "second_blood_ids": {
+            "description": "Challenges this competitor solved second among the solves this board shows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "solved_challenge_ids": {
             "description": "Challenges this competitor has solved, under the scoreboard's concealment rules.",
             "items": {
@@ -3016,6 +3032,14 @@
             "description": "Accepted challenge solve count.",
             "format": "int64",
             "type": "integer"
+          },
+          "third_blood_ids": {
+            "description": "Challenges this competitor solved third among the solves this board shows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -3026,6 +3050,9 @@
           "score",
           "solves",
           "solved_challenge_ids",
+          "first_blood_ids",
+          "second_blood_ids",
+          "third_blood_ids",
           "reached_at"
         ],
         "type": "object"

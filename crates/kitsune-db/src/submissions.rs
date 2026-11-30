@@ -200,6 +200,12 @@ pub struct ScoreboardRowRecord {
     pub solves: i64,
     /// Challenges solved under the same concealment rules as the score.
     pub solved_challenge_ids: Vec<Uuid>,
+    /// Challenges this competitor solved first among visible solves.
+    pub first_blood_ids: Vec<Uuid>,
+    /// Challenges this competitor solved second among visible solves.
+    pub second_blood_ids: Vec<Uuid>,
+    /// Challenges this competitor solved third among visible solves.
+    pub third_blood_ids: Vec<Uuid>,
     /// Tie-break instant.
     pub reached_at: DateTime<Utc>,
 }
@@ -571,6 +577,31 @@ impl SubmissionRepository {
         let rows = sqlx::query_as!(
             ScoreboardRowRecord,
             r#"
+            WITH eligible AS (
+                SELECT se.*
+                FROM score_entries se
+                WHERE se.event_id = $1
+                  AND ($2 OR NOT se.hidden_by_freeze)
+                  AND ($3::uuid IS NULL OR se.division_id = $3)
+                  AND NOT (se.reason ? 'reversal')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM score_entries reversal
+                      WHERE reversal.event_id = se.event_id
+                        AND reversal.reason->'reversal'->>'entry_sequence' = se.sequence::text
+                  )
+            ), placed AS (
+                -- Solve order per challenge among visible entries: places 1 to 3 are the bloods.
+                SELECT
+                    team_id,
+                    user_id,
+                    (reason->'solve'->>'challenge_id')::uuid AS challenge_id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY reason->'solve'->>'challenge_id'
+                        ORDER BY occurred_at, sequence
+                    ) AS place
+                FROM eligible
+                WHERE reason ? 'solve'
+            )
             SELECT
                 CASE WHEN se.team_id IS NULL THEN 'user' ELSE 'team' END AS "competitor_kind!",
                 COALESCE(se.team_id, se.user_id) AS "competitor_id!",
@@ -582,19 +613,28 @@ impl SubmissionRepository {
                         FILTER (WHERE se.reason ? 'solve'),
                     '{}'
                 ) AS "solved_challenge_ids!",
+                ARRAY(
+                    SELECT p.challenge_id FROM placed p
+                    WHERE p.place = 1
+                      AND p.team_id IS NOT DISTINCT FROM se.team_id
+                      AND p.user_id IS NOT DISTINCT FROM se.user_id
+                ) AS "first_blood_ids!",
+                ARRAY(
+                    SELECT p.challenge_id FROM placed p
+                    WHERE p.place = 2
+                      AND p.team_id IS NOT DISTINCT FROM se.team_id
+                      AND p.user_id IS NOT DISTINCT FROM se.user_id
+                ) AS "second_blood_ids!",
+                ARRAY(
+                    SELECT p.challenge_id FROM placed p
+                    WHERE p.place = 3
+                      AND p.team_id IS NOT DISTINCT FROM se.team_id
+                      AND p.user_id IS NOT DISTINCT FROM se.user_id
+                ) AS "third_blood_ids!",
                 MAX(se.occurred_at) AS "reached_at!"
-            FROM score_entries se
+            FROM eligible se
             LEFT JOIN teams t ON t.id = se.team_id
             LEFT JOIN users u ON u.id = se.user_id
-            WHERE se.event_id = $1
-              AND ($2 OR NOT se.hidden_by_freeze)
-              AND ($3::uuid IS NULL OR se.division_id = $3)
-              AND NOT (se.reason ? 'reversal')
-              AND NOT EXISTS (
-                  SELECT 1 FROM score_entries reversal
-                  WHERE reversal.event_id = se.event_id
-                    AND reversal.reason->'reversal'->>'entry_sequence' = se.sequence::text
-              )
             GROUP BY se.team_id,se.user_id,t.name,u.display_name
             ORDER BY SUM(se.points) DESC,MAX(se.occurred_at),COALESCE(se.team_id, se.user_id)
             "#,

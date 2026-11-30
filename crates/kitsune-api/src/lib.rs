@@ -4233,6 +4233,13 @@ mod tests {
                 .len(),
             4
         );
+        assert_eq!(
+            board["rows"][0]["first_blood_ids"]
+                .as_array()
+                .expect("first blood ids")
+                .len(),
+            4
+        );
 
         let competitor_profile = Request::builder()
             .uri(format!(

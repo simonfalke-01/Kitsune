@@ -2578,6 +2578,8 @@ export interface components {
             competitor_id: string;
             /** @description `user` or `team`. */
             competitor_kind: string;
+            /** @description Challenges this competitor solved first among the solves this board shows. */
+            first_blood_ids: string[];
             /** @description Public display name. */
             name: string;
             /** @description One-based public rank. */
@@ -2592,6 +2594,8 @@ export interface components {
              * @description Visible score total.
              */
             score: number;
+            /** @description Challenges this competitor solved second among the solves this board shows. */
+            second_blood_ids: string[];
             /** @description Challenges this competitor has solved, under the scoreboard's concealment rules. */
             solved_challenge_ids: string[];
             /**
@@ -2599,6 +2603,8 @@ export interface components {
              * @description Accepted challenge solve count.
              */
             solves: number;
+            /** @description Challenges this competitor solved third among the solves this board shows. */
+            third_blood_ids: string[];
         };
         /** @description Scoring configuration. */
         ScoringInput: {
