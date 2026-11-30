@@ -13,6 +13,7 @@ import { useChallengePresence } from './use-challenge-presence';
 import { challengeDetailTab, challengeWorkspacePath } from './challenge-workspace-memory';
 import { ChallengeWorkspace } from './challenge-workspace';
 import { useEvent } from '@/app/event-context';
+import { useEventStanding } from '@/app/event-standing-context';
 import { useRealtime } from '@/app/realtime-context';
 import { useSession } from '@/app/session-context';
 import { Alert, Button, EmptyState, Skeleton } from '@/components/ui';
@@ -33,6 +34,7 @@ export function ChallengeBoard() {
   } = useEvent();
   const { status: realtimeStatus } = useRealtime();
   const { can, isAuthenticated, session } = useSession();
+  const { self: standingSelf } = useEventStanding();
   const resolvedPathname = pathname;
   const resolvedSearchParams = searchParams.toString();
   const requestedChallengeId = challengeSelection(new URLSearchParams(resolvedSearchParams));
@@ -107,11 +109,12 @@ export function ChallengeBoard() {
       actions={actions}
       challenges={challenges}
       currentCompetitor={{
-        id: session?.user.id ?? 'kitsune-labs',
-        name: session?.user.display_name ?? 'Kitsune Labs'
+        id: standingSelf?.id ?? session?.user.id ?? 'kitsune-labs',
+        name: standingSelf?.name ?? session?.user.display_name ?? 'Kitsune Labs'
       }}
       eventId={eventId}
       eventName={eventName}
+      isDemo={isDemo}
       eventStartedAt={isDemo ? '2026-07-26T04:00:00Z' : selectedEvent?.starts_at}
       getChallengeHref={(challengeId, tab) => {
         return challengeWorkspacePath(

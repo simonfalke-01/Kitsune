@@ -4,12 +4,13 @@ import { LogOut, Menu as MenuIcon, Moon, Sun } from 'lucide-react';
 import type { Selection } from 'react-aria-components';
 import { usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 
 import { useEvent } from '@/app/event-context';
+import { type EventStandingSummary, useEventStanding } from '@/app/event-standing-context';
 import { useSession } from '@/app/session-context';
 import { useTheme } from '@/app/theme-context';
-import { NavigationEventStatus } from '@/components/layout/navigation-event-status';
+import { EventStanding } from '@/components/layout/event-standing';
 import { NotificationCenter } from '@/components/notifications';
 import {
   IconButton,
@@ -17,6 +18,7 @@ import {
   Menu,
   MenuTrigger,
   NavigationLink,
+  Progress,
   SkipLink,
   showToast,
   ToastRegion,
@@ -25,18 +27,26 @@ import {
   type MenuSectionConfig
 } from '@/components/ui';
 import { cx, focusTargetRing } from '@/components/ui/styles';
+import { challengeProgress, createChallengeExperience } from '@/lib/challenges';
 import { publicDemoEventName } from '@/lib/events';
 
 interface AppShellProps {
   children: ReactNode;
 }
 
+export interface EventTrailProgress {
+  solved: number;
+  total: number;
+}
+
 interface AppHeaderProps {
+  actions?: ReactNode;
   appearance?: 'global' | 'workspace';
   brandLabel?: string;
-  children?: ReactNode;
-  footer?: ReactNode;
+  fallbackStanding?: EventStandingSummary | null;
   menuSections?: readonly MenuSectionConfig[];
+  progress?: EventTrailProgress | null;
+  status?: ReactNode;
 }
 
 interface NavigationItem {
@@ -77,13 +87,17 @@ function firstSelectedKey(keys: Selection): string | null {
 }
 
 export function AppHeader({
+  actions,
   appearance = 'global',
   brandLabel = 'Kitsune',
-  children,
-  footer,
-  menuSections = []
+  fallbackStanding = null,
+  menuSections = [],
+  progress = null,
+  status
 }: AppHeaderProps) {
   const pathname = usePathname();
+  const { standing: liveStanding } = useEventStanding();
+  const standing = liveStanding ?? fallbackStanding;
   const router = useRouter();
   const { can, isAuthenticated, logout } = useSession();
   const { isDark, setPreference } = useTheme();
@@ -145,57 +159,74 @@ export function AppHeader({
             </NavigationLink>
           ))}
         </nav>
-        {children ? <div className="min-w-0 flex-1">{children}</div> : <div className="flex-1" />}
-        <NotificationCenter />
-        <TooltipTrigger>
-          <IconButton
-            label={isDark ? 'Use light theme' : 'Use dark theme'}
-            onPress={() => {
-              setPreference(isDark ? 'light' : 'dark');
-            }}
-          >
-            {isDark ? (
-              <Sun aria-hidden className="size-4" />
-            ) : (
-              <Moon aria-hidden className="size-4" />
-            )}
-          </IconButton>
-          <Tooltip>{isDark ? 'Use light theme' : 'Use dark theme'}</Tooltip>
-        </TooltipTrigger>
-        {isAuthenticated ? (
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-6">
+          {status}
+          {standing ? <EventStanding standing={standing} /> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {actions}
+          <NotificationCenter />
           <TooltipTrigger>
             <IconButton
-              label="Sign out"
+              label={isDark ? 'Use light theme' : 'Use dark theme'}
               onPress={() => {
-                void logout().then((signedOut) => {
-                  if (signedOut) {
-                    router.replace('/login');
-                    router.refresh();
-                    return;
-                  }
-
-                  showToast({
-                    title: 'Sign out failed',
-                    tone: 'danger'
-                  });
-                });
+                setPreference(isDark ? 'light' : 'dark');
               }}
             >
-              <LogOut aria-hidden className="size-4" />
+              {isDark ? (
+                <Sun aria-hidden className="size-4" />
+              ) : (
+                <Moon aria-hidden className="size-4" />
+              )}
             </IconButton>
-            <Tooltip>Sign out</Tooltip>
+            <Tooltip>{isDark ? 'Use light theme' : 'Use dark theme'}</Tooltip>
           </TooltipTrigger>
-        ) : null}
+          {isAuthenticated ? (
+            <TooltipTrigger>
+              <IconButton
+                label="Sign out"
+                onPress={() => {
+                  void logout().then((signedOut) => {
+                    if (signedOut) {
+                      router.replace('/login');
+                      router.refresh();
+                      return;
+                    }
+
+                    showToast({
+                      title: 'Sign out failed',
+                      tone: 'danger'
+                    });
+                  });
+                }}
+              >
+                <LogOut aria-hidden className="size-4" />
+              </IconButton>
+              <Tooltip>Sign out</Tooltip>
+            </TooltipTrigger>
+          ) : null}
+        </div>
       </div>
-      {footer}
+      {progress ? (
+        <Progress
+          appearance="trail"
+          label="Event solve progress"
+          maxValue={Math.max(progress.total, 1)}
+          value={progress.solved}
+        />
+      ) : null}
     </header>
   );
 }
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { events, selectEvent, selectedEvent } = useEvent();
+  const { challenges, events, selectEvent, selectedEvent } = useEvent();
   const { isAuthenticated, session } = useSession();
+  const progress = useMemo(
+    () => challengeProgress(challenges.map((challenge) => createChallengeExperience(challenge))),
+    [challenges]
+  );
   const isDemo = !isAuthenticated || !session;
   const isChallengeWorkspace = pathname === '/challenges';
   const eventName = isDemo ? publicDemoEventName : (selectedEvent?.name ?? 'Kitsune');
@@ -231,13 +262,11 @@ export function AppShell({ children }: AppShellProps) {
       <SkipLink href="#main-content" placement="global">
         Skip to content
       </SkipLink>
-      <AppHeader brandLabel={eventName} menuSections={eventSections}>
-        {!isChallengeWorkspace && !isDemo && selectedEvent ? (
-          <div className="hidden min-w-0 justify-end sm:flex">
-            <NavigationEventStatus event={selectedEvent} userId={session.user.id} />
-          </div>
-        ) : null}
-      </AppHeader>
+      <AppHeader
+        brandLabel={eventName}
+        menuSections={eventSections}
+        progress={isDemo || !selectedEvent ? null : progress}
+      />
       <main
         id="main-content"
         className={cx(

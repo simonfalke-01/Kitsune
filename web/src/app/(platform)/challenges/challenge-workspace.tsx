@@ -61,6 +61,7 @@ export interface ChallengeWorkspaceProps {
   currentCompetitor: ChallengeCompetitorStub;
   eventId: string;
   eventName: string;
+  isDemo?: boolean;
   eventStartedAt?: string | null;
   firstBloodEdgeColor?: FirstBloodEdgeColor;
   firstBloodHighlightColor?: FirstBloodHighlightColor;
@@ -122,6 +123,7 @@ export function ChallengeWorkspace({
   currentCompetitor,
   eventId,
   eventName,
+  isDemo = false,
   eventStartedAt,
   firstBloodEdgeColor = challengePresentationSettingsStub.firstBloodEdgeColor,
   firstBloodHighlightColor = challengePresentationSettingsStub.firstBloodHighlightColor,
@@ -211,13 +213,21 @@ export function ChallengeWorkspace({
 
     return next;
   }, [baseSolveContexts, currentCompetitor, optimisticSolveTimes]);
-  const standing = useMemo(() => {
-    return createChallengeEventStandingStub({
+  const demoStanding = useMemo(() => {
+    const stub = createChallengeEventStandingStub({
       challenges: displayedChallenges,
       currentCompetitor,
       eventId,
       eventStartedAt
     });
+
+    return {
+      rank: stub.rank,
+      score: stub.nearbyStandings.find((entry) => entry.isSelf)?.points ?? 0,
+      scoreSeries: stub.scoreSeries,
+      solves: displayedChallenges.filter((challenge) => challenge.solved).length,
+      totalCompetitors: stub.totalCompetitors
+    };
   }, [currentCompetitor, displayedChallenges, eventId, eventStartedAt]);
   const selectedChallenge =
     displayedChallenges.find((challenge) => challenge.id === immediateSelectedChallengeId) ?? null;
@@ -535,7 +545,7 @@ export function ChallengeWorkspace({
         eventName={eventName}
         isShortcutHelpOpen={isShortcutHelpOpen}
         onShortcutHelpOpenChange={setIsShortcutHelpOpen}
-        standing={standing}
+        demoStanding={isDemo ? demoStanding : null}
         presenceStatus={presenceStatus}
         realtimeStatus={realtimeStatus}
       />

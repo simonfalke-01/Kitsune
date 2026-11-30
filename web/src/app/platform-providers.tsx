@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { EventProvider } from './event-context';
+import { EventStandingProvider } from './event-standing-context';
 import { RealtimeProvider } from './realtime-context';
 import { SessionProvider } from './session-context';
 import type { ChallengeSummary, EventSummary, Session } from '@/lib/api/client';
@@ -30,7 +31,7 @@ export function PlatformProviders({
           initialEvents={initialEvents}
           initialSelectedEventId={initialSelectedEventId}
         >
-          {children}
+          <EventStandingProvider>{children}</EventStandingProvider>
         </EventProvider>
       </RealtimeProvider>
     </SessionProvider>

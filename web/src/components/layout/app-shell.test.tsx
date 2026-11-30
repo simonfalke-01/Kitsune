@@ -28,11 +28,28 @@ interface EventFixture {
 
 const navigationMocks = vi.hoisted(() => ({
   eventContext: {
+    challenges: [] as unknown[],
     events: [] as EventFixture[],
     selectEvent: vi.fn(),
     selectedEvent: null as EventFixture | null
   },
-  pathname: '/overview'
+  pathname: '/overview',
+  standing: null as null | {
+    rank: number;
+    score: number;
+    scoreSeries: null;
+    solves: number;
+    totalCompetitors: number;
+  }
+}));
+
+vi.mock('@/app/event-standing-context', () => ({
+  useEventStanding: () => ({
+    rows: [],
+    self: null,
+    standing: navigationMocks.standing,
+    status: navigationMocks.standing ? 'ready' : 'idle'
+  })
 }));
 
 vi.mock('@/app/event-context', () => ({
@@ -61,6 +78,7 @@ vi.mock('next/navigation', () => ({
 
 beforeEach(() => {
   navigationMocks.pathname = '/overview';
+  navigationMocks.standing = null;
   navigationMocks.eventContext.events = [];
   navigationMocks.eventContext.selectedEvent = null;
   navigationMocks.eventContext.selectEvent = vi.fn();
@@ -246,7 +264,7 @@ describe('AppHeader', () => {
     ]);
   });
 
-  it('shows the compact event status for signed-in players outside the challenge workspace', async () => {
+  it('shows the same rank readout and solve rail on every route', () => {
     navigationMocks.eventContext.events = [{ id: 'event-a', name: 'Foxden Invitational' }];
     navigationMocks.eventContext.selectedEvent = {
       id: 'event-a',
@@ -254,18 +272,32 @@ describe('AppHeader', () => {
       participation: 'individual',
       state: 'live'
     };
+    navigationMocks.standing = {
+      rank: 4,
+      score: 900,
+      scoreSeries: null,
+      solves: 3,
+      totalCompetitors: 55
+    };
 
-    render(
-      <ThemeProvider>
-        <SessionProvider initialSession={sessionFixture}>
-          <AppShell>
-            <span>Overview content</span>
-          </AppShell>
-        </SessionProvider>
-      </ThemeProvider>
-    );
+    for (const pathname of ['/overview', '/scoreboard', '/team', '/admin']) {
+      navigationMocks.pathname = pathname;
+      const view = render(
+        <ThemeProvider>
+          <SessionProvider initialSession={sessionFixture}>
+            <AppShell>
+              <span>Content</span>
+            </AppShell>
+          </SessionProvider>
+        </ThemeProvider>
+      );
+      const banner = screen.getByRole('banner');
 
-    expect(screen.getByText('Live now')).toBeVisible();
-    expect(await screen.findByText('Standing unavailable')).toBeVisible();
+      expect(within(banner).getByRole('group', { name: 'Rank 4 of 55' })).toBeInTheDocument();
+      expect(
+        within(banner).getByRole('progressbar', { name: 'Event solve progress' })
+      ).toBeInTheDocument();
+      view.unmount();
+    }
   });
 });
