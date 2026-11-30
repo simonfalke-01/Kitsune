@@ -233,6 +233,8 @@ export function AppShell({ children }: AppShellProps) {
   );
   const isDemo = !isAuthenticated || !session;
   const isChallengeWorkspace = pathname === '/challenges';
+  // Full-bleed routes are their own surface from the small breakpoint: no inset inside the card.
+  const isFullBleed = pathname === '/scoreboard';
   const mainRef = useRef<HTMLElement>(null);
 
   // The content island owns scrolling and persists across routes, so each route starts at its top.
@@ -280,7 +282,10 @@ export function AppShell({ children }: AppShellProps) {
           focusTargetRing,
           isChallengeWorkspace
             ? 'min-h-0 w-full flex-1 overflow-hidden p-3'
-            : 'kitsune-scroll-region m-3 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-md bg-surface-raised p-4 sm:p-6 lg:p-8'
+            : cx(
+                'kitsune-scroll-region m-3 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-md bg-surface-raised p-4',
+                isFullBleed ? 'sm:overflow-hidden sm:p-0' : 'sm:p-6 lg:p-8'
+              )
         )}
         data-scroll-region={isChallengeWorkspace ? undefined : ''}
         ref={mainRef}

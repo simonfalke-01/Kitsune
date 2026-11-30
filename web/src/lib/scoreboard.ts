@@ -1,19 +1,19 @@
 import type { ScoreboardRow } from './api/client';
 
-export type ScoreboardViewKind = 'rankings' | 'matrix';
+/** Score-history rank window fetched at once; row sparklines load page by page as rows scroll in. */
+export const scoreHistoryPageSize = 25;
+
+export function scoreHistoryPage(rank: number): number {
+  return Math.max(0, Math.floor((rank - 1) / scoreHistoryPageSize));
+}
+
 export type ScoreboardSortKind = 'rank' | 'score' | 'solves' | 'name';
 
 export interface ScoreboardUrlState {
   divisionId: string | null;
   search: string;
   sort: ScoreboardSortKind;
-  view: ScoreboardViewKind;
 }
-
-export const scoreboardViewOptions: readonly { id: ScoreboardViewKind; label: string }[] = [
-  { id: 'rankings', label: 'Rankings' },
-  { id: 'matrix', label: 'Matrix' }
-];
 
 export const scoreboardSortOptions: readonly { id: ScoreboardSortKind; label: string }[] = [
   { id: 'rank', label: 'Rank' },
@@ -21,10 +21,6 @@ export const scoreboardSortOptions: readonly { id: ScoreboardSortKind; label: st
   { id: 'solves', label: 'Solves' },
   { id: 'name', label: 'Name' }
 ];
-
-export function parseScoreboardView(value: string | null): ScoreboardViewKind {
-  return value === 'matrix' ? 'matrix' : 'rankings';
-}
 
 export function parseScoreboardSort(value: string | null): ScoreboardSortKind {
   return value === 'score' || value === 'solves' || value === 'name' ? value : 'rank';
@@ -80,8 +76,7 @@ export function parseScoreboardUrlState(searchParams: URLSearchParams): Scoreboa
   return {
     divisionId,
     search: scoreboardSearchIsActive(search) ? search : '',
-    sort: parseScoreboardSort(searchParams.get('sort')),
-    view: parseScoreboardView(searchParams.get('view'))
+    sort: parseScoreboardSort(searchParams.get('sort'))
   };
 }
 

@@ -42,6 +42,10 @@ const rows: ScoreboardRow[] = [
     rank: 1,
     reached_at: '2026-07-23T10:00:00Z',
     score: 900,
+    solved_challenge_ids: ['challenge-web', 'challenge-pwn'],
+    first_blood_ids: [],
+    second_blood_ids: [],
+    third_blood_ids: [],
     solves: 2
   },
   {
@@ -51,6 +55,10 @@ const rows: ScoreboardRow[] = [
     rank: 2,
     reached_at: '2026-07-23T10:05:00Z',
     score: 150,
+    solved_challenge_ids: ['challenge-web'],
+    first_blood_ids: [],
+    second_blood_ids: [],
+    third_blood_ids: [],
     solves: 1
   }
 ];
@@ -63,45 +71,33 @@ describe('buildScoreboardMatrix', () => {
     expect(matrix.challenges.map((entry) => entry.points)).toEqual([150, 500, 400]);
   });
 
-  it('matches each competitor solve count and stays deterministic', () => {
-    const first = buildScoreboardMatrix(challenges, rows);
-    const second = buildScoreboardMatrix(challenges, rows);
+  it('marks exactly the challenges each competitor solved', () => {
+    const matrix = buildScoreboardMatrix(challenges, rows);
 
-    expect(first.solvedByCompetitor.get('team-1')?.size).toBe(2);
-    expect(first.solvedByCompetitor.get('user-1')?.size).toBe(1);
-    expect(first.solveCountByChallenge.get('challenge-web')).toBe(
-      [...first.solvedByCompetitor.values()].filter((solved) => solved.has('challenge-web')).length
+    expect(matrix.solvedByCompetitor.get('team-1')).toEqual(
+      new Set(['challenge-web', 'challenge-pwn'])
     );
-
-    for (const [competitorId, solved] of first.solvedByCompetitor) {
-      expect([...solved]).toEqual([...second.solvedByCompetitor.get(competitorId)!]);
-    }
+    expect(matrix.solvedByCompetitor.get('user-1')).toEqual(new Set(['challenge-web']));
+    expect(matrix.solveCountByChallenge.get('challenge-web')).toBe(2);
+    expect(matrix.solveCountByChallenge.get('challenge-crypto')).toBe(0);
   });
 
-  it('clamps solve counts to the published challenge count', () => {
-    const exaggerated = buildScoreboardMatrix(challenges, [
-      {
-        competitor_id: 'team-1',
-        competitor_kind: 'team',
-        name: 'Foxden',
-        rank: 1,
-        reached_at: '2026-07-23T10:00:00Z',
-        score: 900,
-        solves: 99
-      },
-      {
-        competitor_id: 'user-1',
-        competitor_kind: 'user',
-        name: 'Rei',
-        rank: 2,
-        reached_at: '2026-07-23T10:05:00Z',
-        score: 150,
-        solves: 0
-      }
+  it('records blood places per competitor', () => {
+    const matrix = buildScoreboardMatrix(challenges, [
+      { ...rows[0]!, first_blood_ids: ['challenge-pwn'], third_blood_ids: ['challenge-web'] }
     ]);
 
-    expect(exaggerated.solvedByCompetitor.get('team-1')?.size).toBe(3);
-    expect(exaggerated.solvedByCompetitor.get('user-1')).toEqual(new Set());
+    expect(matrix.bloodByCompetitor.get('team-1')?.get('challenge-pwn')).toBe(1);
+    expect(matrix.bloodByCompetitor.get('team-1')?.get('challenge-web')).toBe(3);
+    expect(matrix.bloodByCompetitor.get('team-1')?.get('challenge-crypto')).toBeUndefined();
+  });
+
+  it('ignores solves of challenges that are no longer published', () => {
+    const matrix = buildScoreboardMatrix(challenges, [
+      { ...rows[0]!, solved_challenge_ids: ['challenge-web', 'challenge-retired'] }
+    ]);
+
+    expect(matrix.solvedByCompetitor.get('team-1')).toEqual(new Set(['challenge-web']));
   });
 
   it('returns an empty matrix without challenges', () => {

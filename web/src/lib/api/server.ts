@@ -29,6 +29,7 @@ import type {
 } from './client';
 import type { paths } from './schema';
 import { chooseDefaultEvent, normalizeChallenge } from '../events';
+import { scoreHistoryPageSize } from '../scoreboard';
 
 const apiOrigin = process.env.KITSUNE_API_ORIGIN ?? 'http://127.0.0.1:3000';
 
@@ -179,7 +180,7 @@ export async function getServerScoreboardBootstrap(): Promise<ScoreboardBootstra
           event_id: selectedEvent.id
         },
         query: {
-          limit: 20
+          limit: scoreHistoryPageSize
         }
       }
     }),

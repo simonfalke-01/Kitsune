@@ -596,6 +596,19 @@ search` before its first action. It programmatically focuses the excluded
   metadata unless they change discovery or a solve decision.
 - Scoreboard controls sit with scoreboard state. Frozen, hidden, delayed, and
   public states use factual user-facing language.
+- The scoreboard is one board, not rankings and matrix tabs. Rank, identity,
+  score, and a recent-score sparkline lead each row; one column per published
+  challenge follows under a slanted name and its category rail. Cells mark only
+  solves the API reports, with gold, silver, and bronze place badges for the
+  first three. The score chart fills the top-left corner the slanted names
+  leave empty, and search, sort, window, export, and refresh sit in the band
+  above those names. That header stays pinned while the board scrolls, and the
+  board is the card's surface from the small breakpoint up.
+- Row sparklines load by rank page as rows approach the visible region.
+  Search, sort, and division state update the URL through native history so
+  typing never re-requests the server-rendered page.
+- The scoreboard image export draws the same board, and its dialog preview is
+  the export itself.
 - The current participant row remains pinned within the ranking scroll owner.
   It pins to the top while its natural position is above the visible region and
   to the bottom while its natural position is below it. It returns to its

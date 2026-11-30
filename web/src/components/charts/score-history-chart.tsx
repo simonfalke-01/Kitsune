@@ -1,40 +1,52 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
-import { Button, LineChart } from '@/components/ui';
+import { chartSeriesCapacity, LineChart } from '@/components/ui';
 import type { ScoreHistory } from '@/lib/api/client';
 import { buildScoreHistorySeries, buildSparklineSeries } from '@/lib/visualization/score-history';
 
-const windowOptions: readonly { duration: number | null; label: string }[] = [
-  { duration: null, label: 'Full event' },
-  { duration: 12 * 60 * 60_000, label: '12 hours' },
-  { duration: 60 * 60_000, label: '1 hour' }
-];
+export const scoreHistoryWindows = [
+  { duration: null, id: 'event', label: 'Full event' },
+  { duration: 12 * 60 * 60_000, id: '12h', label: '12 hours' },
+  { duration: 60 * 60_000, id: '1h', label: '1 hour' }
+] as const;
+
+export type ScoreHistoryWindowId = (typeof scoreHistoryWindows)[number]['id'];
 
 interface ScoreHistoryChartProps {
   activeCompetitorId?: string | null;
   emphasizedCompetitorId?: string | null;
   eventStart?: string | null;
+  height?: 'compact' | 'fill' | 'standard';
   history: ScoreHistory;
   onActiveCompetitorChange?: (competitorId: string | null) => void;
+  /** Leading competitors drawn, capped at the number of distinguishable series colours. */
+  seriesLimit?: number;
+  stroke?: 'fine' | 'regular';
+  windowId?: ScoreHistoryWindowId;
 }
 
 export function ScoreHistoryChart({
   activeCompetitorId,
   emphasizedCompetitorId,
   eventStart,
+  height = 'standard',
   history,
-  onActiveCompetitorChange
+  onActiveCompetitorChange,
+  seriesLimit = 10,
+  stroke = 'regular',
+  windowId = 'event'
 }: ScoreHistoryChartProps) {
-  const [seriesLimit, setSeriesLimit] = useState(10);
-  const [windowDuration, setWindowDuration] = useState<number | null>(null);
+  const limit = Math.min(seriesLimit, chartSeriesCapacity);
+  const windowDuration =
+    scoreHistoryWindows.find((option) => option.id === windowId)?.duration ?? null;
   const emphasizedSeries = useMemo(() => {
     return buildScoreHistorySeries(
-      history.series.slice(0, seriesLimit),
+      history.series.slice(0, limit),
       emphasizedCompetitorId ? new Set([emphasizedCompetitorId]) : new Set()
     );
-  }, [emphasizedCompetitorId, history.series, seriesLimit]);
+  }, [emphasizedCompetitorId, history.series, limit]);
   const series = useMemo(() => {
     if (windowDuration === null) {
       return emphasizedSeries;
@@ -60,67 +72,29 @@ export function ScoreHistoryChart({
       : undefined;
 
   return (
-    <div className="grid gap-4">
-      {history.series.length > 5 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div aria-label="Score history window" className="flex gap-2" role="group">
-            {windowOptions.map((option) => (
-              <Button
-                aria-pressed={windowDuration === option.duration}
-                key={option.label}
-                onPress={() => {
-                  setWindowDuration(option.duration);
-                }}
-                size="small"
-                tone={windowDuration === option.duration ? 'primary' : 'quiet'}
-              >
-                {option.label}
-              </Button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm text-text-muted">
-              Showing {Math.min(seriesLimit, history.series.length)} of {history.series.length}{' '}
-              series
-            </span>
-            <div aria-label="Score history density" className="flex gap-2" role="group">
-              {[5, 10, 20].map((limit) => (
-                <Button
-                  aria-pressed={seriesLimit === limit}
-                  key={limit}
-                  onPress={() => {
-                    setSeriesLimit(limit);
-                  }}
-                  size="small"
-                  tone={seriesLimit === limit ? 'primary' : 'quiet'}
-                >
-                  Top {limit}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : null}
-      <LineChart
-        activeSeriesId={activeCompetitorId}
-        description="Running score totals for the leading competitors in this event."
-        emptyDescription="Score changes will appear after the first accepted solve."
-        emptyTitle="No score history"
-        eventStart={resolvedStart}
-        formatTooltip={(point) => (
-          <>
-            <strong className="truncate">{point.seriesLabel}</strong>
-            <span className="tabular-nums">{point.y.toLocaleString()} points</span>
-            <span className="text-xs text-text-muted">{new Date(point.x).toLocaleString()}</span>
-          </>
-        )}
-        formatYValue={(value) => `${new Intl.NumberFormat().format(value)} pts`}
-        interpolation="step"
-        onActiveSeriesChange={onActiveCompetitorChange}
-        series={series}
-        showLegend={false}
-        title="Score history"
-      />
-    </div>
+    <LineChart
+      activeSeriesId={activeCompetitorId}
+      appearance="bare"
+      description="Running score totals for the leading competitors in this event."
+      emptyDescription="Score changes will appear after the first accepted solve."
+      emptyTitle="No score history"
+      eventStart={resolvedStart}
+      formatTooltip={(point) => (
+        <>
+          <strong className="truncate">{point.seriesLabel}</strong>
+          <span className="tabular-nums">{point.y.toLocaleString()} points</span>
+          <span className="text-xs text-text-muted">{new Date(point.x).toLocaleString()}</span>
+        </>
+      )}
+      formatYValue={(value) => `${new Intl.NumberFormat().format(value)} pts`}
+      height={height}
+      interpolation="step"
+      onActiveSeriesChange={onActiveCompetitorChange}
+      series={series}
+      showDataTable={false}
+      showLegend={false}
+      stroke={stroke}
+      title="Score history"
+    />
   );
 }

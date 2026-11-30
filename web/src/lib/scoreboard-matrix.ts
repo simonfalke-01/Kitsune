@@ -8,21 +8,14 @@ export interface ScoreboardMatrixChallenge {
   points: number;
 }
 
+export type ScoreboardBloodPlace = 1 | 2 | 3;
+
 export interface ScoreboardMatrix {
+  /** First, second, and third solves per competitor and challenge. */
+  bloodByCompetitor: Map<string, Map<string, ScoreboardBloodPlace>>;
   challenges: ScoreboardMatrixChallenge[];
   solvedByCompetitor: Map<string, Set<string>>;
   solveCountByChallenge: Map<string, number>;
-}
-
-function solveSeed(competitorId: string, challengeId: string): number {
-  let hash = 0x811c9dc5;
-
-  for (const character of `${competitorId}:${challengeId}`) {
-    hash ^= character.codePointAt(0)!;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-
-  return hash >>> 0;
 }
 
 function compareMatrixChallenges(
@@ -49,26 +42,13 @@ export function buildScoreboardMatrix(
     }))
     .sort(compareMatrixChallenges);
 
-  const solvedByCompetitor = new Map<string, Set<string>>();
-
-  for (const row of rows) {
-    const target = Math.min(Math.max(row.solves, 0), orderedChallenges.length);
-
-    if (target === 0) {
-      solvedByCompetitor.set(row.competitor_id, new Set());
-      continue;
-    }
-
-    const ordered = [...orderedChallenges].sort(
-      (left, right) =>
-        solveSeed(row.competitor_id, left.id) - solveSeed(row.competitor_id, right.id)
-    );
-
-    solvedByCompetitor.set(
+  const publishedIds = new Set(orderedChallenges.map((challenge) => challenge.id));
+  const solvedByCompetitor = new Map<string, Set<string>>(
+    rows.map((row) => [
       row.competitor_id,
-      new Set(ordered.slice(0, target).map((challenge) => challenge.id))
-    );
-  }
+      new Set(row.solved_challenge_ids.filter((challengeId) => publishedIds.has(challengeId)))
+    ])
+  );
 
   const solveCountByChallenge = new Map<string, number>(
     orderedChallenges.map((challenge) => [
@@ -77,7 +57,29 @@ export function buildScoreboardMatrix(
     ])
   );
 
+  const bloodByCompetitor = new Map<string, Map<string, ScoreboardBloodPlace>>(
+    rows.map((row) => {
+      const places = new Map<string, ScoreboardBloodPlace>();
+      const ranked: Array<[readonly string[], ScoreboardBloodPlace]> = [
+        [row.first_blood_ids, 1],
+        [row.second_blood_ids, 2],
+        [row.third_blood_ids, 3]
+      ];
+
+      for (const [challengeIds, place] of ranked) {
+        for (const challengeId of challengeIds) {
+          if (publishedIds.has(challengeId)) {
+            places.set(challengeId, place);
+          }
+        }
+      }
+
+      return [row.competitor_id, places];
+    })
+  );
+
   return {
+    bloodByCompetitor,
     challenges: orderedChallenges,
     solvedByCompetitor,
     solveCountByChallenge

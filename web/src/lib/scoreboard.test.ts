@@ -17,6 +17,10 @@ const rows: ScoreboardRow[] = [
     rank: 1,
     reached_at: '2026-07-23T10:00:00Z',
     score: 500,
+    solved_challenge_ids: [],
+    first_blood_ids: [],
+    second_blood_ids: [],
+    third_blood_ids: [],
     solves: 2
   },
   {
@@ -26,6 +30,10 @@ const rows: ScoreboardRow[] = [
     rank: 2,
     reached_at: '2026-07-23T10:05:00Z',
     score: 300,
+    solved_challenge_ids: [],
+    first_blood_ids: [],
+    second_blood_ids: [],
+    third_blood_ids: [],
     solves: 1
   }
 ];
@@ -42,28 +50,22 @@ describe('scoreboard helpers', () => {
     expect(parseScoreboardUrlState(new URLSearchParams('search=f&division=division-1'))).toEqual({
       divisionId: 'division-1',
       search: '',
-      sort: 'rank',
-      view: 'rankings'
+      sort: 'rank'
     });
     expect(parseScoreboardUrlState(new URLSearchParams('search=fox'))).toEqual({
       divisionId: null,
       search: 'fox',
-      sort: 'rank',
-      view: 'rankings'
+      sort: 'rank'
     });
-    expect(
-      parseScoreboardUrlState(new URLSearchParams('view=matrix&sort=solves&search=f'))
-    ).toEqual({
+    expect(parseScoreboardUrlState(new URLSearchParams('sort=solves&search=f'))).toEqual({
       divisionId: null,
       search: '',
-      sort: 'solves',
-      view: 'matrix'
+      sort: 'solves'
     });
-    expect(parseScoreboardUrlState(new URLSearchParams('view=nonsense&sort=nonsense'))).toEqual({
+    expect(parseScoreboardUrlState(new URLSearchParams('sort=nonsense'))).toEqual({
       divisionId: null,
       search: '',
-      sort: 'rank',
-      view: 'rankings'
+      sort: 'rank'
     });
   });
 
@@ -79,6 +81,10 @@ describe('scoreboard helpers', () => {
       rank: 3,
       reached_at: '2026-07-23T11:00:00Z',
       score: 500,
+      solved_challenge_ids: [],
+      first_blood_ids: [],
+      second_blood_ids: [],
+      third_blood_ids: [],
       solves: 2
     };
     const withTie = [tied, ...rows];

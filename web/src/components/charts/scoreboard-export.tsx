@@ -1,18 +1,33 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { ImageDown } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { ScoreHistoryChart } from './score-history-chart';
-import { Button, Checkbox, Dialog, DialogTrigger, Select, showToast } from '@/components/ui';
+import {
+  drawScoreboardImage,
+  scoreboardImageSize,
+  type ScoreboardImageOptions
+} from './scoreboard-image';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogTrigger,
+  IconButton,
+  Select,
+  showToast,
+  Tooltip,
+  TooltipTrigger
+} from '@/components/ui';
 import type { ScoreHistory, ScoreboardRow } from '@/lib/api/client';
-import { createStepPath, extentDomain, plotSeries } from '@/lib/visualization/geometry';
-import { buildScoreHistorySeries } from '@/lib/visualization/score-history';
+import type { ScoreboardMatrix } from '@/lib/scoreboard-matrix';
 
 type ExportFormat = 'image/jpeg' | 'image/png' | 'image/webp';
 
 interface ScoreboardExportProps {
   eventName: string;
   history: ScoreHistory;
+  matrix: ScoreboardMatrix;
   rows: readonly ScoreboardRow[];
 }
 
@@ -50,35 +65,42 @@ function downloadCanvas(canvas: HTMLCanvasElement, format: ExportFormat, eventNa
   );
 }
 
-export function ScoreboardExport({ eventName, history, rows }: ScoreboardExportProps) {
+export function ScoreboardExport({ eventName, history, matrix, rows }: ScoreboardExportProps) {
   const [format, setFormat] = useState<ExportFormat>('image/png');
   const [includeGraph, setIncludeGraph] = useState(true);
   const [includeHeader, setIncludeHeader] = useState(true);
-  const [includeSolves, setIncludeSolves] = useState(true);
-  const [isExporting, setIsExporting] = useState(false);
+  const [includeMatrix, setIncludeMatrix] = useState(true);
   const [scale, setScale] = useState(2);
-  const [teamCount, setTeamCount] = useState(5);
-  const visibleRows = useMemo(() => rows.slice(0, teamCount), [rows, teamCount]);
-  const visibleHistory = useMemo<ScoreHistory>(() => {
-    const visibleIds = new Set(visibleRows.map((row) => row.competitor_id));
-    return {
-      ...history,
-      series: history.series.filter((series) => visibleIds.has(series.competitor_id))
-    };
-  }, [history, visibleRows]);
+  const [teamCount, setTeamCount] = useState(10);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const options = useMemo<Omit<ScoreboardImageOptions, 'token'>>(
+    () => ({
+      eventName,
+      history,
+      includeGraph,
+      includeHeader,
+      includeMatrix,
+      matrix,
+      rows: rows.slice(0, teamCount)
+    }),
+    [eventName, history, includeGraph, includeHeader, includeMatrix, matrix, rows, teamCount]
+  );
+  const size = scoreboardImageSize({ ...options, token: cssToken });
+
+  // The preview is the export itself, drawn once at screen density.
+  useEffect(() => {
+    const context = previewRef.current?.getContext('2d');
+
+    if (context) {
+      drawScoreboardImage(context, { ...options, token: cssToken });
+    }
+  }, [options]);
 
   function exportImage() {
-    setIsExporting(true);
-
     try {
-      const width = 1200;
-      const graphHeight = includeGraph ? 360 : 0;
-      const headerHeight = includeHeader ? 128 : 48;
-      const rowHeight = 56;
-      const height = headerHeight + graphHeight + visibleRows.length * rowHeight + 64;
       const canvas = document.createElement('canvas');
-      canvas.width = width * scale;
-      canvas.height = height * scale;
+      canvas.width = size.width * scale;
+      canvas.height = size.height * scale;
       const context = canvas.getContext('2d');
 
       if (!context) {
@@ -86,89 +108,7 @@ export function ScoreboardExport({ eventName, history, rows }: ScoreboardExportP
       }
 
       context.scale(scale, scale);
-      context.fillStyle = cssToken('--surface');
-      context.fillRect(0, 0, width, height);
-      context.fillStyle = cssToken('--text');
-      context.font = '600 32px "Archivo Variable", sans-serif';
-
-      if (includeHeader) {
-        context.fillText(eventName, 48, 58);
-        context.fillStyle = cssToken('--text-muted');
-        context.font = '16px "Instrument Sans Variable", sans-serif';
-        context.fillText('Scoreboard', 48, 90);
-        context.fillText(new Date().toLocaleString(), width - 280, 58);
-      }
-
-      let offsetY = headerHeight;
-
-      if (includeGraph) {
-        const chartSeries = buildScoreHistorySeries(visibleHistory.series);
-        const bounds = {
-          bottom: offsetY + graphHeight - 48,
-          height: graphHeight - 96,
-          left: 48,
-          right: width - 48,
-          top: offsetY + 48,
-          width: width - 96
-        };
-        const xDomain = extentDomain(
-          chartSeries.flatMap((series) => series.points.map((point) => point.x))
-        );
-        const yDomain = extentDomain(
-          chartSeries.flatMap((series) => series.points.map((point) => point.y)),
-          {
-            includeZero: true
-          }
-        );
-        const model = plotSeries({
-          bounds,
-          series: chartSeries,
-          xDomain,
-          yDomain
-        });
-        context.strokeStyle = cssToken('--chart-grid');
-        context.lineWidth = 1;
-
-        for (let index = 0; index <= 4; index += 1) {
-          const y = bounds.top + (bounds.height / 4) * index;
-          context.beginPath();
-          context.moveTo(bounds.left, y);
-          context.lineTo(bounds.right, y);
-          context.stroke();
-        }
-
-        model.plottedSeries.forEach((series, index) => {
-          context.strokeStyle = cssToken(`--chart-series-${(index % 6) + 1}`);
-          context.lineWidth = 3;
-          context.lineCap = 'round';
-          context.lineJoin = 'round';
-          context.stroke(new Path2D(createStepPath(series.points)));
-        });
-        offsetY += graphHeight;
-      }
-
-      context.font = '16px "Instrument Sans Variable", sans-serif';
-      visibleRows.forEach((row, index) => {
-        const y = offsetY + index * rowHeight;
-        context.fillStyle = index % 2 === 0 ? cssToken('--surface-raised') : cssToken('--surface');
-        context.fillRect(32, y, width - 64, rowHeight);
-        context.fillStyle = cssToken('--text');
-        context.fillText(`#${row.rank}`, 48, y + 34);
-        context.fillText(row.name, 128, y + 34);
-        context.textAlign = 'right';
-
-        if (includeSolves) {
-          context.fillStyle = cssToken('--text-muted');
-          context.fillText(`${row.solves} solves`, width - 200, y + 34);
-        }
-
-        context.fillStyle = cssToken('--text');
-        context.font = '600 16px "Instrument Sans Variable", sans-serif';
-        context.fillText(`${row.score.toLocaleString()} pts`, width - 48, y + 34);
-        context.font = '16px "Instrument Sans Variable", sans-serif';
-        context.textAlign = 'left';
-      });
-
+      drawScoreboardImage(context, { ...options, token: cssToken });
       downloadCanvas(canvas, format, eventName);
     } catch (caught) {
       showToast({
@@ -176,42 +116,37 @@ export function ScoreboardExport({ eventName, history, rows }: ScoreboardExportP
         title: 'Scoreboard image could not be created',
         tone: 'danger'
       });
-    } finally {
-      setIsExporting(false);
     }
   }
 
   return (
     <DialogTrigger>
-      <Button size="small" tone="secondary">
-        Export image
-      </Button>
+      <TooltipTrigger>
+        <IconButton label="Export image">
+          <ImageDown aria-hidden className="size-4" />
+        </IconButton>
+        <Tooltip>Export image</Tooltip>
+      </TooltipTrigger>
       <Dialog
         actions={
           <>
             <Button slot="close" tone="quiet">
               Close
             </Button>
-            <Button isLoading={isExporting} onPress={exportImage}>
-              Download image
-            </Button>
+            <Button onPress={exportImage}>Download image</Button>
           </>
         }
-        description="Choose the standings and chart content included in the exported image."
         size="wide"
         title="Export scoreboard"
       >
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid gap-6 lg:grid-cols-3">
           <div className="grid content-start gap-4">
             <Select
-              label="Teams"
+              label="Competitors"
               onSelectionChange={(key) => {
                 setTeamCount(Number(key));
               }}
-              options={[3, 5, 10, 20].map((value) => ({
-                id: value,
-                label: `Top ${value}`
-              }))}
+              options={[5, 10, 20, 50].map((value) => ({ id: value, label: `Top ${value}` }))}
               selectedKey={teamCount}
             />
             <Select
@@ -220,18 +155,9 @@ export function ScoreboardExport({ eventName, history, rows }: ScoreboardExportP
                 setFormat(String(key) as ExportFormat);
               }}
               options={[
-                {
-                  id: 'image/png',
-                  label: 'PNG'
-                },
-                {
-                  id: 'image/jpeg',
-                  label: 'JPEG'
-                },
-                {
-                  id: 'image/webp',
-                  label: 'WebP'
-                }
+                { id: 'image/png', label: 'PNG' },
+                { id: 'image/jpeg', label: 'JPEG' },
+                { id: 'image/webp', label: 'WebP' }
               ]}
               selectedKey={format}
             />
@@ -240,42 +166,28 @@ export function ScoreboardExport({ eventName, history, rows }: ScoreboardExportP
               onSelectionChange={(key) => {
                 setScale(Number(key));
               }}
-              options={[1, 2, 3].map((value) => ({
-                id: value,
-                label: `${value}×`
-              }))}
+              options={[1, 2, 3].map((value) => ({ id: value, label: `${value}×` }))}
               selectedKey={scale}
             />
             <Checkbox isSelected={includeHeader} onChange={setIncludeHeader}>
-              Include header
+              Event name and time
             </Checkbox>
             <Checkbox isSelected={includeGraph} onChange={setIncludeGraph}>
-              Include score graph
+              Score chart
             </Checkbox>
-            <Checkbox isSelected={includeSolves} onChange={setIncludeSolves}>
-              Include solve counts
+            <Checkbox isSelected={includeMatrix} onChange={setIncludeMatrix}>
+              Solve matrix
             </Checkbox>
           </div>
-          <div className="grid content-start gap-4 rounded-lg border border-border-subtle bg-surface p-4">
-            {includeHeader ? (
-              <div className="grid gap-1 border-b border-border-subtle pb-4">
-                <strong className="font-display text-lg text-text">{eventName}</strong>
-                <span className="text-sm text-text-muted">Scoreboard preview</span>
-              </div>
-            ) : null}
-            {includeGraph ? <ScoreHistoryChart history={visibleHistory} /> : null}
-            <ol className="m-0 grid list-none divide-y divide-border-subtle p-0">
-              {visibleRows.map((row) => (
-                <li className="flex items-center gap-4 py-2 text-sm" key={row.competitor_id}>
-                  <span className="w-8 tabular-nums text-text-muted">#{row.rank}</span>
-                  <span className="min-w-0 flex-1 truncate font-medium text-text">{row.name}</span>
-                  {includeSolves ? (
-                    <span className="tabular-nums text-text-muted">{row.solves}</span>
-                  ) : null}
-                  <strong className="tabular-nums text-text">{row.score}</strong>
-                </li>
-              ))}
-            </ol>
+          <div className="max-h-workspace overflow-auto rounded-md bg-surface-sunken p-3 lg:col-span-2">
+            <canvas
+              aria-label="Export preview"
+              className="block h-auto w-full"
+              height={size.height}
+              ref={previewRef}
+              role="img"
+              width={size.width}
+            />
           </div>
         </div>
       </Dialog>

@@ -3,15 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScoreboardView } from './scoreboard-view';
 
-const replaceMock = vi.fn();
-
 vi.mock('next/navigation', () => ({
   usePathname: () => '/scoreboard',
-  useRouter: () => ({
-    refresh: vi.fn(),
-    replace: replaceMock
-  }),
   useSearchParams: () => new URLSearchParams(urlSearch)
+}));
+
+vi.mock('../../event-standing-context', () => ({
+  useEventStanding: () => ({ self: { id: 'self-user', kind: 'user', name: 'Foxden' } })
 }));
 
 let urlSearch = '';
@@ -91,7 +89,11 @@ vi.mock('../../session-context', () => ({
 }));
 
 vi.mock('@/components/charts/score-history-chart', () => ({
-  ScoreHistoryChart: () => <div data-testid="score-history" />
+  ScoreHistoryChart: () => <div data-testid="score-history" />,
+  scoreHistoryWindows: [
+    { duration: null, id: 'event', label: 'Full event' },
+    { duration: 3_600_000, id: '1h', label: '1 hour' }
+  ]
 }));
 
 vi.mock('@/components/charts/scoreboard-export', () => ({
@@ -134,6 +136,10 @@ function scoreboard() {
         rank: 1,
         reached_at: '2026-01-01T00:10:00Z',
         score: 300,
+        solved_challenge_ids: ['challenge-web', 'challenge-crypto'],
+        first_blood_ids: ['challenge-web'],
+        second_blood_ids: [],
+        third_blood_ids: [],
         solves: 2
       },
       {
@@ -143,6 +149,10 @@ function scoreboard() {
         rank: 2,
         reached_at: '2026-01-01T00:05:00Z',
         score: 150,
+        solved_challenge_ids: ['challenge-web'],
+        first_blood_ids: [],
+        second_blood_ids: [],
+        third_blood_ids: [],
         solves: 1
       }
     ]
@@ -164,61 +174,57 @@ function renderView() {
 describe('ScoreboardView', () => {
   beforeEach(() => {
     urlSearch = '';
-    replaceMock.mockClear();
   });
 
-  it('pins the current participant row inside the ranking scroll owner', () => {
+  it('docks the current competitor row below the sticky header', () => {
     renderView();
 
     const selfRow = screen.getByRole('row', { name: /Foxden/ });
-    expect(within(selfRow).getByText('You')).toBeVisible();
     expect(selfRow).toHaveClass('bg-accent-subtle');
+    expect(within(selfRow).getByText('(you)', { exact: false })).toBeInTheDocument();
 
-    const selfCells = within(selfRow).getAllByRole('gridcell');
-    for (const cell of selfCells) {
-      expect(cell).toHaveClass('sticky', 'top-0', 'bottom-0', 'z-sticky');
+    for (const cell of within(selfRow).getAllByRole('gridcell')) {
+      expect(cell).toHaveClass('sticky', 'bottom-0', 'z-sticky-header');
     }
   });
 
-  it('keeps other rows in their natural position without pin styling', () => {
+  it('keeps other rows in their natural position', () => {
     renderView();
 
     const rivalRow = screen.getByRole('row', { name: /Shrine/ });
-    expect(within(rivalRow).queryByText('You')).toBeNull();
-    const rivalCells = within(rivalRow).getAllByRole('gridcell');
-    for (const cell of rivalCells) {
-      expect(cell).not.toHaveClass('sticky');
+    for (const cell of within(rivalRow).getAllByRole('gridcell')) {
+      expect(cell).not.toHaveClass('bottom-0');
     }
   });
 
-  it('shows rank as plain text and never duplicates the pinned row', () => {
+  it('marks the challenges each competitor actually solved', () => {
     renderView();
 
-    expect(screen.getByText('#1')).toBeVisible();
-    expect(screen.getByText('#2')).toBeVisible();
-    expect(screen.queryByRole('badge', { name: '#1' })).toBeNull();
-    expect(screen.queryByText('Your standing')).toBeNull();
+    const board = screen.getByRole('grid', { name: 'Scoreboard' });
+    expect(within(board).getByText('Cookie Jar')).toBeInTheDocument();
+    expect(within(board).getByText('Prime Suspect')).toBeInTheDocument();
+
+    const selfRow = screen.getByRole('row', { name: /Foxden/ });
+    expect(
+      within(selfRow).getByRole('img', { name: 'First blood on Cookie Jar' })
+    ).toBeInTheDocument();
+    expect(within(selfRow).getByText('Solved Prime Suspect')).toBeInTheDocument();
+
+    const rivalRow = screen.getByRole('row', { name: /Shrine/ });
+    expect(within(rivalRow).getByText('Solved Cookie Jar')).toBeInTheDocument();
+    expect(within(rivalRow).queryByText('Solved Prime Suspect')).toBeNull();
   });
 
-  it('switches to the matrix view and records it in the URL', () => {
+  it('records search in the URL without a server navigation', () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState');
     renderView();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Matrix' }));
+    fireEvent.change(screen.getAllByRole('searchbox', { name: 'Find competitor' })[0]!, {
+      target: { value: 'shr' }
+    });
 
-    const matrix = screen.getByRole('grid', { name: 'Solve matrix' });
-    expect(within(matrix).getByText('Cookie Jar')).toBeVisible();
-    expect(within(matrix).getByText('Prime Suspect')).toBeVisible();
-    expect(within(matrix).getAllByRole('row')).toHaveLength(3);
-    expect(replaceMock).toHaveBeenCalledWith('/scoreboard?view=matrix', { scroll: false });
-  });
-
-  it('restores the matrix view from the URL without a default rankings table', () => {
-    urlSearch = 'view=matrix';
-    renderView();
-
-    expect(screen.getByRole('grid', { name: 'Solve matrix' })).toBeVisible();
-    expect(screen.queryByRole('grid', { name: 'Ranked scoreboard' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Matrix' })).toHaveAttribute('aria-selected', 'true');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/scoreboard?search=shr');
+    replaceState.mockRestore();
   });
 
   it('restores the ordering from the URL', () => {
@@ -240,6 +246,10 @@ describe('ScoreboardView', () => {
               rank: 1,
               reached_at: '2026-01-01T00:10:00Z',
               score: 500,
+              solved_challenge_ids: [],
+              first_blood_ids: [],
+              second_blood_ids: [],
+              third_blood_ids: [],
               solves: 2
             },
             {
@@ -249,6 +259,10 @@ describe('ScoreboardView', () => {
               rank: 3,
               reached_at: '2026-01-01T00:15:00Z',
               score: 100,
+              solved_challenge_ids: [],
+              first_blood_ids: [],
+              second_blood_ids: [],
+              third_blood_ids: [],
               solves: 1
             },
             {
@@ -258,6 +272,10 @@ describe('ScoreboardView', () => {
               rank: 2,
               reached_at: '2026-01-01T00:05:00Z',
               score: 300,
+              solved_challenge_ids: [],
+              first_blood_ids: [],
+              second_blood_ids: [],
+              third_blood_ids: [],
               solves: 1
             }
           ]
@@ -265,12 +283,11 @@ describe('ScoreboardView', () => {
       />
     );
 
-    const rankedGrid = screen.getByRole('grid', { name: 'Ranked scoreboard' });
-    const dataRows = within(rankedGrid).getAllByRole('row').slice(1);
+    const board = screen.getByRole('grid', { name: 'Scoreboard' });
+    const dataRows = within(board).getAllByRole('row').slice(1);
 
     expect(dataRows).toHaveLength(3);
     expect(dataRows[0]).toHaveTextContent('Aster Forge');
-    expect(dataRows[0]).toHaveTextContent('#3');
     expect(dataRows[2]).toHaveTextContent('Shrine');
   });
 });
