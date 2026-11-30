@@ -1,11 +1,17 @@
 # Current State
 
-Updated: 2026-07-23 (Asia/Singapore)
+Updated: 2026-11-30 (Asia/Singapore)
 
 ## Cursor
 
 - Current milestone: notification delivery, resumed after the completed
   owner-directed React 19 and Next.js App Router frontend reset.
+- Completed: the toolchain runs on Node 26; the web storage test bridge keeps
+  jsdom storage semantics, engines and CI pin Node 26, and the full web gate is
+  green locally.
+- Completed: the notification bell is wired into the platform header with the
+  sheet feed, unread badge, mark-read flows, and realtime refresh; the
+  organizer announcement workspace completes the notification surface.
 - Completed: the two-tier semantic token contract, locked React build stack,
   required React Aria primitive wrappers, and expanded CTF/admin control layer
   all pass strict TypeScript and a production build.

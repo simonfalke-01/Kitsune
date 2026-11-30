@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useEvent } from '@/app/event-context';
 import { useSession } from '@/app/session-context';
 import { useTheme } from '@/app/theme-context';
+import { NotificationCenter } from '@/components/notifications';
 import {
   IconButton,
   Link,
@@ -119,6 +120,7 @@ export function AppHeader({
           ))}
         </nav>
         {children ? <div className="min-w-0 flex-1">{children}</div> : <div className="flex-1" />}
+        <NotificationCenter />
         <TooltipTrigger>
           <IconButton
             label={isDark ? 'Use light theme' : 'Use dark theme'}

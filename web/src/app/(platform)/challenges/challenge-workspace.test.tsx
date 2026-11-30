@@ -26,6 +26,10 @@ vi.mock('next/navigation', () => ({
   })
 }));
 
+vi.mock('@/components/notifications', () => ({
+  NotificationCenter: () => null
+}));
+
 function challenge(overrides: Partial<ChallengeSummary> = {}): ChallengeSummary {
   return {
     category: 'Web',

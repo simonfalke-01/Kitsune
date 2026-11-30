@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionProvider } from '@/app/session-context';
@@ -13,6 +13,10 @@ vi.mock('@/app/event-context', () => ({
   useEvent: () => ({
     selectedEvent: null
   })
+}));
+
+vi.mock('@/components/notifications', () => ({
+  NotificationCenter: () => <button type="button">Notifications</button>
 }));
 
 vi.mock('next/navigation', () => ({
@@ -34,6 +38,20 @@ beforeEach(() => {
 });
 
 describe('AppHeader', () => {
+  it('renders the notification bell inside the header', () => {
+    render(
+      <ThemeProvider>
+        <SessionProvider initialSession={null}>
+          <AppHeader />
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    expect(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Notifications' })
+    ).toBeVisible();
+  });
+
   it('uses the inset workspace navbar styling on standard routes', () => {
     render(
       <ThemeProvider>

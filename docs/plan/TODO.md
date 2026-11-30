@@ -81,7 +81,7 @@
 - [x] Expose player notification and organizer announcement REST/OpenAPI routes
       with bounded cursors, validation, RBAC, CSRF, and lifecycle integration
       coverage.
-- [ ] Add the SSR notification feed/bell and organizer announcement workspace.
+- [x] Add the SSR notification feed/bell and organizer announcement workspace.
 
 ## Milestone 01
 
