@@ -1,68 +1,36 @@
 import type { ReactNode } from 'react';
 
 import { Breadcrumbs, type BreadcrumbItem } from '@/components/ui';
-import { cx, variantClass } from '@/components/ui/styles';
-
-const pageHeaderDensities = {
-  standard: {
-    heading: 'text-2xl',
-    root: 'gap-4 pb-6'
-  },
-  workspace: {
-    heading: 'text-xl',
-    root: 'gap-3 px-4 pb-4 sm:px-6 lg:px-8'
-  }
-} as const;
 
 export interface PageHeaderProps {
   actions?: ReactNode;
   breadcrumbs?: readonly BreadcrumbItem[];
-  description?: ReactNode;
-  density?: keyof typeof pageHeaderDensities;
+  /** One row of terse facts beneath the title, using the challenge header's metadata rhythm. */
+  meta?: ReactNode;
   title: ReactNode;
 }
 
-export function PageHeader({
-  actions,
-  breadcrumbs,
-  density = 'standard',
-  description,
-  title
-}: PageHeaderProps) {
+/**
+ * Route header shared with the challenge detail anatomy: display title, one muted facts row,
+ * and trailing actions. Whitespace separates it from content; it draws no rule.
+ */
+export function PageHeader({ actions, breadcrumbs, meta, title }: PageHeaderProps) {
   return (
-    <div
-      className={cx(
-        'grid border-b border-border-subtle',
-        variantClass(
-          {
-            standard: pageHeaderDensities.standard.root,
-            workspace: pageHeaderDensities.workspace.root
-          },
-          density
-        )
-      )}
-    >
+    <header className="grid gap-3">
       {breadcrumbs ? <Breadcrumbs items={breadcrumbs} /> : null}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid max-w-prose gap-2">
-          <h1
-            className={cx(
-              'm-0 font-display font-semibold tracking-tight text-text',
-              variantClass(
-                {
-                  standard: pageHeaderDensities.standard.heading,
-                  workspace: pageHeaderDensities.workspace.heading
-                },
-                density
-              )
-            )}
-          >
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="grid min-w-0 gap-2">
+          <h1 className="m-0 min-w-0 font-display text-xl font-semibold tracking-tight text-text">
             {title}
           </h1>
-          {description ? <p className="m-0 text-base text-text-muted">{description}</p> : null}
+          {meta ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-muted">
+              {meta}
+            </div>
+          ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-    </div>
+    </header>
   );
 }

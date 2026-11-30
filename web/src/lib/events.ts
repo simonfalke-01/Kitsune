@@ -52,3 +52,68 @@ export function normalizeChallenge(challenge: WireChallenge): ChallengeSummary {
     })
   };
 }
+
+function compactDuration(milliseconds: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(milliseconds / 60_000));
+  const days = Math.floor(totalMinutes / 1_440);
+  const hours = Math.floor((totalMinutes % 1_440) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+
+  return `${minutes}m`;
+}
+
+/** The one phase fact a competitor acts on: time until start or end, or the terminal state. */
+export function eventPhaseLabel(
+  event: Pick<EventSummary, 'ends_at' | 'starts_at' | 'state'>,
+  now: number
+): string | null {
+  const startsAt = event.starts_at ? Date.parse(event.starts_at) : Number.NaN;
+  const endsAt = event.ends_at ? Date.parse(event.ends_at) : Number.NaN;
+
+  if (event.state === 'paused') {
+    return 'Paused';
+  }
+
+  if (event.state === 'ended' || event.state === 'archived') {
+    return 'Ended';
+  }
+
+  if (Number.isFinite(startsAt) && now < startsAt) {
+    return `Starts in ${compactDuration(startsAt - now)}`;
+  }
+
+  if (Number.isFinite(endsAt)) {
+    return now < endsAt ? `Ends in ${compactDuration(endsAt - now)}` : 'Ended';
+  }
+
+  return event.state === 'scheduled' ? 'Scheduled' : null;
+}
+
+export function formatEventDate(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return `${new Intl.DateTimeFormat('en', {
+    day: 'numeric',
+    hour: '2-digit',
+    hourCycle: 'h23',
+    minute: '2-digit',
+    month: 'short',
+    timeZone: 'UTC'
+  }).format(date)} UTC`;
+}

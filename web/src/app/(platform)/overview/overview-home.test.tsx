@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OverviewHome } from './overview-home';
 
@@ -24,7 +24,13 @@ vi.mock('@/app/event-context', () => ({
   })
 }));
 
+vi.mock('@/app/event-standing-context', () => ({
+  useEventStanding: () => ({ rows: [], self: null, standing: null, status: 'ready' })
+}));
+
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date('2026-11-30T09:30:00Z'));
   eventMocks.event = {
     ...eventMocks.event,
     ends_at: null,
@@ -32,52 +38,59 @@ beforeEach(() => {
   };
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('OverviewHome', () => {
-  it('shows the event identity, timing, and configured description', () => {
+  it('shows the event identity, start, and configured description', () => {
     render(<OverviewHome />);
 
     expect(screen.getByRole('heading', { name: 'Foxden Invitational' })).toBeVisible();
-    expect(screen.getByText('Started Nov 30, 2026, 6:00 AM UTC')).toBeVisible();
+    expect(screen.getByText('From Nov 30, 06:00 UTC')).toBeVisible();
     expect(screen.getByText('Season opening jeopardy.')).toBeVisible();
   });
 
-  it('labels a future start plainly for scheduled events', () => {
+  it('counts down to a future start', () => {
     eventMocks.event.state = 'scheduled';
+    eventMocks.event.starts_at = '2026-11-30T12:00:00Z';
 
     render(<OverviewHome />);
 
-    expect(screen.getByText('Starts Nov 30, 2026, 6:00 AM UTC')).toBeVisible();
+    expect(screen.getByText('Starts in 2h 30m')).toBeVisible();
+    eventMocks.event.starts_at = '2026-11-30T06:00:00Z';
   });
 
-  it('spans the schedule window when both ends exist', () => {
+  it('spans the schedule window and counts down to the end', () => {
     eventMocks.event.ends_at = '2026-12-02T06:00:00Z';
 
     render(<OverviewHome />);
 
-    expect(screen.getByText('Nov 30, 2026, 6:00 AM UTC to Dec 2, 2026, 6:00 AM UTC')).toBeVisible();
+    expect(screen.getByText('Nov 30, 06:00 UTC to Dec 2, 06:00 UTC')).toBeVisible();
+    expect(screen.getByText('Ends in 1d 20h')).toBeVisible();
   });
 
-  it('stays quiet while the event is live', () => {
-    render(<OverviewHome />);
-
-    expect(screen.queryByText('This event is paused.')).not.toBeInTheDocument();
-    expect(screen.queryByText('This event has ended.')).not.toBeInTheDocument();
-    expect(screen.queryByText('This event is archived.')).not.toBeInTheDocument();
-  });
-
-  it('announces paused, ended, and archived events', () => {
-    for (const state of ['paused', 'ended', 'archived'] as const) {
+  it('names a terminal or paused phase instead of a countdown', () => {
+    for (const [state, expected] of [
+      ['paused', 'Paused'],
+      ['ended', 'Ended'],
+      ['archived', 'Ended']
+    ] as const) {
       eventMocks.event.state = state;
       const view = render(<OverviewHome />);
-      const expected =
-        state === 'paused'
-          ? 'This event is paused.'
-          : state === 'ended'
-            ? 'This event has ended.'
-            : 'This event is archived.';
 
       expect(screen.getByText(expected)).toBeVisible();
       view.unmount();
     }
+  });
+
+  it('invites the next action when no challenges are published', () => {
+    render(<OverviewHome />);
+
+    expect(screen.getByRole('link', { name: 'Open challenges' })).toHaveAttribute(
+      'href',
+      '/challenges'
+    );
+    expect(screen.getByText('No challenges published')).toBeVisible();
   });
 });
