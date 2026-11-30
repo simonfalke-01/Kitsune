@@ -175,6 +175,24 @@ describe('CompetitorProfileView', () => {
     expect(screen.getByText('Shrine gate')).toBeVisible();
   });
 
+  it('segments earned points by category against the published board', () => {
+    render(
+      <CompetitorProfileView
+        challenges={[
+          { category: 'Web', points: 450 },
+          { category: 'Crypto', points: 400 }
+        ]}
+        event={event}
+        profile={normalizeCompetitorProfile(profile())}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Points progress' })).toBeVisible();
+    expect(screen.getByText('450 of 850 points')).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Foxden earned points by category' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Web 450 points' })).toBeVisible();
+  });
+
   it('renders concealed activity and user team associations honestly', () => {
     const hiddenProfile = normalizeCompetitorProfile(
       profile({

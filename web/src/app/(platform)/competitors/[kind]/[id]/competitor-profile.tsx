@@ -30,6 +30,7 @@ import {
 } from '@/lib/competitors';
 
 interface CompetitorProfileViewProps {
+  challenges?: readonly { category: string; points: number }[];
   event: EventSummary;
   history?: ScoreHistorySeries | null;
   profile: NormalizedCompetitorProfile;
@@ -248,6 +249,7 @@ function RecentSolves({
 }
 
 export function CompetitorProfileView({
+  challenges = [],
   event,
   history = null,
   profile
@@ -333,6 +335,7 @@ export function CompetitorProfileView({
           <section aria-labelledby="profile-analytics-title" className="grid gap-6">
             <SectionHeading id="profile-analytics-title">Analytics</SectionHeading>
             <ProfileAnalytics
+              availableChallenges={challenges}
               competitorId={profile.competitor_id}
               competitorName={profile.name}
               end={resolvedEnd}

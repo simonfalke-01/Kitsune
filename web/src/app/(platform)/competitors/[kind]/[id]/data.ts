@@ -10,12 +10,19 @@ import {
   type CompetitorKind,
   type NormalizedCompetitorProfile
 } from '@/lib/competitors';
-import { chooseDefaultEvent } from '@/lib/events';
+import { challengeCategoryLabel, challengePointValue } from '@/lib/challenges';
+import { chooseDefaultEvent, normalizeChallenge } from '@/lib/events';
 
 const apiOrigin = process.env.KITSUNE_API_ORIGIN ?? 'http://127.0.0.1:3000';
 
+export interface AvailableChallengePoints {
+  category: string;
+  points: number;
+}
+
 export type CompetitorProfileBootstrap =
   | {
+      challenges: AvailableChallengePoints[];
       event: EventSummary;
       history: ScoreHistorySeries | null;
       profile: NormalizedCompetitorProfile;
@@ -58,7 +65,7 @@ export async function getCompetitorProfileBootstrap(
     };
   }
 
-  const [profileResult, historyResult] = await Promise.all([
+  const [profileResult, historyResult, challengesResult] = await Promise.all([
     client.GET('/api/v1/events/{event_id}/competitors/{competitor_kind}/{competitor_id}', {
       params: {
         path: {
@@ -75,6 +82,13 @@ export async function getCompetitorProfileBootstrap(
         },
         query: {
           limit: 20
+        }
+      }
+    }),
+    client.GET('/api/v1/events/{event_id}/challenges', {
+      params: {
+        path: {
+          event_id: event.id
         }
       }
     })
@@ -96,7 +110,19 @@ export async function getCompetitorProfileBootstrap(
     throw new Error('Kitsune returned a different competitor profile.');
   }
 
+  const challenges: AvailableChallengePoints[] = (challengesResult.data ?? [])
+    .filter((challenge) => challenge.state === 'published')
+    .map((challenge) => {
+      const normalized = normalizeChallenge(challenge);
+
+      return {
+        category: challengeCategoryLabel(normalized.category),
+        points: challengePointValue(normalized)
+      };
+    });
+
   return {
+    challenges,
     event,
     history:
       historyResult.data?.series.find(

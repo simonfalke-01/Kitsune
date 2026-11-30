@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart, LineChart, TimelineChart } from '@/components/ui';
+import { BarChart, LineChart, TimelineChart, WeightedSegmentBar } from '@/components/ui';
 import type { ScoreHistorySeries } from '@/lib/api/client';
 import {
   buildCadenceBuckets,
@@ -12,7 +12,7 @@ import {
 } from '@/lib/visualization/analytics';
 import { buildScoreHistorySeries } from '@/lib/visualization/score-history';
 import type { ChartSeries } from '@/lib/visualization/types';
-import type { ChallengeCategoryTone } from '@/lib/challenges';
+import { challengeCategoryLabel, type ChallengeCategoryTone } from '@/lib/challenges';
 
 const toneIndexes: Record<ChallengeCategoryTone, number> = {
   amber: 3,
@@ -26,6 +26,7 @@ const toneIndexes: Record<ChallengeCategoryTone, number> = {
 };
 
 interface ProfileAnalyticsProps {
+  availableChallenges?: readonly { category: string; points: number }[];
   competitorId: string;
   competitorName: string;
   end: number;
@@ -42,6 +43,7 @@ function durationLabel(start: number, end: number): string {
 }
 
 export function ProfileAnalytics({
+  availableChallenges = [],
   competitorId,
   competitorName,
   end,
@@ -59,6 +61,19 @@ export function ProfileAnalytics({
     ? (buildScoreHistorySeries([scoreHistory], new Set([competitorId]))[0] ?? solveScoreSeries)
     : solveScoreSeries;
   const categoryRows = buildCategoryPointRows(solves);
+  const solvesByCategory = new Map<string, AnalyticsSolve[]>();
+
+  for (const solve of solves) {
+    const list = solvesByCategory.get(solve.category) ?? [];
+    list.push(solve);
+    solvesByCategory.set(solve.category, list);
+  }
+
+  const availablePoints = availableChallenges.reduce(
+    (total, challenge) => total + Math.max(0, challenge.points),
+    0
+  );
+  const earnedPoints = categoryRows.reduce((total, row) => total + row.points, 0);
   const lanes = buildTimelineLanes(solves);
   const cadence = buildCadenceBuckets({
     end,
@@ -69,6 +84,62 @@ export function ProfileAnalytics({
 
   return (
     <div className="grid gap-8">
+      <section aria-labelledby="profile-points-progress" className="grid gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h3 className="m-0 text-lg font-semibold text-text" id="profile-points-progress">
+            Points progress
+          </h3>
+          <span className="text-sm tabular-nums text-text-muted">
+            {availablePoints > 0
+              ? `${earnedPoints.toLocaleString()} of ${availablePoints.toLocaleString()} points`
+              : `${earnedPoints.toLocaleString()} points`}
+          </span>
+        </div>
+        {solves.length === 0 ? (
+          <p className="m-0 text-sm text-text-muted">Solves will appear here as they land.</p>
+        ) : (
+          <WeightedSegmentBar
+            ariaLabel={`${competitorName} earned points by category`}
+            items={categoryRows.map((row) => {
+              const solvedChallenges = solvesByCategory.get(row.category) ?? [];
+
+              return {
+                id: row.category,
+                label: `${challengeCategoryLabel(row.category)} ${row.points.toLocaleString()} points`,
+                tone: row.tone,
+                tooltip: (
+                  <span className="grid gap-2">
+                    <span className="grid">
+                      <strong>{challengeCategoryLabel(row.category)}</strong>
+                      <span className="text-xs text-text-muted tabular-nums">
+                        {row.solveCount} solved, {row.points.toLocaleString()} points
+                      </span>
+                    </span>
+                    {solvedChallenges.length > 0 ? (
+                      <span className="grid gap-1">
+                        {solvedChallenges.map((solve) => (
+                          <span
+                            className="flex justify-between gap-6 text-xs"
+                            key={solve.challengeId}
+                          >
+                            <span>{solve.challengeName}</span>
+                            <span className="tabular-nums text-text-muted">
+                              {solve.points.toLocaleString()}
+                            </span>
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </span>
+                ),
+                value: row.points
+              };
+            })}
+            maximumValue={availablePoints}
+          />
+        )}
+      </section>
+
       <section aria-labelledby="profile-score-chart" className="grid gap-4">
         <h3 className="m-0 text-lg font-semibold text-text" id="profile-score-chart">
           Score over time

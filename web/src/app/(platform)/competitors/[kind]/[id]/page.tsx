@@ -48,6 +48,7 @@ export default async function CompetitorProfilePage({ params }: CompetitorProfil
 
   return (
     <CompetitorProfileView
+      challenges={bootstrap.challenges}
       event={bootstrap.event}
       history={bootstrap.history}
       profile={bootstrap.profile}
