@@ -1,5 +1,7 @@
 //! `kit` operator command.
 
+mod seed;
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -23,9 +25,17 @@ enum Command {
         #[arg(long, default_value = "web/openapi.json")]
         output: PathBuf,
     },
+    /// Seed the local development database with the deterministic Foxden dataset.
+    ///
+    /// LOCAL DEVELOPMENT ONLY: every seeded account uses the fixed dev password
+    /// "correct-horse-battery". Safe to run repeatedly — existing rows are
+    /// detected and updated in place, and the seed event's solve ledger is
+    /// replayed only when it no longer matches the deterministic solve plan.
+    Seed,
 }
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Version => {
             println!("kit {} (OpenAPI 3.1)", env!("CARGO_PKG_VERSION"));
@@ -39,6 +49,7 @@ fn main() -> Result<()> {
             std::fs::write(&output, body).with_context(|| format!("write {}", output.display()))?;
             println!("wrote {}", output.display());
         }
+        Command::Seed => seed::run().await?,
     }
     Ok(())
 }
@@ -57,5 +68,11 @@ mod tests {
             cli.command,
             Command::Openapi { output } if output == std::path::Path::new("out.json")
         ));
+    }
+
+    #[test]
+    fn seed_subcommand_parses() {
+        let cli = Cli::try_parse_from(["kit", "seed"]).expect("parse command");
+        assert!(matches!(cli.command, Command::Seed));
     }
 }

@@ -33,3 +33,6 @@ build:
 
 openapi:
   cargo run -p kitsune-cli -- openapi --output web/openapi.json
+
+seed:
+  cargo run -p kitsune-cli -- seed
