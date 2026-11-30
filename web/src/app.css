@@ -565,9 +565,20 @@
   --spacing-rail: 0.125rem;
   --spacing-sparkline: 2.5rem;
   --spacing-sidebar: 15rem;
+  /* Scoreboard: the sticky identity column also frames the corner score chart above it. */
+  --spacing-scoreboard-identity: 36rem;
+  --spacing-scoreboard-identity-compact: 14rem;
+  --spacing-scoreboard-corner: 12rem;
+  /* Phones show no corner chart, so the header holds only the slanted names. */
+  --spacing-scoreboard-corner-compact: 8rem;
+  /* Length of a slanted challenge label before it truncates. */
+  --spacing-slanted-label: 9rem;
   --spacing-workspace: calc(100dvh - 4rem);
 
   --z-index-sticky: 10;
+  /* Sticky table headers sit above sticky body cells; a pinned corner sits above both. */
+  --z-index-sticky-header: 20;
+  --z-index-sticky-corner: 30;
   --z-index-overlay: 50;
   --z-index-celebration: 60;
 }

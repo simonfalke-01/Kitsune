@@ -19,13 +19,29 @@ import {
 
 import { cx, focusRing } from './styles';
 
+const tableAppearances = {
+  /** A bounded region inside a page. */
+  bounded: 'rounded-lg border border-border-subtle',
+  /** The table is the surface itself, edge to edge within its card. */
+  flush: ''
+} as const;
+
 export interface TableProps extends ReactAriaTableProps {
+  appearance?: keyof typeof tableAppearances;
+  /**
+   * A layer pinned across the top of the scroll owner's visible width, above sticky header and
+   * leading cells. It precedes the table in reading order and occupies no layout space. The layer
+   * ignores the pointer; its interactive children opt back in with `pointer-events-auto`.
+   */
+  corner?: ReactNode;
   wrapperClassName?: string;
   wrapperLabel?: string;
 }
 
 export function Table({
+  appearance = 'bounded',
   className,
+  corner,
   wrapperClassName,
   wrapperLabel = 'Scrollable data table',
   ...props
@@ -33,10 +49,16 @@ export function Table({
   return (
     <div
       aria-label={wrapperLabel}
-      className={cx('overflow-x-auto rounded-lg border border-border-subtle', wrapperClassName)}
+      className={cx('overflow-x-auto', tableAppearances[appearance], wrapperClassName)}
+      data-scroll-region=""
       role="region"
       tabIndex={0}
     >
+      {corner ? (
+        <div className="sticky top-0 left-0 z-sticky-corner h-0 w-full">
+          <div className="pointer-events-none absolute inset-x-0 top-0">{corner}</div>
+        </div>
+      ) : null}
       <ReactAriaTable
         {...props}
         className={composeRenderProps(className, (resolvedClassName) =>
