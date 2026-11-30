@@ -4,12 +4,8 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import {
   Alert,
-  Badge,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
+  EmptyState,
   FileDropZone,
   TextArea,
   TextField,
@@ -159,86 +155,85 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
   }
 
   return (
-    <div className="grid gap-6">
-      <Alert
-        description="Presentation changes save to this browser until server persistence is available."
-        title="Browser draft"
-        tone="info"
-      />
-
+    <div className="grid gap-8">
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>General</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
+        <section aria-labelledby="presentation-general" className="grid content-start gap-4">
+          <h2
+            className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+            id="presentation-general"
+          >
+            General
+          </h2>
+          <TextField
+            label="Event name"
+            onChange={(value) => {
+              updateDraft('ctfName', value);
+            }}
+            value={draft.ctfName}
+          />
+          <TextField
+            label="Favicon URL"
+            onChange={(value) => {
+              updateDraft('faviconUrl', value);
+            }}
+            placeholder="https://"
+            type="url"
+            value={draft.faviconUrl}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
             <TextField
-              label="Event name"
+              label="Starts"
               onChange={(value) => {
-                updateDraft('ctfName', value);
+                updateDraft('startsAt', value);
               }}
-              value={draft.ctfName}
+              type="datetime-local"
+              value={draft.startsAt}
             />
             <TextField
-              label="Favicon URL"
+              label="Ends"
               onChange={(value) => {
-                updateDraft('faviconUrl', value);
+                updateDraft('endsAt', value);
               }}
-              placeholder="https://"
-              type="url"
-              value={draft.faviconUrl}
+              type="datetime-local"
+              value={draft.endsAt}
             />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextField
-                label="Starts"
-                onChange={(value) => {
-                  updateDraft('startsAt', value);
-                }}
-                type="datetime-local"
-                value={draft.startsAt}
-              />
-              <TextField
-                label="Ends"
-                onChange={(value) => {
-                  updateDraft('endsAt', value);
-                }}
-                type="datetime-local"
-                value={draft.endsAt}
-              />
-            </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Metadata</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <TextField
-              label="Open Graph description"
-              onChange={(value) => {
-                updateDraft('ogDescription', value);
-              }}
-              value={draft.ogDescription}
-            />
-            <TextField
-              label="Open Graph image URL"
-              onChange={(value) => {
-                updateDraft('ogImageUrl', value);
-              }}
-              placeholder="https://"
-              type="url"
-              value={draft.ogImageUrl}
-            />
-          </CardContent>
-        </Card>
+        <section aria-labelledby="presentation-metadata" className="grid content-start gap-4">
+          <h2
+            className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+            id="presentation-metadata"
+          >
+            Metadata
+          </h2>
+          <TextField
+            label="Open Graph description"
+            onChange={(value) => {
+              updateDraft('ogDescription', value);
+            }}
+            value={draft.ogDescription}
+          />
+          <TextField
+            label="Open Graph image URL"
+            onChange={(value) => {
+              updateDraft('ogImageUrl', value);
+            }}
+            placeholder="https://"
+            type="url"
+            value={draft.ogImageUrl}
+          />
+        </section>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Marks</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-2">
+      <section aria-labelledby="presentation-marks" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+          id="presentation-marks"
+        >
+          Marks
+        </h2>
+        <div className="grid gap-6 lg:grid-cols-2">
           <div className="grid content-start gap-4">
             <ImagePreview alt="Light theme logo preview" src={draft.logoLightUrl} />
             <TextField
@@ -287,37 +282,38 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
               }}
             />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Home content</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TextArea
-            description="Markdown"
-            label="Event home"
-            onChange={(value) => {
-              updateDraft('homeContent', value);
-            }}
-            rows={12}
-            value={draft.homeContent}
-          />
-        </CardContent>
-      </Card>
+      <section aria-labelledby="presentation-home" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+          id="presentation-home"
+        >
+          Home content
+        </h2>
+        <TextArea
+          description="Markdown"
+          label="Event home"
+          onChange={(value) => {
+            updateDraft('homeContent', value);
+          }}
+          rows={12}
+          value={draft.homeContent}
+        />
+      </section>
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <CardTitle>Sponsors</CardTitle>
-            <Badge>{draft.sponsors.length}</Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-3">
+      <section aria-labelledby="presentation-sponsors" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+          id="presentation-sponsors"
+        >
+          Sponsors
+        </h2>
+        <div className="grid gap-6 lg:grid-cols-3">
           <div className="grid content-start gap-2">
             {draft.sponsors.length === 0 ? (
-              <Alert title="No sponsors" />
+              <EmptyState title="No sponsors" />
             ) : (
               draft.sponsors.map((sponsor, index) => (
                 <Button
@@ -325,7 +321,7 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
                   onPress={() => {
                     setSelectedSponsorId(sponsor.id);
                   }}
-                  tone={selectedSponsorId === sponsor.id ? 'primary' : 'secondary'}
+                  tone={selectedSponsorId === sponsor.id ? 'primary' : 'quiet'}
                 >
                   {sponsor.name || `Sponsor ${index + 1}`}
                 </Button>
@@ -395,17 +391,17 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
                   onPress={() => {
                     removeSponsor(selectedSponsor.id);
                   }}
-                  tone="danger"
+                  tone="quiet-danger"
                 >
                   Remove sponsor
                 </Button>
               </>
             ) : (
-              <Alert title="Add a sponsor to edit it" />
+              <EmptyState title="No sponsor selected" />
             )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {isDirty ? (
         <div

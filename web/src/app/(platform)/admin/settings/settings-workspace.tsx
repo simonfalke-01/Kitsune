@@ -7,6 +7,7 @@ import { OAuthClientSettings } from './oauth-client-settings';
 import { PresentationSettings } from './presentation-settings';
 import { useSession } from '../../../session-context';
 import { Alert, Button, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui';
+import { PageHeader } from '@/components/layout/page-header';
 import { api, type OAuthClient, type OidcProvider, type SamlProvider } from '@/lib/api/client';
 
 interface SettingsAdminViewProps {
@@ -14,6 +15,10 @@ interface SettingsAdminViewProps {
   initialOAuthClients: OAuthClient[];
   initialOidcProviders: OidcProvider[];
   initialSamlProviders: SamlProvider[];
+}
+
+function countLabel(count: number, singular: string): string {
+  return `${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
 export function SettingsAdminView({
@@ -79,7 +84,7 @@ export function SettingsAdminView({
   }
 
   return (
-    <div aria-busy={isLoading} className="grid gap-6">
+    <div aria-busy={isLoading} className="grid gap-8">
       {error ? (
         <Alert
           actions={
@@ -98,6 +103,31 @@ export function SettingsAdminView({
           tone="danger"
         />
       ) : null}
+
+      <PageHeader
+        actions={
+          <Button
+            isLoading={isLoading}
+            onPress={() => {
+              void refresh();
+            }}
+            tone="quiet"
+          >
+            Refresh
+          </Button>
+        }
+        meta={
+          <>
+            {canManageIdentity ? (
+              <span className="tabular-nums">
+                {countLabel(oidcProviders.length + samlProviders.length, 'identity provider')}
+              </span>
+            ) : null}
+            <span className="tabular-nums">{countLabel(oauthClients.length, 'OAuth client')}</span>
+          </>
+        }
+        title="Settings"
+      />
 
       <Tabs defaultSelectedKey={canManageIdentity ? 'identity' : 'oauth'}>
         <TabsList aria-label="Settings groups">

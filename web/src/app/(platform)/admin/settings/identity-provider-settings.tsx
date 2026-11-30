@@ -232,8 +232,8 @@ function OidcProviderForm({
           />
         )}
       />
-      <fieldset className="grid gap-3 rounded-lg border border-border-subtle p-4">
-        <legend className="px-2 text-sm font-semibold text-text">Login policy</legend>
+      <fieldset className="grid gap-3">
+        <legend className="px-0 text-sm font-semibold text-text">Login policy</legend>
         <Controller
           control={control}
           name="enabled"
@@ -281,7 +281,7 @@ function OidcProviderDialog({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size={provider ? 'small' : 'medium'} tone={provider ? 'secondary' : 'primary'}>
+      <Button size={provider ? 'small' : 'medium'} tone={provider ? 'quiet' : 'primary'}>
         {provider ? 'Edit' : 'Add OpenID provider'}
       </Button>
       <Dialog
@@ -452,8 +452,8 @@ function SamlProviderForm({
           />
         )}
       />
-      <fieldset className="grid gap-4 rounded-lg border border-border-subtle p-4">
-        <legend className="px-2 text-sm font-semibold text-text">Identity provider metadata</legend>
+      <fieldset className="grid gap-4">
+        <legend className="px-0 text-sm font-semibold text-text">Identity provider metadata</legend>
         <p className="m-0 text-sm text-text-muted">{metadataDescription}</p>
         <Controller
           control={control}
@@ -505,8 +505,8 @@ function SamlProviderForm({
           )}
         />
       </fieldset>
-      <fieldset className="grid gap-4 rounded-lg border border-border-subtle p-4">
-        <legend className="px-2 text-sm font-semibold text-text">Assertion attributes</legend>
+      <fieldset className="grid gap-4">
+        <legend className="px-0 text-sm font-semibold text-text">Assertion attributes</legend>
         <Controller
           control={control}
           name="email_attribute"
@@ -540,8 +540,8 @@ function SamlProviderForm({
           )}
         />
       </fieldset>
-      <fieldset className="grid gap-3 rounded-lg border border-border-subtle p-4">
-        <legend className="px-2 text-sm font-semibold text-text">Login policy</legend>
+      <fieldset className="grid gap-3">
+        <legend className="px-0 text-sm font-semibold text-text">Login policy</legend>
         <Controller
           control={control}
           name="enabled"
@@ -589,7 +589,7 @@ function SamlProviderDialog({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size={provider ? 'small' : 'medium'} tone={provider ? 'secondary' : 'primary'}>
+      <Button size={provider ? 'small' : 'medium'} tone={provider ? 'quiet' : 'primary'}>
         {provider ? 'Edit' : 'Add SAML provider'}
       </Button>
       <Dialog
@@ -741,15 +741,12 @@ export function IdentityProviderSettings({
 
       <section className="grid gap-4" aria-labelledby="oidc-title">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="oidc-title"
-            >
-              OpenID Connect
-            </h2>
-            <Badge>{oidcProviders.length}</Badge>
-          </div>
+          <h2
+            className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+            id="oidc-title"
+          >
+            OpenID Connect
+          </h2>
           <OidcProviderDialog onSaved={replaceOidc} />
         </div>
         {oidcProviders.length === 0 ? (
@@ -764,30 +761,30 @@ export function IdentityProviderSettings({
               <TableColumn>Issuer</TableColumn>
               <TableColumn>Callback</TableColumn>
               <TableColumn>Status</TableColumn>
-              <TableColumn>Actions</TableColumn>
+              <TableColumn className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
             </TableHeader>
-            <TableBody emptyState="No OpenID providers.">
+            <TableBody emptyState="No OpenID providers">
               {oidcProviders.map((provider) => (
-                <TableRow id={provider.id} key={provider.id}>
+                <TableRow appearance="static" id={provider.id} key={provider.id}>
                   <TableCell>
                     <span className="grid gap-1">
                       <span className="font-medium text-text">{provider.display_name}</span>
-                      <span className="font-mono text-xs text-text-muted">{provider.key}</span>
+                      <span className="text-sm text-text-muted">{provider.key}</span>
                     </span>
                   </TableCell>
-                  <TableCell>{provider.issuer_url}</TableCell>
+                  <TableCell className="text-text-muted">{provider.issuer_url}</TableCell>
+                  <TableCell className="text-sm text-text-muted">{provider.redirect_uri}</TableCell>
                   <TableCell>
-                    <span className="font-mono text-xs text-text-muted">
-                      {provider.redirect_uri}
-                    </span>
+                    {provider.enabled ? (
+                      'Enabled'
+                    ) : (
+                      <span className="text-text-muted">Disabled</span>
+                    )}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={provider.enabled ? 'success' : 'neutral'}>
-                      {provider.enabled ? 'Enabled' : 'Disabled'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex flex-wrap gap-2">
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
                       <OidcProviderDialog onSaved={replaceOidc} provider={provider} />
                       <Button
                         isDisabled={pendingAction !== null}
@@ -796,11 +793,11 @@ export function IdentityProviderSettings({
                           void setOidcEnabled(provider, !provider.enabled);
                         }}
                         size="small"
-                        tone="secondary"
+                        tone="quiet"
                       >
                         {provider.enabled ? 'Disable' : 'Enable'}
                       </Button>
-                    </span>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -811,15 +808,12 @@ export function IdentityProviderSettings({
 
       <section className="grid gap-4" aria-labelledby="saml-title">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="saml-title"
-            >
-              SAML
-            </h2>
-            <Badge>{samlProviders.length}</Badge>
-          </div>
+          <h2
+            className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+            id="saml-title"
+          >
+            SAML
+          </h2>
           <SamlProviderDialog onSaved={replaceSaml} />
         </div>
         {samlProviders.length === 0 ? (
@@ -835,36 +829,42 @@ export function IdentityProviderSettings({
               <TableColumn>Service provider</TableColumn>
               <TableColumn>Metadata</TableColumn>
               <TableColumn>Status</TableColumn>
-              <TableColumn>Actions</TableColumn>
+              <TableColumn className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
             </TableHeader>
-            <TableBody emptyState="No SAML providers.">
+            <TableBody emptyState="No SAML providers">
               {samlProviders.map((provider) => (
-                <TableRow id={provider.id} key={provider.id}>
+                <TableRow appearance="static" id={provider.id} key={provider.id}>
                   <TableCell>
                     <span className="grid gap-1">
                       <span className="font-medium text-text">{provider.display_name}</span>
-                      <span className="font-mono text-xs text-text-muted">{provider.key}</span>
+                      <span className="text-sm text-text-muted">{provider.key}</span>
                     </span>
                   </TableCell>
-                  <TableCell>{provider.idp_entity_id}</TableCell>
+                  <TableCell className="text-text-muted">{provider.idp_entity_id}</TableCell>
                   <TableCell>
-                    <span className="grid gap-1">
-                      <span className="font-mono text-xs text-text-muted">
-                        {provider.sp_entity_id}
-                      </span>
-                      <span className="font-mono text-xs text-text-muted">{provider.acs_uri}</span>
+                    <span className="grid gap-1 text-sm text-text-muted">
+                      <span>{provider.sp_entity_id}</span>
+                      <span>{provider.acs_uri}</span>
                     </span>
                   </TableCell>
                   <TableCell>
-                    {provider.metadata_verified ? 'Signature verified' : 'Accepted'}
+                    {provider.metadata_verified ? (
+                      'Verified'
+                    ) : (
+                      <Badge tone="warning">Not verified</Badge>
+                    )}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={provider.enabled ? 'success' : 'neutral'}>
-                      {provider.enabled ? 'Enabled' : 'Disabled'}
-                    </Badge>
+                    {provider.enabled ? (
+                      'Enabled'
+                    ) : (
+                      <span className="text-text-muted">Disabled</span>
+                    )}
                   </TableCell>
                   <TableCell>
-                    <span className="flex flex-wrap gap-2">
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
                       <SamlProviderDialog onSaved={replaceSaml} provider={provider} />
                       <Button
                         isDisabled={pendingAction !== null}
@@ -873,11 +873,11 @@ export function IdentityProviderSettings({
                           void setSamlEnabled(provider, !provider.enabled);
                         }}
                         size="small"
-                        tone="secondary"
+                        tone="quiet"
                       >
                         {provider.enabled ? 'Disable' : 'Enable'}
                       </Button>
-                    </span>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

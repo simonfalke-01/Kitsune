@@ -149,7 +149,7 @@ function CreateOAuthClientForm({ onCreated }: { onCreated: (client: CreatedOAuth
         control={control}
         name="scopes"
         render={({ field }) => (
-          <fieldset className="grid gap-3 rounded-lg border border-border-subtle p-4">
+          <fieldset className="grid gap-3">
             <legend className="px-2 text-sm font-semibold text-text">Scopes</legend>
             {permissionOptions.length === 0 ? (
               <Alert
@@ -185,7 +185,7 @@ function CreateOAuthClientForm({ onCreated }: { onCreated: (client: CreatedOAuth
         control={control}
         name="event_ids"
         render={({ field }) => (
-          <fieldset className="grid gap-3 rounded-lg border border-border-subtle p-4">
+          <fieldset className="grid gap-3">
             <legend className="px-2 text-sm font-semibold text-text">Event access</legend>
             <p className="m-0 text-sm text-text-muted">
               Leave every event clear for organization-wide access.
@@ -238,7 +238,7 @@ function OAuthClientRevocation({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button isDisabled={isLoading} size="small" tone="danger">
+      <Button isLoading={isLoading} size="small" tone="quiet-danger">
         Revoke
       </Button>
       <AlertDialog
@@ -334,31 +334,30 @@ export function OAuthClientSettings({ initialClients }: { initialClients: OAuthC
       aria-labelledby="oauth-clients-title"
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <h2
-            className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-            id="oauth-clients-title"
-          >
-            OAuth clients
-          </h2>
-          <Badge>{clients.length}</Badge>
-        </div>
-        <DialogTrigger isOpen={createOpen} onOpenChange={setCreateOpen}>
-          <Button isDisabled={createdClient !== null}>Create client</Button>
-          <Dialog
-            description="Choose the smallest permission and event ceiling the integration needs."
-            title="Create OAuth client"
-          >
-            <CreateOAuthClientForm
-              onCreated={(client) => {
-                setClients((current) => [client, ...current]);
-                setCreatedClient(client);
-                setSecretAcknowledged(false);
-                setCreateOpen(false);
-              }}
-            />
-          </Dialog>
-        </DialogTrigger>
+        <h2
+          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          id="oauth-clients-title"
+        >
+          OAuth clients
+        </h2>
+        {createdClient ? null : (
+          <DialogTrigger isOpen={createOpen} onOpenChange={setCreateOpen}>
+            <Button>Create client</Button>
+            <Dialog
+              description="Choose the smallest permission and event ceiling the integration needs."
+              title="Create OAuth client"
+            >
+              <CreateOAuthClientForm
+                onCreated={(client) => {
+                  setClients((current) => [client, ...current]);
+                  setCreatedClient(client);
+                  setSecretAcknowledged(false);
+                  setCreateOpen(false);
+                }}
+              />
+            </Dialog>
+          </DialogTrigger>
+        )}
       </div>
 
       {createdClient ? (
@@ -403,44 +402,48 @@ export function OAuthClientSettings({ initialClients }: { initialClients: OAuthC
           <TableHeader>
             <TableColumn isRowHeader>Client</TableColumn>
             <TableColumn>Scopes</TableColumn>
-            <TableColumn>Events</TableColumn>
-            <TableColumn>Last used</TableColumn>
+            <TableColumn className="text-right">Events</TableColumn>
+            <TableColumn className="text-right">Last used</TableColumn>
             <TableColumn>Status</TableColumn>
-            <TableColumn>Actions</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
-          <TableBody emptyState="No OAuth clients.">
+          <TableBody emptyState="No OAuth clients">
             {clients.map((client) => (
-              <TableRow id={client.id} key={client.id}>
+              <TableRow appearance="static" id={client.id} key={client.id}>
                 <TableCell>
                   <span className="grid gap-1">
                     <span className="font-medium text-text">{client.name}</span>
-                    <span className="font-mono text-xs text-text-muted">{client.client_id}</span>
+                    <span className="text-sm text-text-muted">{client.client_id}</span>
                   </span>
                 </TableCell>
                 <TableCell>
                   <span className="text-sm text-text-muted">{client.scopes.join(', ')}</span>
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-right tabular-nums">
                   {client.event_ids.length === 0 ? 'Organization' : client.event_ids.length}
                 </TableCell>
-                <TableCell>{formatTimestamp(client.last_used_at)}</TableCell>
-                <TableCell>
-                  <Badge tone={client.revoked_at ? 'danger' : 'success'}>
-                    {client.revoked_at ? 'Revoked' : 'Active'}
-                  </Badge>
+                <TableCell className="text-right tabular-nums whitespace-nowrap text-text-muted">
+                  {formatTimestamp(client.last_used_at)}
                 </TableCell>
                 <TableCell>
-                  {client.revoked_at ? (
-                    <span className="text-sm text-text-muted">
-                      {formatTimestamp(client.revoked_at)}
-                    </span>
-                  ) : (
-                    <OAuthClientRevocation
-                      client={client}
-                      isLoading={pendingAction === client.id}
-                      onRevoke={() => revoke(client)}
-                    />
-                  )}
+                  {client.revoked_at ? <Badge tone="danger">Revoked</Badge> : 'Active'}
+                </TableCell>
+                <TableCell>
+                  <div className="flex justify-end gap-1 whitespace-nowrap">
+                    {client.revoked_at ? (
+                      <span className="text-sm tabular-nums text-text-muted">
+                        {formatTimestamp(client.revoked_at)}
+                      </span>
+                    ) : (
+                      <OAuthClientRevocation
+                        client={client}
+                        isLoading={pendingAction === client.id}
+                        onRevoke={() => revoke(client)}
+                      />
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

@@ -49,7 +49,7 @@ describe('SettingsAdminView', () => {
     window.localStorage.clear();
   });
 
-  it('keeps OAuth clients available while guarding identity providers by their API permission', () => {
+  it('keeps OAuth clients available while guarding identity providers by their API permission', async () => {
     render(
       <SettingsAdminView
         initialError="Platform settings could not be loaded."
@@ -59,9 +59,18 @@ describe('SettingsAdminView', () => {
       />
     );
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'OAuth clients' })).toBeVisible();
+    expect(screen.getByText('0 OAuth clients')).toBeVisible();
     expect(screen.queryByText('Platform settings could not be loaded.')).not.toBeInTheDocument();
     expect(mocks.get).not.toHaveBeenCalled();
+
+    mocks.get.mockResolvedValue({ data: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await waitFor(() => {
+      expect(mocks.get).toHaveBeenCalledWith('/api/v1/auth/oauth-clients');
+    });
 
     fireEvent.click(screen.getByRole('tab', { name: 'Identity providers' }));
 
@@ -83,11 +92,11 @@ describe('SettingsAdminView', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Presentation' }));
 
-    expect(screen.getByText('Browser draft')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'General' })).toBeVisible();
     expect(screen.getByLabelText('Event name')).toHaveValue('Kitsune');
-    expect(screen.getByText('Marks')).toBeVisible();
-    expect(screen.getByText('Home content')).toBeVisible();
-    expect(screen.getByText('Sponsors')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Marks' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Home content' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sponsors' })).toBeVisible();
     expect(screen.queryByLabelText('Unsaved presentation changes')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add sponsor' }));
