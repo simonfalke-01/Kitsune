@@ -1,10 +1,14 @@
 'use client';
 
 import { CircleCheck } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { BloodBadge, bloodLabels } from '../challenges/challenge-blood-badge';
-import { categoryRailClasses, challengeCategoryDefinition } from '../challenges/challenge-category';
+import {
+  categoryRailClasses,
+  categoryTextClasses,
+  challengeCategoryDefinition
+} from '../challenges/challenge-category';
 import { podiumRankClasses } from '@/components/standings/standings-ledger';
 import {
   Avatar,
@@ -29,6 +33,18 @@ import type { ChartSeries } from '@/lib/visualization/types';
 
 const identityWidth =
   'w-scoreboard-identity-compact min-w-scoreboard-identity-compact sm:w-scoreboard-identity sm:min-w-scoreboard-identity';
+
+/** Static class map so Tailwind emits every span width; challenge columns are min-w-16. */
+const categorySpanClasses = [
+  'w-scoreboard-span-1',
+  'w-scoreboard-span-2',
+  'w-scoreboard-span-3',
+  'w-scoreboard-span-4',
+  'w-scoreboard-span-5',
+  'w-scoreboard-span-6',
+  'w-scoreboard-span-7',
+  'w-scoreboard-span-8'
+] as const;
 
 /** A solved cell: podium places keep a distinct shape as well as their colour. */
 function SolveMark({ challengeName, place }: { challengeName: string; place: 1 | 2 | 3 | null }) {
@@ -77,6 +93,43 @@ export function ScoreboardTable({
 }: ScoreboardTableProps) {
   const onRowVisibleRef = useRef(onRowVisible);
   const [observer, setObserver] = useState<IntersectionObserver | null>(null);
+  // Challenges arrive in consecutive category runs; each run gets one label
+  // spanning exactly its columns (challenge columns are a uniform min-w-16).
+  const categoryRuns = useMemo(() => {
+    const runs = new Map<string, { isFirst: boolean; size: number }>();
+    const spans: { category: string; end: number; start: number }[] = [];
+
+    for (let index = 0; index < matrix.challenges.length; index += 1) {
+      const challenge = matrix.challenges[index];
+
+      if (!challenge) {
+        continue;
+      }
+
+      const last = spans[spans.length - 1];
+
+      if (last && last.category === challenge.category) {
+        last.end = index + 1;
+      } else {
+        spans.push({ category: challenge.category, end: index + 1, start: index });
+      }
+    }
+
+    for (const span of spans) {
+      for (let index = span.start; index < span.end; index += 1) {
+        const challenge = matrix.challenges[index];
+
+        if (challenge) {
+          runs.set(challenge.id, {
+            isFirst: index === span.start,
+            size: span.end - span.start
+          });
+        }
+      }
+    }
+
+    return runs;
+  }, [matrix.challenges]);
 
   useEffect(() => {
     onRowVisibleRef.current = onRowVisible;
@@ -126,21 +179,47 @@ export function ScoreboardTable({
           </span>
         </TableColumn>
         {matrix.challenges.map((challenge) => {
-          const tone = challengeCategoryDefinition(challenge.category).tone;
+          const definition = challengeCategoryDefinition(challenge.category);
+          const tone = definition.tone;
+          const CategoryIcon = definition.icon;
+          const run = categoryRuns.get(challenge.id);
 
           return (
             <TableColumn
               className={cx(
-                'h-scoreboard-corner-compact min-w-12 border-b-2 p-0 sm:h-scoreboard-corner',
+                'h-scoreboard-corner-compact min-w-16 border-b-2 p-0 sm:h-scoreboard-corner',
                 categoryRailClasses[tone]
               )}
               key={challenge.id}
             >
               <span className="relative block h-scoreboard-corner-compact w-full sm:h-scoreboard-corner">
-                <span className="absolute bottom-3 left-1/2 block w-slanted-label origin-bottom-left -rotate-45 truncate text-left text-xs font-medium tracking-normal text-text-muted">
+                <span className="absolute bottom-12 left-1/2 block w-slanted-label-compact origin-bottom-left -rotate-45 truncate text-left text-xs font-medium tracking-normal text-text-muted sm:w-slanted-label">
                   {challenge.name}
                 </span>
-                <span className="sr-only">{`, ${challenge.category}, ${challenge.points} points`}</span>
+                <span className="absolute inset-x-0 bottom-0 flex flex-col">
+                  <span
+                    className={cx(
+                      'truncate px-2 py-1 text-xs font-semibold tabular-nums',
+                      `bg-category-${tone}-subtle`,
+                      categoryTextClasses[tone]
+                    )}
+                  >
+                    {challenge.points}
+                  </span>
+                  {run?.isFirst ? (
+                    <span
+                      className={cx(
+                        'flex items-center gap-1 overflow-hidden px-2 py-1 text-xs',
+                        categorySpanClasses[Math.min(run.size, 8) - 1] ?? 'w-scoreboard-span-8',
+                        categoryTextClasses[tone]
+                      )}
+                    >
+                      <CategoryIcon aria-hidden className="size-3 shrink-0" />
+                      <span className="truncate">{definition.label}</span>
+                    </span>
+                  ) : null}
+                </span>
+                <span className="sr-only">{`${challenge.name}, ${challenge.category}, ${challenge.points} points`}</span>
               </span>
             </TableColumn>
           );
@@ -238,7 +317,7 @@ export function ScoreboardTable({
               </TableCell>
               {matrix.challenges.map((challenge) => (
                 <TableCell
-                  className={cx('min-w-12 px-0 text-center', stickySelf)}
+                  className={cx('min-w-16 px-0 text-center', stickySelf)}
                   key={challenge.id}
                 >
                   {solved.has(challenge.id) ? (

@@ -1,5 +1,5 @@
 import type { ScoreHistory, ScoreboardRow } from '@/lib/api/client';
-import { challengeCategoryTone } from '@/lib/challenges';
+import { challengeCategoryLabel, challengeCategoryTone } from '@/lib/challenges';
 import type { ScoreboardMatrix } from '@/lib/scoreboard-matrix';
 import {
   compactPlotInsets,
@@ -30,7 +30,7 @@ const columnWidth = 44;
 const rowHeight = 48;
 const titleHeight = 72;
 const graphHeight = 192;
-const labelBandHeight = 112;
+const labelBandHeight = 144;
 const rankWidth = 40;
 /** Room for the last slanted challenge name to finish inside the image. */
 const labelOverhang = 96;
@@ -207,17 +207,58 @@ export function drawScoreboardImage(
     const labelTop = top + bandHeight;
 
     context.save();
-    context.translate(x + columnWidth / 2, labelTop - 12);
+    context.translate(x + columnWidth / 2, labelTop - 48);
     context.rotate(-Math.PI / 4);
+    context.textAlign = 'left';
     context.fillStyle = options.token('--text-muted');
     context.font = `12px ${fontSans}`;
-    context.textAlign = 'left';
     context.fillText(truncate(context, challenge.name, 132), 0, 0);
     context.restore();
 
-    context.fillStyle = options.token(`--category-${challengeCategoryTone(challenge.category)}`);
+    const tone = challengeCategoryTone(challenge.category);
+    context.textAlign = 'left';
+    context.fillStyle = options.token(`--category-${tone}-subtle`);
+    context.fillRect(x, labelTop - 28, columnWidth, 16);
+    context.fillStyle = options.token(`--category-${tone}-text`);
+    context.font = `700 11px ${fontSans}`;
+    context.fillText(String(challenge.points), x + 8, labelTop - 16);
+
+    context.fillStyle = options.token(`--category-${tone}`);
     context.fillRect(x, labelTop - 2, columnWidth, 2);
   });
+
+  // One category label per consecutive category run, spanning the run's columns.
+  let runStart = 0;
+
+  while (runStart < challenges.length) {
+    const first = challenges[runStart];
+
+    if (!first) {
+      break;
+    }
+
+    const category = first.category;
+    let runEnd = runStart;
+
+    while (runEnd < challenges.length && challenges[runEnd]?.category === category) {
+      runEnd += 1;
+    }
+
+    const tone = challengeCategoryTone(category);
+    const x = matrixLeft + runStart * columnWidth;
+    const labelTop = top + bandHeight;
+    const span = (runEnd - runStart) * columnWidth;
+    context.textAlign = 'left';
+    context.fillStyle = options.token(`--category-${tone}-text`);
+    context.font = `10px ${fontSans}`;
+    context.fillRect(x + 8, labelTop - 12, 7, 7);
+    context.fillText(
+      truncate(context, challengeCategoryLabel(category), span - 26),
+      x + 18,
+      labelTop - 4
+    );
+    runStart = runEnd;
+  }
 
   top += bandHeight;
 

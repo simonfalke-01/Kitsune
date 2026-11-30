@@ -585,8 +585,20 @@
   --spacing-scoreboard-corner: 12rem;
   /* Phones show no corner chart, so the header holds only the slanted names. */
   --spacing-scoreboard-corner-compact: 8rem;
-  /* Length of a slanted challenge label before it truncates. */
+  /* Length of a slanted challenge label before it truncates. The compact value
+     leaves room for the points and category lines inside the shorter phone header. */
   --spacing-slanted-label: 9rem;
+  --spacing-slanted-label-compact: 6rem;
+  /* Scoreboard category labels span their category's columns; a challenge column
+     is min-w-16 (4rem), so span N is N columns wide. Capped at 8 columns. */
+  --spacing-scoreboard-span-1: calc(var(--spacing) * 16);
+  --spacing-scoreboard-span-2: calc(var(--spacing) * 32);
+  --spacing-scoreboard-span-3: calc(var(--spacing) * 48);
+  --spacing-scoreboard-span-4: calc(var(--spacing) * 64);
+  --spacing-scoreboard-span-5: calc(var(--spacing) * 80);
+  --spacing-scoreboard-span-6: calc(var(--spacing) * 96);
+  --spacing-scoreboard-span-7: calc(var(--spacing) * 112);
+  --spacing-scoreboard-span-8: calc(var(--spacing) * 128);
   --spacing-workspace: calc(100dvh - 4rem);
 
   --z-index-sticky: 10;
