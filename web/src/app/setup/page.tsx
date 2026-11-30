@@ -10,13 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function SetupPage() {
-  let setupRequired: boolean | null = null;
-
-  try {
-    setupRequired = await getServerSetupRequired();
-  } catch {
-    setupRequired = null;
-  }
+  const setupRequired = await getServerSetupRequired().catch(() => null);
 
   return (
     <AuthShell title={setupRequired === false ? 'Setup complete' : 'Set up Kitsune'}>

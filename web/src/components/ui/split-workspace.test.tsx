@@ -151,7 +151,9 @@ describe('SplitWorkspace', () => {
     expect(screen.getByText('Detail remains mounted')).toBeVisible();
     expect(screen.getByText('Collapsed navigation remains available')).toBeVisible();
     expect(screen.queryByRole('slider', { name: 'Collapsible panel' })).not.toBeInTheDocument();
-    expect(workspace).toHaveStyle({ '--split-workspace-left': 'var(--spacing-collapsed-rail)' });
+    expect(workspace.style.getPropertyValue('--split-workspace-left')).toBe(
+      'var(--spacing-collapsed-rail)'
+    );
     expect(motionMocks.animate).toHaveBeenCalledWith(
       400,
       64,

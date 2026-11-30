@@ -479,13 +479,13 @@ describe('ChallengeWorkspace', () => {
     const flag = screen.getByLabelText('Flag');
     const workspace = screen
       .getByRole('slider', { name: 'Challenge list width' })
-      .closest('.kitsune-split-workspace');
+      .closest<HTMLElement>('.kitsune-split-workspace');
     fireEvent.change(flag, { target: { value: 'kit{draft}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Collapse challenge list' }));
 
-    expect(workspace).toHaveStyle({
-      '--split-workspace-left': 'var(--spacing-collapsed-rail)'
-    });
+    expect(workspace?.style.getPropertyValue('--split-workspace-left')).toBe(
+      'var(--spacing-collapsed-rail)'
+    );
     expect(workspace).toHaveAttribute('data-collapsed', 'true');
     expect(screen.getByRole('complementary', { name: 'Collapsed challenge list' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Show challenge list' })).toBeVisible();

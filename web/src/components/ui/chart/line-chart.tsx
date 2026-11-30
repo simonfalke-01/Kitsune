@@ -281,7 +281,7 @@ export function LineChart<Metadata>({
           (point) => point.id === selectedPoint.id && point.seriesId === selectedPoint.seriesId
         )
       : -1;
-    let nextIndex = currentIndex;
+    let nextIndex: number;
 
     if (event.key === 'ArrowRight') {
       nextIndex = Math.min(allPoints.length - 1, currentIndex + 1);
