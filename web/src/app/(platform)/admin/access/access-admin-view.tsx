@@ -16,6 +16,7 @@ import {
   DialogTrigger,
   EmptyState,
   Form,
+  Link,
   PasswordField,
   SearchField,
   Select,
@@ -29,6 +30,7 @@ import {
   TextField,
   showToast
 } from '@/components/ui';
+import { PageHeader } from '@/components/layout/page-header';
 import {
   api,
   errorMessage,
@@ -38,6 +40,7 @@ import {
   type ManagedUser,
   type TeamSummary
 } from '@/lib/api/client';
+import { competitorProfileHref } from '@/lib/competitors';
 import {
   createGrantInput,
   disablingUserWouldRemoveLastPlatformManager,
@@ -104,6 +107,27 @@ type UserValues = z.infer<typeof userSchema>;
 type UpdateUserValues = z.infer<typeof updateUserSchema>;
 type RoleValues = z.infer<typeof roleSchema>;
 type GrantValues = z.infer<typeof grantSchema>;
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeZone: 'UTC'
+  }).format(new Date(value));
+}
+
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(value));
+}
+
+function countFact(visible: number, total: number, noun: string): string {
+  const label = total === 1 ? noun : `${noun}s`;
+
+  return visible === total ? `${total} ${label}` : `${visible} of ${total} ${label}`;
+}
 
 function CreateUserForm({ onCreated }: { onCreated: () => Promise<void> }) {
   const { session } = useSession();
@@ -373,16 +397,14 @@ function EditUserForm({
       }}
       validationBehavior="aria"
     >
-      <dl className="m-0 grid gap-2 rounded-lg border border-border-subtle bg-surface-sunken p-4 text-sm">
+      <dl className="m-0 grid gap-2 text-sm">
         <div className="flex flex-wrap justify-between gap-4">
           <dt className="text-text-muted">Email</dt>
           <dd className="m-0 text-text">{user.email}</dd>
         </div>
         <div className="flex flex-wrap justify-between gap-4">
           <dt className="text-text-muted">Created</dt>
-          <dd className="m-0 tabular-nums text-text">
-            {new Date(user.created_at).toLocaleString()}
-          </dd>
+          <dd className="m-0 tabular-nums text-text">{formatDateTime(user.created_at)}</dd>
         </div>
       </dl>
       <Controller
@@ -472,7 +494,7 @@ function EditUserForm({
             isDisabled={
               authorityMismatch || disablesCurrentUser || removesLastManager || isSubmitting
             }
-            tone="danger"
+            tone="quiet-danger"
             type="button"
           >
             Review disabling
@@ -834,10 +856,10 @@ function EditRoleForm({
 function RolePermissions({ role }: { role: ManagedRole }) {
   return (
     <div className="grid gap-4">
-      <dl className="m-0 grid gap-2 rounded-lg border border-border-subtle bg-surface-sunken p-4 text-sm">
+      <dl className="m-0 grid gap-2 text-sm">
         <div className="flex flex-wrap justify-between gap-4">
           <dt className="text-text-muted">Key</dt>
-          <dd className="m-0 font-mono text-xs text-text">{role.key}</dd>
+          <dd className="m-0 text-text">{role.key}</dd>
         </div>
         <div className="flex flex-wrap justify-between gap-4">
           <dt className="text-text-muted">Source</dt>
@@ -846,11 +868,9 @@ function RolePermissions({ role }: { role: ManagedRole }) {
       </dl>
       <div className="grid gap-2">
         <h3 className="m-0 text-sm font-semibold text-text">Permissions</h3>
-        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+        <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-sm">
           {role.permissions.map((permission) => (
-            <li key={permission}>
-              <Badge>{permission}</Badge>
-            </li>
+            <li key={permission}>{permission}</li>
           ))}
         </ul>
       </div>
@@ -1167,12 +1187,10 @@ export function AccessAdminView({
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [users, setUsers] = useState(initialUsers);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [accountQuery, setAccountQuery] = useState('');
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [grantQuery, setGrantQuery] = useState('');
   const [grantOpen, setGrantOpen] = useState(false);
-  const [roleQuery, setRoleQuery] = useState('');
+  const [query, setQuery] = useState('');
   const [roleOpen, setRoleOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isTeamsLoading, setIsTeamsLoading] = useState(hasIdentityManagement && canTeamManage);
@@ -1189,14 +1207,11 @@ export function AccessAdminView({
     [events]
   );
   const teamNames = useMemo(() => new Map(teams.map((team) => [team.id, team.name])), [teams]);
-  const visibleUsers = useMemo(
-    () => filterManagedUsers(users, accountQuery),
-    [accountQuery, users]
-  );
-  const visibleRoles = useMemo(() => filterManagedRoles(roles, roleQuery), [roleQuery, roles]);
+  const visibleUsers = useMemo(() => filterManagedUsers(users, query), [query, users]);
+  const visibleRoles = useMemo(() => filterManagedRoles(roles, query), [query, roles]);
   const visibleGrants = useMemo(
-    () => filterManagedGrants(grants, grantQuery, userNames, eventNames, teamNames),
-    [eventNames, grantQuery, grants, teamNames, userNames]
+    () => filterManagedGrants(grants, query, userNames, eventNames, teamNames),
+    [eventNames, grants, query, teamNames, userNames]
   );
 
   useEffect(() => {
@@ -1383,7 +1398,7 @@ export function AccessAdminView({
   }
 
   return (
-    <div aria-busy={isLoading || pendingAction !== null} className="grid gap-12">
+    <div aria-busy={isLoading || pendingAction !== null} className="grid gap-8">
       {error ? (
         <Alert
           actions={
@@ -1403,42 +1418,113 @@ export function AccessAdminView({
         />
       ) : null}
 
-      <section className="grid gap-4" aria-labelledby="accounts-title">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="accounts-title"
+      <PageHeader
+        actions={
+          <>
+            <SearchField
+              className="w-full sm:w-64"
+              label="Search"
+              labelHidden
+              onChange={setQuery}
+              placeholder="Accounts, roles, or grants"
+              value={query}
+            />
+            <Button
+              isLoading={isLoading}
+              onPress={() => {
+                void refresh();
+              }}
+              tone="quiet"
             >
-              Accounts
-            </h2>
-            <Badge>{users.length}</Badge>
-          </div>
-          <DialogTrigger isOpen={accountOpen} onOpenChange={setAccountOpen}>
-            <Button>Create account</Button>
-            <Dialog title="Create account">
-              <CreateUserForm
-                onCreated={async () => {
-                  await refresh();
-                  setAccountOpen(false);
-                }}
-              />
-            </Dialog>
-          </DialogTrigger>
-        </div>
-        {users.length > 0 ? (
-          <SearchField
-            label="Filter accounts"
-            onChange={setAccountQuery}
-            placeholder="Name, email, verification, or status"
-            value={accountQuery}
-          />
-        ) : null}
+              Refresh
+            </Button>
+            <DialogTrigger isOpen={accountOpen} onOpenChange={setAccountOpen}>
+              <Button tone="quiet">Create account</Button>
+              <Dialog title="Create account">
+                <CreateUserForm
+                  onCreated={async () => {
+                    await refresh();
+                    setAccountOpen(false);
+                  }}
+                />
+              </Dialog>
+            </DialogTrigger>
+            <DialogTrigger isOpen={roleOpen} onOpenChange={setRoleOpen}>
+              <Button tone="quiet">Create role</Button>
+              <Dialog title="Create role">
+                <CreateRoleForm
+                  onCreated={async () => {
+                    await refresh();
+                    setRoleOpen(false);
+                  }}
+                  permissions={permissions}
+                />
+              </Dialog>
+            </DialogTrigger>
+            {roles.length > 0 && users.length > 0 ? (
+              <DialogTrigger isOpen={grantOpen} onOpenChange={setGrantOpen}>
+                <Button>Assign role</Button>
+                <Dialog title="Assign role">
+                  <CreateGrantForm
+                    canPlatformManage={canPlatformManage}
+                    grants={grants}
+                    isTeamsLoading={isTeamsLoading}
+                    onCreated={async () => {
+                      await refresh();
+                      setGrantOpen(false);
+                    }}
+                    roles={roles}
+                    teamError={teamError}
+                    teams={teams}
+                    users={users}
+                  />
+                </Dialog>
+              </DialogTrigger>
+            ) : null}
+          </>
+        }
+        meta={
+          <>
+            <span className="tabular-nums">
+              {countFact(visibleUsers.length, users.length, 'account')}
+            </span>
+            <span className="tabular-nums">
+              {countFact(visibleRoles.length, roles.length, 'role')}
+            </span>
+            <span className="tabular-nums">
+              {countFact(visibleGrants.length, grants.length, 'grant')}
+            </span>
+          </>
+        }
+        title="Access"
+      />
+
+      <section aria-labelledby="accounts-title" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          id="accounts-title"
+        >
+          Accounts
+        </h2>
         {users.length === 0 ? (
-          <EmptyState description="Create the first managed account." title="No accounts" />
+          <EmptyState
+            description="Accounts appear here after an administrator creates them."
+            title="No accounts"
+          />
         ) : visibleUsers.length === 0 ? (
           <EmptyState
-            description="Change or clear the account filter."
+            action={
+              <Button
+                onPress={() => {
+                  setQuery('');
+                }}
+                size="small"
+                tone="secondary"
+              >
+                Clear search
+              </Button>
+            }
+            description="Try another name, email, or status."
             title="No matching accounts"
           />
         ) : (
@@ -1448,27 +1534,33 @@ export function AccessAdminView({
               <TableColumn>Email</TableColumn>
               <TableColumn>Verification</TableColumn>
               <TableColumn>Status</TableColumn>
-              <TableColumn>Actions</TableColumn>
+              <TableColumn className="text-right">Created</TableColumn>
+              <TableColumn className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
             </TableHeader>
             <TableBody emptyState="No accounts.">
               {visibleUsers.map((user) => (
-                <TableRow id={user.id} key={user.id}>
-                  <TableCell>{user.display_name}</TableCell>
+                <TableRow appearance="static" id={user.id} key={user.id}>
+                  <TableCell>
+                    <Link href={competitorProfileHref('user', user.id)} tone="plain">
+                      {user.display_name}
+                    </Link>
+                  </TableCell>
                   <TableCell>{user.email}</TableCell>
                   <TableCell>
-                    <Badge tone={user.email_verified ? 'success' : 'warning'}>
-                      {user.email_verified ? 'Verified' : 'Unverified'}
-                    </Badge>
+                    {user.email_verified ? 'Verified' : <Badge tone="warning">Unverified</Badge>}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={user.disabled ? 'danger' : 'success'}>
-                      {user.disabled ? 'Disabled' : 'Active'}
-                    </Badge>
+                    {user.disabled ? <Badge tone="danger">Disabled</Badge> : 'Active'}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-text-muted">
+                    {formatDate(user.created_at)}
                   </TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
                       {user.id === session?.user.id ? (
-                        <Badge tone="info">Current account</Badge>
+                        <span className="text-sm text-text-muted">Current account</span>
                       ) : null}
                       {userHasPlatformAuthority(user.id, grants, roles) ? (
                         <Badge tone="warning">Platform authority</Badge>
@@ -1479,7 +1571,7 @@ export function AccessAdminView({
                           setEditingUserId(open ? user.id : null);
                         }}
                       >
-                        <Button isDisabled={pendingAction !== null} size="small" tone="secondary">
+                        <Button isDisabled={pendingAction !== null} size="small" tone="quiet">
                           Manage
                         </Button>
                         <Dialog
@@ -1509,74 +1601,72 @@ export function AccessAdminView({
         )}
       </section>
 
-      <section className="grid gap-4" aria-labelledby="roles-title">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="roles-title"
-            >
-              Roles
-            </h2>
-            <Badge>{roles.length}</Badge>
-          </div>
-          <DialogTrigger isOpen={roleOpen} onOpenChange={setRoleOpen}>
-            <Button tone="secondary">Create role</Button>
-            <Dialog title="Create role">
-              <CreateRoleForm
-                onCreated={async () => {
-                  await refresh();
-                  setRoleOpen(false);
-                }}
-                permissions={permissions}
-              />
-            </Dialog>
-          </DialogTrigger>
-        </div>
-        {roles.length > 0 ? (
-          <SearchField
-            label="Filter roles"
-            onChange={setRoleQuery}
-            placeholder="Name, key, source, or permission"
-            value={roleQuery}
-          />
-        ) : null}
+      <section aria-labelledby="roles-title" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          id="roles-title"
+        >
+          Roles
+        </h2>
         {roles.length === 0 ? (
-          <EmptyState description="Create a custom role to group permissions." title="No roles" />
+          <EmptyState
+            description="Roles appear here after an administrator creates them."
+            title="No roles"
+          />
         ) : visibleRoles.length === 0 ? (
-          <EmptyState description="Change or clear the role filter." title="No matching roles" />
+          <EmptyState
+            action={
+              <Button
+                onPress={() => {
+                  setQuery('');
+                }}
+                size="small"
+                tone="secondary"
+              >
+                Clear search
+              </Button>
+            }
+            description="Try another name, key, or permission."
+            title="No matching roles"
+          />
         ) : (
           <Table aria-label="Access roles">
             <TableHeader>
               <TableColumn isRowHeader>Role</TableColumn>
               <TableColumn>Key</TableColumn>
-              <TableColumn>Permissions</TableColumn>
-              <TableColumn>Grants</TableColumn>
+              <TableColumn className="text-right">Permissions</TableColumn>
+              <TableColumn className="text-right">Grants</TableColumn>
               <TableColumn>Source</TableColumn>
-              <TableColumn>Actions</TableColumn>
+              <TableColumn className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
             </TableHeader>
             <TableBody emptyState="No roles.">
               {visibleRoles.map((role) => {
                 const assignedCount = roleGrantCount(role.id, grants);
 
                 return (
-                  <TableRow id={role.id} key={role.id}>
+                  <TableRow appearance="static" id={role.id} key={role.id}>
                     <TableCell>{role.name}</TableCell>
-                    <TableCell>
-                      <span className="font-mono text-xs">{role.key}</span>
-                    </TableCell>
-                    <TableCell>{role.permissions.length}</TableCell>
-                    <TableCell>{assignedCount}</TableCell>
+                    <TableCell>{role.key}</TableCell>
+                    <TableCell className="text-right">{role.permissions.length}</TableCell>
+                    <TableCell className="text-right">{assignedCount}</TableCell>
                     <TableCell>{role.built_in ? 'Built in' : 'Custom'}</TableCell>
                     <TableCell>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex justify-end gap-1 whitespace-nowrap">
+                        {!role.built_in && assignedCount > 0 ? (
+                          <span className="text-sm text-text-muted">
+                            Revoke {assignedCount} {assignedCount === 1 ? 'grant' : 'grants'} to
+                            delete
+                          </span>
+                        ) : null}
                         <DialogTrigger
                           isOpen={editingRoleId === role.id}
                           onOpenChange={(open) => {
                             setEditingRoleId(open ? role.id : null);
                           }}
                         >
-                          <Button isDisabled={pendingAction !== null} size="small" tone="secondary">
+                          <Button isDisabled={pendingAction !== null} size="small" tone="quiet">
                             {role.built_in ? 'Inspect' : 'Manage'}
                           </Button>
                           <Dialog
@@ -1605,7 +1695,11 @@ export function AccessAdminView({
                         </DialogTrigger>
                         {!role.built_in && assignedCount === 0 ? (
                           <DialogTrigger>
-                            <Button isDisabled={pendingAction !== null} size="small" tone="danger">
+                            <Button
+                              isDisabled={pendingAction !== null}
+                              size="small"
+                              tone="quiet-danger"
+                            >
                               Delete
                             </Button>
                             <AlertDialog
@@ -1629,11 +1723,6 @@ export function AccessAdminView({
                               title="Delete role?"
                             />
                           </DialogTrigger>
-                        ) : !role.built_in ? (
-                          <span className="text-sm text-text-muted">
-                            Revoke {assignedCount} {assignedCount === 1 ? 'grant' : 'grants'} to
-                            delete
-                          </span>
                         ) : null}
                       </div>
                     </TableCell>
@@ -1645,51 +1734,32 @@ export function AccessAdminView({
         )}
       </section>
 
-      <section className="grid gap-4" aria-labelledby="grants-title">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="grants-title"
-            >
-              Role grants
-            </h2>
-            <Badge>{grants.length}</Badge>
-          </div>
-          <DialogTrigger isOpen={grantOpen} onOpenChange={setGrantOpen}>
-            <Button isDisabled={roles.length === 0 || users.length === 0} tone="secondary">
-              Assign role
-            </Button>
-            <Dialog title="Assign role">
-              <CreateGrantForm
-                canPlatformManage={canPlatformManage}
-                grants={grants}
-                isTeamsLoading={isTeamsLoading}
-                onCreated={async () => {
-                  await refresh();
-                  setGrantOpen(false);
-                }}
-                roles={roles}
-                teamError={teamError}
-                teams={teams}
-                users={users}
-              />
-            </Dialog>
-          </DialogTrigger>
-        </div>
-        {grants.length > 0 ? (
-          <SearchField
-            label="Filter role grants"
-            onChange={setGrantQuery}
-            placeholder="Account, role, event, or team"
-            value={grantQuery}
-          />
-        ) : null}
+      <section aria-labelledby="grants-title" className="grid gap-4">
+        <h2
+          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          id="grants-title"
+        >
+          Role grants
+        </h2>
         {grants.length === 0 ? (
-          <EmptyState description="Assign a role to a managed account." title="No role grants" />
+          <EmptyState
+            description="Grants appear here after a role is assigned to an account."
+            title="No role grants"
+          />
         ) : visibleGrants.length === 0 ? (
           <EmptyState
-            description="Change or clear the role grant filter."
+            action={
+              <Button
+                onPress={() => {
+                  setQuery('');
+                }}
+                size="small"
+                tone="secondary"
+              >
+                Clear search
+              </Button>
+            }
+            description="Try another account, role, or scope."
             title="No matching role grants"
           />
         ) : (
@@ -1698,7 +1768,10 @@ export function AccessAdminView({
               <TableColumn isRowHeader>Account</TableColumn>
               <TableColumn>Role</TableColumn>
               <TableColumn>Scope</TableColumn>
-              <TableColumn>Actions</TableColumn>
+              <TableColumn className="text-right">Granted</TableColumn>
+              <TableColumn className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
             </TableHeader>
             <TableBody emptyState="No role grants.">
               {visibleGrants.map((grant) => {
@@ -1712,8 +1785,12 @@ export function AccessAdminView({
                 const scopeSummary = grantScopeSummary(grant, eventNames, teamNames);
 
                 return (
-                  <TableRow id={grant.id} key={grant.id}>
-                    <TableCell>{userNames.get(grant.user_id) ?? grant.user_id}</TableCell>
+                  <TableRow appearance="static" id={grant.id} key={grant.id}>
+                    <TableCell>
+                      <Link href={competitorProfileHref('user', grant.user_id)} tone="plain">
+                        {userNames.get(grant.user_id) ?? grant.user_id}
+                      </Link>
+                    </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{grant.role_name}</span>
@@ -1721,40 +1798,49 @@ export function AccessAdminView({
                       </div>
                     </TableCell>
                     <TableCell>{scopeSummary}</TableCell>
+                    <TableCell className="text-right whitespace-nowrap text-text-muted">
+                      {formatDate(grant.granted_at)}
+                    </TableCell>
                     <TableCell>
-                      {platformGrant && !canPlatformManage ? (
-                        <span className="text-sm text-text-muted">
-                          Platform permission required
-                        </span>
-                      ) : removesLastManager ? (
-                        <span className="text-sm text-text-muted">Last active manager</span>
-                      ) : (
-                        <DialogTrigger>
-                          <Button isDisabled={pendingAction !== null} size="small" tone="danger">
-                            Revoke
-                          </Button>
-                          <AlertDialog
-                            actions={
-                              <>
-                                <Button slot="close" tone="quiet">
-                                  Keep role
-                                </Button>
-                                <Button
-                                  onPress={() => {
-                                    void revokeGrant(grant);
-                                  }}
-                                  slot="close"
-                                  tone="danger"
-                                >
-                                  Revoke role
-                                </Button>
-                              </>
-                            }
-                            description={`${grant.role_name} access at ${scopeSummary.toLocaleLowerCase()} scope will be removed from ${userNames.get(grant.user_id) ?? 'this account'}.`}
-                            title="Revoke role?"
-                          />
-                        </DialogTrigger>
-                      )}
+                      <div className="flex justify-end gap-1 whitespace-nowrap">
+                        {platformGrant && !canPlatformManage ? (
+                          <span className="text-sm text-text-muted">
+                            Platform permission required
+                          </span>
+                        ) : removesLastManager ? (
+                          <span className="text-sm text-text-muted">Last active manager</span>
+                        ) : (
+                          <DialogTrigger>
+                            <Button
+                              isDisabled={pendingAction !== null}
+                              size="small"
+                              tone="quiet-danger"
+                            >
+                              Revoke
+                            </Button>
+                            <AlertDialog
+                              actions={
+                                <>
+                                  <Button slot="close" tone="quiet">
+                                    Keep role
+                                  </Button>
+                                  <Button
+                                    onPress={() => {
+                                      void revokeGrant(grant);
+                                    }}
+                                    slot="close"
+                                    tone="danger"
+                                  >
+                                    Revoke role
+                                  </Button>
+                                </>
+                              }
+                              description={`${grant.role_name} access at ${scopeSummary.toLocaleLowerCase()} scope will be removed from ${userNames.get(grant.user_id) ?? 'this account'}.`}
+                              title="Revoke role?"
+                            />
+                          </DialogTrigger>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

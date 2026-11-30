@@ -159,6 +159,10 @@ describe('AccessAdminView', () => {
       />
     );
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Access' })).toBeVisible();
+    expect(screen.getByText('2 accounts')).toBeVisible();
+    expect(screen.getByText('2 roles')).toBeVisible();
+    expect(screen.getByText('2 grants')).toBeVisible();
     expect(screen.getAllByText('Platform authority')).toHaveLength(2);
     expect(screen.getByText('Platform permission required')).toBeVisible();
     expect(screen.getByText('Event: Finals')).toBeVisible();
@@ -178,13 +182,14 @@ describe('AccessAdminView', () => {
       />
     );
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter accounts' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
       target: {
         value: 'no such account'
       }
     });
 
     expect(screen.getByText('No matching accounts')).toBeVisible();
-    expect(screen.getByText('Change or clear the account filter.')).toBeVisible();
+    expect(screen.getByText('Try another name, email, or status.')).toBeVisible();
+    expect(screen.getByText('0 of 2 accounts')).toBeVisible();
   });
 });
