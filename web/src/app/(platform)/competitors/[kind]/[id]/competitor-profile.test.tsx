@@ -190,7 +190,7 @@ describe('CompetitorProfileView', () => {
     expect(screen.getByRole('heading', { name: 'Points progress' })).toBeVisible();
     expect(screen.getByText('450 of 850 points')).toBeVisible();
     expect(screen.getByRole('list', { name: 'Foxden earned points by category' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Web 450 points' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Web 450 points' })).toBeVisible();
   });
 
   it('renders concealed activity and user team associations honestly', () => {

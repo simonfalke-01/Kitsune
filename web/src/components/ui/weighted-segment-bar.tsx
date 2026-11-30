@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import {
+  Button as ReactAriaButton,
   Link as ReactAriaLink,
   type LinkProps as ReactAriaLinkProps,
   TooltipTrigger
@@ -93,11 +94,14 @@ export function WeightedSegmentBar({
         const style: WeightedSegmentStyle = {
           '--segment-weight': Math.max(1, item.value)
         };
+        // React Aria renders href-less links with an empty href attribute, so
+        // informational segments use a button control instead.
+        const SegmentControl = item.href ? ReactAriaLink : ReactAriaButton;
 
         return (
           <li className="kitsune-weighted-segment min-w-6" key={item.id} style={style}>
             <TooltipTrigger closeDelay={0} delay={0}>
-              <ReactAriaLink
+              <SegmentControl
                 aria-label={item.label}
                 className="group flex min-h-control w-full items-center outline-none"
                 href={item.href}
@@ -117,7 +121,7 @@ export function WeightedSegmentBar({
                     segmentInteractionClasses[item.tone]
                   )}
                 />
-              </ReactAriaLink>
+              </SegmentControl>
               <Tooltip>{item.tooltip}</Tooltip>
             </TooltipTrigger>
           </li>

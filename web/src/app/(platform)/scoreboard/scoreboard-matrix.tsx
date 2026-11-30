@@ -42,11 +42,11 @@ export function ScoreboardMatrixTable({ matrix, rows, selfCompetitorId }: Scoreb
               className={cx('w-24 border-b-2', categoryRailClasses[tone])}
               key={challenge.id}
             >
-              <span className="sr-only">
-                {`${challenge.name}, ${challenge.category}, ${challenge.points} points`}
-              </span>
-              <span aria-hidden className="block truncate">
+              <span className="relative block truncate">
                 {challenge.name}
+                <span className="sr-only">
+                  {`, ${challenge.category}, ${challenge.points} points`}
+                </span>
               </span>
             </TableColumn>
           );
@@ -88,8 +88,10 @@ export function ScoreboardMatrixTable({ matrix, rows, selfCompetitorId }: Scoreb
               {matrix.challenges.map((challenge) =>
                 solved.has(challenge.id) ? (
                   <TableCell className="text-center" key={challenge.id}>
-                    <CircleCheck aria-hidden className="mx-auto inline size-4 text-success" />
-                    <span className="sr-only">Solved</span>
+                    <span className="relative inline-flex">
+                      <CircleCheck aria-hidden className="size-4 text-success" />
+                      <span className="sr-only">Solved</span>
+                    </span>
                   </TableCell>
                 ) : (
                   <TableCell key={challenge.id} />

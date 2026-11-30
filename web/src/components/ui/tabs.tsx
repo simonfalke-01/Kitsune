@@ -69,7 +69,7 @@ export function TabsPanel({ className, panelRef, ...props }: TabsPanelProps) {
     <TabPanel
       {...props}
       className={cx(
-        'rounded-md outline-none inert:hidden',
+        'min-w-0 rounded-md outline-none inert:hidden',
         focusRing,
         typeof className === 'string' ? className : undefined
       )}

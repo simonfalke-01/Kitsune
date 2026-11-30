@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { WeightedSegmentBar } from './weighted-segment-bar';
 
@@ -44,5 +44,42 @@ describe('WeightedSegmentBar', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Cache rules, 1000 points, 12 solves, Unsolved'
     );
+  });
+
+  it('renders informational segments as buttons without an empty href', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(
+      <WeightedSegmentBar
+        ariaLabel="Foxden earned points by category"
+        items={[
+          {
+            id: 'web',
+            label: 'Web 400 points',
+            tone: 'blue',
+            tooltip: 'Web, 4 solved, 400 points',
+            value: 400
+          },
+          {
+            id: 'crypto',
+            isEmphasized: true,
+            label: 'Crypto 300 points',
+            tone: 'violet',
+            tooltip: 'Crypto, 3 solved, 300 points',
+            value: 300
+          }
+        ]}
+      />
+    );
+
+    const segments = screen.getAllByRole('button');
+    expect(segments).toHaveLength(2);
+    expect(segments[0]).not.toHaveAttribute('href');
+
+    const hrefWarnings = errorSpy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((message) => message.includes('empty string'));
+    expect(hrefWarnings).toEqual([]);
+    errorSpy.mockRestore();
   });
 });
