@@ -161,11 +161,7 @@ function SectionHeading({
 }
 
 function EmptyCollection({ children }: { children: string }) {
-  return (
-    <div className="rounded-md border border-dashed border-border p-4 text-sm text-text-muted">
-      {children}
-    </div>
-  );
+  return <p className="m-0 text-sm text-text-muted">{children}</p>;
 }
 
 interface ChallengeFileDraft {
@@ -676,7 +672,7 @@ export function ChallengeEditor({
                   <ul className="m-0 grid list-none gap-2 p-0">
                     {draftFiles.map((file) => (
                       <li
-                        className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-border-subtle bg-surface-raised px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-4"
                         key={file.id}
                       >
                         <span className="grid gap-1">
@@ -702,11 +698,6 @@ export function ChallengeEditor({
                     ))}
                   </ul>
                 ) : null}
-                <Alert
-                  description="Selected file metadata is retained with the frontend draft after challenge creation."
-                  title="Upload API pending"
-                  tone="info"
-                />
               </section>
             ) : null}
 
@@ -807,10 +798,7 @@ export function ChallengeEditor({
                 ) : (
                   <div className="grid gap-4">
                     {choiceArrays.fields.map((choice, index) => (
-                      <div
-                        className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
-                        key={choice.fieldKey}
-                      >
+                      <div className="grid gap-4" key={choice.fieldKey}>
                         <Controller
                           control={control}
                           name={`choices.${index}.value`}
@@ -890,10 +878,7 @@ export function ChallengeEditor({
                 ) : (
                   <div className="grid gap-4">
                     {answerArrays.fields.map((answer, index) => (
-                      <div
-                        className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
-                        key={answer.fieldKey}
-                      >
+                      <div className="grid gap-4" key={answer.fieldKey}>
                         <Controller
                           control={control}
                           name={`answers.${index}.kind`}
@@ -1120,10 +1105,7 @@ export function ChallengeEditor({
               ) : (
                 <div className="grid gap-4">
                   {hintArrays.fields.map((hint, index) => (
-                    <div
-                      className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
-                      key={hint.fieldKey}
-                    >
+                    <div className="grid gap-4" key={hint.fieldKey}>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Controller
                           control={control}
@@ -1227,10 +1209,7 @@ export function ChallengeEditor({
               ) : (
                 <div className="grid gap-4">
                   {surveyArrays.fields.map((question, index) => (
-                    <div
-                      className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
-                      key={question.fieldKey}
-                    >
+                    <div className="grid gap-4" key={question.fieldKey}>
                       <Controller
                         control={control}
                         name={`survey.${index}.key`}
@@ -1538,7 +1517,7 @@ export function ChallengeEditor({
           tone="danger"
         />
       ) : null}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle pt-4">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button onPress={onRequestClose} tone="quiet" type="button">
           Cancel
         </Button>
