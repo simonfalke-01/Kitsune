@@ -152,3 +152,186 @@ pnpm build
   and realtime events stay coherent across nodes.
 - **Email:** the platform boots without SMTP and degrades with an explicit
   warning. Configure SMTP before you rely on account recovery email.
+
+## 7. Real-world deployment scenarios
+
+The single-host guide above is the baseline. The sections below cover what a
+real deployment adds: hardening, process supervision, managed data services,
+scaling, identity, observability, and event-day operations.
+
+### 7.1 Production hardening checklist
+
+Run this before exposing the platform to the internet or to players:
+
+- Serve everything over HTTPS only. Set `KITSUNE__PUBLIC_ORIGIN` to the public
+  `https://` origin and `KITSUNE__SECURE_COOKIES=true` on the API.
+- Set `KITSUNE_PUBLIC_DEMO=false` on the web build so unauthenticated visitors
+  get the login gate instead of the platform shell.
+- Bind the API to loopback (`KITSUNE__LISTEN=127.0.0.1:3001`) and let the
+  reverse proxy be the only public listener. The same applies to the Next.js
+  server (`PORT=3000` on loopback).
+- Put the database on a private network or a unix socket; never publish
+  PostgreSQL publicly.
+- Rotate the database password out of `.env` into a secret manager or a
+  systemd `EnvironmentFile` with `0600` permissions. `.env` is for local
+  development only.
+- Keep `data_dir` private and backed up (see 7.3). Losing the cookie master
+  key invalidates all sessions and API tokens.
+- Configure a reverse-proxy rate limit on `/api/v1/auth/login`,
+  `/api/v1/auth/recovery`, and `/api/v1/setup`.
+- Forward websocket upgrades (`/api/v1/realtime/ws`) with `Upgrade` /
+  `Connection` headers, or live standings and presence stop updating.
+
+### 7.2 Process supervision with systemd
+
+Run both processes as systemd services so they restart on failure and start on
+boot. Example units:
+
+```ini
+# /etc/systemd/system/kitsune-api.service
+[Unit]
+Description=Kitsune API server
+After=network.target postgresql.service
+
+[Service]
+WorkingDirectory=/opt/kitsune
+EnvironmentFile=/etc/kitsune/api.env
+ExecStart=/opt/kitsune/target/release/kitsune-server
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/kitsune/data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```ini
+# /etc/systemd/system/kitsune-web.service
+[Unit]
+Description=Kitsune web frontend
+After=network.target kitsune-api.service
+
+[Service]
+WorkingDirectory=/opt/kitsune/web
+EnvironmentFile=/etc/kitsune/web.env
+ExecStart=/usr/bin/pnpm start
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`api.env` holds `KITSUNE__DATABASE_URL`, `KITSUNE__LISTEN`,
+`KITSUNE__PUBLIC_ORIGIN`, `KITSUNE__SECURE_COOKIES=true`, `RUST_LOG=info` (or
+`kitsune_api=debug` while diagnosing). `web.env` holds `KITSUNE_API_ORIGIN`,
+`KITSUNE_PUBLIC_DEMO=false`, and `PORT`/`HOSTNAME` for loopback binding. Use
+`systemctl enable --now kitsune-api kitsune-web`.
+
+### 7.3 Managed database and backups
+
+For anything beyond a toy event, use a managed PostgreSQL (RDS, Cloud SQL,
+Aurora, Neon, Supabase) or at least a well-run self-managed instance:
+
+- PostgreSQL 17+, with `auto_migrate` left at `true` so schema upgrades apply
+  on boot.
+- Enable continuous archiving (WAL) and point-in-time recovery. Test a
+  restore quarterly, not the day of the event.
+- Take a base backup before every upgrade and before the event starts.
+- Size `database_max_connections` to the database's limit minus headroom for
+  your tooling; each API node opens its own pool. Start at 10 per node on
+  small managed instances.
+- Back up `data_dir` alongside the database. A database restore without the
+  cookie key forces every user to log in again mid-event.
+
+### 7.4 Scaling past one API node
+
+The API is stateless except for sessions, cache, and realtime fanout:
+
+1. Add Redis (`redis_url`, `redis_namespace`) for shared cache and session
+   state.
+2. Add NATS JetStream (`nats_url`, `nats_namespace`) so realtime events
+   (`/api/v1/realtime/ws`) fan out across nodes.
+3. Run two or more `kitsune-server` replicas behind the reverse proxy with
+   `KITSUNE__LISTEN` on each host's loopback or pod address.
+4. Keep `KITSUNE__SECURE_COOKIES=true` and the same `data_dir` cookie key on
+   every node (ship it from your secret manager; do not let each node generate
+   its own).
+5. The Next.js frontend is stateless after build; run one replica per API
+   replica or a single web tier in front of all API nodes. `KITSUNE_API_ORIGIN`
+   must point at a load-balanced API address, consistently at build time and
+   runtime.
+
+### 7.5 Identity and email in production
+
+- Local accounts work out of the box via `/setup`. Add OIDC and/or SAML
+  providers through the admin Settings pages (`identity_manage` permission);
+  set `oidc_trusted_origins` / `saml_trusted_origins` to the exact redirect
+  origins your IdP uses.
+- Configure `smtp` before relying on email verification or account recovery.
+  Without it the server boots but those flows warn and fail closed.
+- OAuth clients for machine access are managed under Settings as well.
+
+### 7.6 Observability
+
+- Liveness and readiness: `GET /health` and `GET /ready` on the API (proxied
+  through the web origin at `/health` and `/ready`). Use them for load
+  balancer and systemd probes. `/ready` reports dependency-level readiness, so
+  alert on it, not just `/health`.
+- Logs: the server logs structured `tracing` output to stdout; control
+  verbosity with `RUST_LOG` (default `info`). Ship stdout to your log
+  aggregator; do not log to files on the host.
+- There is no Prometheus endpoint yet; rely on proxy metrics, database
+  metrics, and `/ready` for capacity signals.
+- During an event, watch database connections, websocket connection count,
+  and submission latency. The admin Live page shows platform health and the
+  audit log shows every administrative action.
+
+### 7.7 Event-day runbook
+
+1. Days before: deploy the release to a staging copy of the production
+   database, run the verification gates from section 6, and rehearse a
+   restore.
+2. Load content: create the event and challenges in the admin UI, or seed a
+   practice instance with `just seed` (`kit seed`) — it creates the `foxden`
+   organization, the `owner@kitsune.test` account, demo teams, one event, and
+   a deterministic solve history including challenges the owner team has not
+   solved. Seed credentials are for local development only; change them
+   before any shared instance.
+3. Go-live: flip the event to `live` from admin Live operations; the scoreboard
+   and realtime updates follow automatically.
+4. During: use Announcements for player-facing updates, Submissions and Audit
+   to investigate, and Reviews for manual grading. Freeze the scoreboard from
+   the event controls if scoring must pause; the UI states frozen state
+   explicitly.
+5. After: export the scoreboard image from the Scoreboard page, take a final
+   database backup, and archive the audit log.
+
+### 7.8 Upgrades and rollback
+
+- Migrations are forward-only and applied on boot. Never run two different
+  versions against the same database at once; during a rolling upgrade keep
+  the schema compatible or drain old nodes first.
+- Upgrade order: database backup, new API binary (it migrates on boot), then
+  the web build. Regenerate `web/openapi.json` and
+  `web/src/lib/api/schema.d.ts` from the new server so the client matches.
+- Rollback is a database restore to the pre-upgrade backup plus the previous
+  binaries; the cookie key in `data_dir` must come from the same backup set.
+
+### 7.9 Sizing reference
+
+| Scale | API nodes | Database | Redis/NATS |
+|---|---|---|---|
+| Workshop, < 100 players | 1 | 2 vCPU / 4 GB | not needed (lean profile) |
+| Club CTF, 100-500 players | 1-2 | 4 vCPU / 8 GB | recommended |
+| Public CTF, 500-5000 players | 2-4 | 8 vCPU / 16 GB+ | required |
+| Multi-region or > 5000 players | 4+ behind LB | managed cluster | required, multi-region NATS |
+
+Memory is dominated by the Next.js server and the database connection pool;
+the API binary itself is small. Realtime websockets are the first resource to
+saturate under load — watch `/ready` and connection counts.
