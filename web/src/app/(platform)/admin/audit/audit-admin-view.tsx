@@ -6,7 +6,6 @@ import { useEvent } from '../../../event-context';
 import { useSession } from '../../../session-context';
 import {
   Alert,
-  Badge,
   Button,
   Dialog,
   DialogTrigger,
@@ -23,6 +22,7 @@ import {
 } from '@/components/ui';
 import { api, type AuditEntry, type AuditPage, type AuditQuery } from '@/lib/api/client';
 import { humanizeAuditAction, metadataEntries, shortIdentifier } from '@/lib/audit-format';
+import { PageHeader } from '@/components/layout/page-header';
 
 interface AuditAdminViewProps {
   initialError: string | null;
@@ -73,15 +73,15 @@ function AuditDetails({ entry }: { entry: AuditEntry }) {
       <dl className="grid gap-3 text-sm">
         <div className="grid gap-1">
           <dt className="text-text-muted">Correlation ID</dt>
-          <dd className="m-0 break-all font-mono text-xs text-text">{entry.correlation_id}</dd>
+          <dd className="m-0 break-all text-text">{entry.correlation_id}</dd>
         </div>
         <div className="grid gap-1">
           <dt className="text-text-muted">Resource ID</dt>
-          <dd className="m-0 break-all font-mono text-xs text-text">{entry.resource_id}</dd>
+          <dd className="m-0 break-all text-text">{entry.resource_id}</dd>
         </div>
         <div className="grid gap-1">
           <dt className="text-text-muted">Entry ID</dt>
-          <dd className="m-0 break-all font-mono text-xs text-text">{entry.id}</dd>
+          <dd className="m-0 break-all text-text">{entry.id}</dd>
         </div>
       </dl>
       {entries.length > 0 ? (
@@ -110,6 +110,9 @@ export function AuditAdminView({ initialError, initialPage }: AuditAdminViewProp
   const [error, setError] = useState(initialError);
   const [isLoading, setIsLoading] = useState(false);
   const eventNames = new Map(events.map((event) => [event.id, event.name]));
+  const hasActiveFilters = (Object.keys(appliedFilters) as (keyof AuditFilters)[]).some(
+    (key) => appliedFilters[key] !== initialFilters[key]
+  );
 
   const load = async ({
     append,
@@ -173,116 +176,20 @@ export function AuditAdminView({ initialError, initialPage }: AuditAdminViewProp
     }
   };
 
+  const clearFilters = () => {
+    setFilters(initialFilters);
+    void load({
+      append: false,
+      nextFilters: initialFilters
+    });
+  };
+
   if (!can('audit_read')) {
     return <Alert title="Audit history is unavailable for this account." tone="danger" />;
   }
 
   return (
     <div aria-busy={isLoading} className="grid gap-8">
-      <Form
-        className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void load({
-            append: false,
-            nextFilters: filters
-          });
-        }}
-      >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <TextField
-            label="Action"
-            onChange={(value) => {
-              setFilters((current) => ({
-                ...current,
-                action: value
-              }));
-            }}
-            value={filters.action}
-          />
-          <TextField
-            label="Resource type"
-            onChange={(value) => {
-              setFilters((current) => ({
-                ...current,
-                resourceType: value
-              }));
-            }}
-            value={filters.resourceType}
-          />
-          <TextField
-            label="Actor ID"
-            onChange={(value) => {
-              setFilters((current) => ({
-                ...current,
-                actorId: value
-              }));
-            }}
-            value={filters.actorId}
-          />
-          <Select
-            label="Event"
-            onSelectionChange={(key) => {
-              setFilters((current) => ({
-                ...current,
-                eventId: String(key)
-              }));
-            }}
-            options={[
-              {
-                id: 'all',
-                label: 'All events'
-              },
-              ...events.map((event) => ({
-                id: event.id,
-                label: event.name
-              }))
-            ]}
-            selectedKey={filters.eventId}
-          />
-          <TextField
-            label="Occurred after"
-            onChange={(value) => {
-              setFilters((current) => ({
-                ...current,
-                occurredAfter: value
-              }));
-            }}
-            type="datetime-local"
-            value={filters.occurredAfter}
-          />
-          <TextField
-            label="Occurred before"
-            onChange={(value) => {
-              setFilters((current) => ({
-                ...current,
-                occurredBefore: value
-              }));
-            }}
-            type="datetime-local"
-            value={filters.occurredBefore}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button isLoading={isLoading} type="submit">
-            Apply filters
-          </Button>
-          <Button
-            isDisabled={isLoading}
-            onPress={() => {
-              setFilters(initialFilters);
-              void load({
-                append: false,
-                nextFilters: initialFilters
-              });
-            }}
-            tone="quiet"
-          >
-            Clear
-          </Button>
-        </div>
-      </Form>
-
       {error ? (
         <Alert
           actions={
@@ -305,26 +212,155 @@ export function AuditAdminView({ initialError, initialPage }: AuditAdminViewProp
         />
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Badge>{entries.length} entries</Badge>
-        <Button
-          isLoading={isLoading}
-          onPress={() => {
-            void load({
-              append: false,
-              nextFilters: appliedFilters
-            });
-          }}
-          size="small"
-          tone="secondary"
-        >
-          Refresh
-        </Button>
-      </div>
+      <PageHeader
+        actions={
+          <Button
+            isLoading={isLoading}
+            onPress={() => {
+              void load({
+                append: false,
+                nextFilters: appliedFilters
+              });
+            }}
+            tone="quiet"
+          >
+            Refresh
+          </Button>
+        }
+        meta={
+          <span className="tabular-nums">
+            {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+          </span>
+        }
+        title="Audit"
+      />
+
+      <Form
+        density="compact"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void load({
+            append: false,
+            nextFilters: filters
+          });
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <TextField
+            className="w-full sm:w-48"
+            label="Action"
+            labelHidden
+            onChange={(value) => {
+              setFilters((current) => ({
+                ...current,
+                action: value
+              }));
+            }}
+            placeholder="Action"
+            value={filters.action}
+          />
+          <TextField
+            className="w-full sm:w-48"
+            label="Resource type"
+            labelHidden
+            onChange={(value) => {
+              setFilters((current) => ({
+                ...current,
+                resourceType: value
+              }));
+            }}
+            placeholder="Resource type"
+            value={filters.resourceType}
+          />
+          <TextField
+            className="w-full sm:w-48"
+            label="Actor ID"
+            labelHidden
+            onChange={(value) => {
+              setFilters((current) => ({
+                ...current,
+                actorId: value
+              }));
+            }}
+            placeholder="Actor ID"
+            value={filters.actorId}
+          />
+          <Select
+            aria-label="Event"
+            className="w-full sm:w-48"
+            label="Event"
+            labelVisibility="hidden"
+            onSelectionChange={(key) => {
+              setFilters((current) => ({
+                ...current,
+                eventId: String(key)
+              }));
+            }}
+            options={[
+              {
+                id: 'all',
+                label: 'All events'
+              },
+              ...events.map((event) => ({
+                id: event.id,
+                label: event.name
+              }))
+            ]}
+            selectedKey={filters.eventId}
+          />
+          <TextField
+            className="w-full sm:w-64"
+            label="Occurred after"
+            onChange={(value) => {
+              setFilters((current) => ({
+                ...current,
+                occurredAfter: value
+              }));
+            }}
+            type="datetime-local"
+            value={filters.occurredAfter}
+          />
+          <TextField
+            className="w-full sm:w-64"
+            label="Occurred before"
+            onChange={(value) => {
+              setFilters((current) => ({
+                ...current,
+                occurredBefore: value
+              }));
+            }}
+            type="datetime-local"
+            value={filters.occurredBefore}
+          />
+          <Button isLoading={isLoading} type="submit">
+            Apply filters
+          </Button>
+          <Button isDisabled={isLoading} onPress={clearFilters} tone="quiet" type="button">
+            Clear
+          </Button>
+        </div>
+      </Form>
 
       {entries.length === 0 && !isLoading ? (
         <EmptyState
-          description="Adjust the filters or wait for the next audited action."
+          action={
+            hasActiveFilters ? (
+              <Button
+                isDisabled={isLoading}
+                onPress={clearFilters}
+                size="small"
+                tone="secondary"
+                type="button"
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+          description={
+            hasActiveFilters
+              ? 'No entries match the current filters.'
+              : 'Wait for the next audited action.'
+          }
           title="No audit entries"
         />
       ) : (
@@ -334,47 +370,51 @@ export function AuditAdminView({ initialError, initialPage }: AuditAdminViewProp
             <TableColumn>Resource</TableColumn>
             <TableColumn>Actor</TableColumn>
             <TableColumn>Event</TableColumn>
-            <TableColumn>Occurred</TableColumn>
-            <TableColumn>Details</TableColumn>
+            <TableColumn className="text-right">Occurred</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
           <TableBody emptyState="No audit entries.">
             {entries.map((entry) => (
-              <TableRow id={entry.id} key={entry.id}>
+              <TableRow appearance="static" id={entry.id} key={entry.id}>
                 <TableCell>
                   <span className="grid gap-1">
                     <span className="font-medium text-text">
                       {humanizeAuditAction(entry.action)}
                     </span>
-                    <span className="font-mono text-xs text-text-muted">{entry.action}</span>
+                    <span className="text-xs text-text-muted">{entry.action}</span>
                   </span>
                 </TableCell>
                 <TableCell>
                   <span className="grid gap-1">
                     <span>{entry.resource_type}</span>
-                    <span className="font-mono text-xs text-text-muted">
+                    <span className="text-xs text-text-muted">
                       {shortIdentifier(entry.resource_id)}
                     </span>
                   </span>
                 </TableCell>
-                <TableCell>
-                  <span className="font-mono text-xs">{shortIdentifier(entry.actor_id)}</span>
-                </TableCell>
+                <TableCell>{shortIdentifier(entry.actor_id)}</TableCell>
                 <TableCell>
                   {entry.event_id ? (eventNames.get(entry.event_id) ?? 'Event') : 'Organization'}
                 </TableCell>
-                <TableCell>{formatTimestamp(entry.occurred_at)}</TableCell>
+                <TableCell className="text-right whitespace-nowrap text-text-muted">
+                  <time dateTime={entry.occurred_at}>{formatTimestamp(entry.occurred_at)}</time>
+                </TableCell>
                 <TableCell>
-                  <DialogTrigger>
-                    <Button size="small" tone="quiet">
-                      Inspect
-                    </Button>
-                    <Dialog
-                      description={`${entry.resource_type} at ${formatTimestamp(entry.occurred_at)}`}
-                      title={humanizeAuditAction(entry.action)}
-                    >
-                      <AuditDetails entry={entry} />
-                    </Dialog>
-                  </DialogTrigger>
+                  <div className="flex justify-end gap-1 whitespace-nowrap">
+                    <DialogTrigger>
+                      <Button size="small" tone="quiet">
+                        Inspect
+                      </Button>
+                      <Dialog
+                        description={`${entry.resource_type} at ${formatTimestamp(entry.occurred_at)}`}
+                        title={humanizeAuditAction(entry.action)}
+                      >
+                        <AuditDetails entry={entry} />
+                      </Dialog>
+                    </DialogTrigger>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import { useEvent } from '../../../event-context';
 import { useSession } from '../../../session-context';
 import {
   Alert,
@@ -16,6 +15,12 @@ import {
   EmptyState,
   Form,
   Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
   TextField,
   showToast
 } from '@/components/ui';
@@ -26,6 +31,7 @@ import {
   type AutomationRunStatus,
   type AutomationRunStep
 } from '@/lib/automation';
+import { PageHeader } from '@/components/layout/page-header';
 
 const nodeSchema = z.object({
   kind: z.enum(['trigger', 'condition', 'action']),
@@ -49,13 +55,6 @@ const kindOptions = [
     label: 'Action'
   }
 ] as const;
-
-const statusTone: Record<AutomationRunStatus, 'neutral' | 'success' | 'warning'> = {
-  executed: 'success',
-  matched: 'success',
-  passed: 'success',
-  skipped: 'warning'
-};
 
 function AddNodeForm({ onAdd }: { onAdd: (node: Omit<AutomationNode, 'id'>) => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +150,6 @@ function statusFor(nodeId: string, trace: AutomationRunStep[]): AutomationRunSta
 }
 
 export function AutomationAdminView() {
-  const { selectedEvent } = useEvent();
   const { can } = useSession();
   const [nodes, setNodes] = useState<AutomationNode[]>([]);
   const [eventKind, setEventKind] = useState('challenge.solved');
@@ -221,55 +219,56 @@ export function AutomationAdminView() {
     return <Alert title="Automation is unavailable for this account." tone="danger" />;
   }
 
+  const edgeCount = Math.max(0, nodes.length - 1);
+
   return (
     <div className="grid gap-8">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-accent-border bg-accent-subtle p-4">
-        <div className="grid gap-1">
-          <span className="font-display text-lg font-semibold text-text">
-            {selectedEvent?.name ?? 'Organization automation'}
-          </span>
-          <span className="text-sm text-text-muted">
-            {nodes.length} nodes, {Math.max(0, nodes.length - 1)} edges
-          </span>
-        </div>
-        <Badge tone={trace.length > 0 ? 'success' : 'neutral'}>
-          {trace.length > 0 ? 'Dry run complete' : 'Draft'}
-        </Badge>
-      </section>
-
-      <Alert
-        description="Saving and activation remain unavailable until the automation API is exposed."
-        title="This draft stays in the current tab."
-        tone="warning"
-      />
-
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <TextField
-          description="The trigger compares against this exact event kind."
-          label="Dry-run event"
-          onChange={setEventKind}
-          value={eventKind}
-        />
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        actions={
           <DialogTrigger isOpen={addOpen} onOpenChange={setAddOpen}>
             <Button>Add node</Button>
             <Dialog title="Add automation node">
               <AddNodeForm onAdd={addNode} />
             </Dialog>
           </DialogTrigger>
-          <Button isDisabled={nodes.length === 0} onPress={dryRun} tone="secondary">
-            Dry run
-          </Button>
-          <Button
-            isDisabled={nodes.length === 0}
-            onPress={() => {
-              setShowJson((value) => !value);
-            }}
-            tone="quiet"
-          >
-            {showJson ? 'Hide JSON' : 'Review JSON'}
-          </Button>
-        </div>
+        }
+        meta={
+          <>
+            <span className="tabular-nums">
+              {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}
+            </span>
+            <span className="tabular-nums">
+              {edgeCount} {edgeCount === 1 ? 'edge' : 'edges'}
+            </span>
+          </>
+        }
+        title="Automation"
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <TextField
+          className="w-full sm:w-64"
+          label="Dry-run event"
+          labelHidden
+          onChange={setEventKind}
+          placeholder="Dry-run event kind"
+          value={eventKind}
+        />
+        {nodes.length > 0 ? (
+          <>
+            <Button onPress={dryRun} tone="secondary">
+              Dry run
+            </Button>
+            <Button
+              onPress={() => {
+                setShowJson((value) => !value);
+              }}
+              tone="quiet"
+            >
+              {showJson ? 'Hide JSON' : 'Review JSON'}
+            </Button>
+          </>
+        ) : null}
       </div>
 
       {errors.length > 0 ? (
@@ -287,84 +286,86 @@ export function AutomationAdminView() {
       ) : null}
 
       {nodes.length === 0 ? (
-        <EmptyState
-          action={
-            <Button
-              onPress={() => {
-                setAddOpen(true);
-              }}
-              tone="secondary"
-            >
-              Add trigger
-            </Button>
-          }
-          description="Start with a trigger, add optional conditions, then finish with an action."
-          title="No automation nodes"
-        />
+        <EmptyState description="Start with a trigger node." title="No automation nodes" />
       ) : (
-        <ol className="m-0 grid list-none gap-3 p-0" aria-label="Automation graph">
-          {nodes.map((node, index) => {
-            const status = statusFor(node.id, trace);
+        <Table aria-label="Automation graph">
+          <TableHeader>
+            <TableColumn className="text-right">#</TableColumn>
+            <TableColumn isRowHeader>Node</TableColumn>
+            <TableColumn>Kind</TableColumn>
+            <TableColumn>Run</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
+          </TableHeader>
+          <TableBody emptyState="No automation nodes.">
+            {nodes.map((node, index) => {
+              const status = statusFor(node.id, trace);
 
-            return (
-              <li className="grid gap-3" key={node.id}>
-                {index > 0 ? (
-                  <div
-                    aria-label={`Edge from ${nodes[index - 1]?.label ?? 'previous node'} to ${node.label}`}
-                    className="ml-6 h-6 w-px bg-accent-border"
-                    role="img"
-                  />
-                ) : null}
-                <article className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4 shadow-sm sm:flex sm:items-center sm:justify-between">
-                  <div className="grid gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge>{node.kind}</Badge>
-                      {status ? <Badge tone={statusTone[status]}>{status}</Badge> : null}
-                    </div>
-                    <div className="grid gap-1">
-                      <h2 className="m-0 text-base font-semibold text-text">{node.label}</h2>
+              return (
+                <TableRow appearance="static" id={node.id} key={node.id}>
+                  <TableCell className="text-right text-text-muted">{index + 1}</TableCell>
+                  <TableCell>
+                    <span className="grid gap-1">
+                      <span className="font-medium text-text">{node.label}</span>
                       <span className="font-mono text-xs text-text-muted">{node.value}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell>{node.kind}</TableCell>
+                  <TableCell>
+                    {status ? (
+                      status === 'skipped' ? (
+                        <Badge tone="warning">skipped</Badge>
+                      ) : (
+                        status
+                      )
+                    ) : (
+                      <span className="text-text-muted">Not run</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
+                      {index > 0 ? (
+                        <Button
+                          aria-label={`Move ${node.label} up`}
+                          onPress={() => {
+                            moveNode(index, -1);
+                          }}
+                          size="small"
+                          tone="quiet"
+                        >
+                          Up
+                        </Button>
+                      ) : null}
+                      {index < nodes.length - 1 ? (
+                        <Button
+                          aria-label={`Move ${node.label} down`}
+                          onPress={() => {
+                            moveNode(index, 1);
+                          }}
+                          size="small"
+                          tone="quiet"
+                        >
+                          Down
+                        </Button>
+                      ) : null}
+                      <Button
+                        aria-label={`Remove ${node.label}`}
+                        onPress={() => {
+                          removeNode(node.id);
+                        }}
+                        size="small"
+                        tone="quiet-danger"
+                      >
+                        Remove
+                      </Button>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      aria-label={`Move ${node.label} up`}
-                      isDisabled={index === 0}
-                      onPress={() => {
-                        moveNode(index, -1);
-                      }}
-                      size="small"
-                      tone="quiet"
-                    >
-                      Up
-                    </Button>
-                    <Button
-                      aria-label={`Move ${node.label} down`}
-                      isDisabled={index === nodes.length - 1}
-                      onPress={() => {
-                        moveNode(index, 1);
-                      }}
-                      size="small"
-                      tone="quiet"
-                    >
-                      Down
-                    </Button>
-                    <Button
-                      aria-label={`Remove ${node.label}`}
-                      onPress={() => {
-                        removeNode(node.id);
-                      }}
-                      size="small"
-                      tone="danger"
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </article>
-              </li>
-            );
-          })}
-        </ol>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
       )}
 
       {showJson && nodes.length > 0 ? (
