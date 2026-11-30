@@ -30,6 +30,7 @@ import {
   showToast
 } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api/client';
+import { PageHeader } from '@/components/layout/page-header';
 import {
   formatNotificationTimestamp,
   notificationContent,
@@ -415,7 +416,7 @@ function RetractAnnouncement({
         }
       }}
     >
-      <Button size="small" tone="danger">
+      <Button size="small" tone="quiet-danger">
         Retract
       </Button>
       <AlertDialog
@@ -517,18 +518,6 @@ export function AnnouncementAdminView() {
 
   return (
     <div aria-busy={isLoading} className="grid gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Badge>{announcements.length} announcements</Badge>
-        <CreateAnnouncementDialog
-          onCreated={(announcement) => {
-            setAnnouncements((current) => [
-              announcement,
-              ...current.filter((item) => item.id !== announcement.id)
-            ]);
-          }}
-        />
-      </div>
-
       {error ? (
         <Alert
           actions={
@@ -548,54 +537,62 @@ export function AnnouncementAdminView() {
         />
       ) : null}
 
+      <PageHeader
+        actions={
+          <>
+            <Button
+              isLoading={isLoading}
+              onPress={() => {
+                void load();
+              }}
+              tone="quiet"
+            >
+              Refresh
+            </Button>
+            <CreateAnnouncementDialog
+              onCreated={(announcement) => {
+                setAnnouncements((current) => [
+                  announcement,
+                  ...current.filter((item) => item.id !== announcement.id)
+                ]);
+              }}
+            />
+          </>
+        }
+        meta={
+          <span className="tabular-nums">
+            {announcements.length} {announcements.length === 1 ? 'announcement' : 'announcements'}
+          </span>
+        }
+        title="Announcements"
+      />
+
       {isLoading && announcements.length === 0 ? <AnnouncementLoading /> : null}
 
       {!isLoading && announcements.length === 0 && !error ? (
-        <EmptyState
-          action={
-            <CreateAnnouncementDialog
-              onCreated={(announcement) => {
-                setAnnouncements([announcement]);
-              }}
-            />
-          }
-          description="Publish an event update when players need it."
-          title="No announcements"
-        />
+        <EmptyState title="No announcements" />
       ) : null}
 
       {announcements.length > 0 ? (
-        <Table aria-label="Announcement history">
+        <Table aria-label="Announcements">
           <TableHeader>
             <TableColumn isRowHeader>Announcement</TableColumn>
             <TableColumn>Audience</TableColumn>
             <TableColumn>Priority</TableColumn>
             <TableColumn>Status</TableColumn>
-            <TableColumn>Published</TableColumn>
-            <TableColumn>Actions</TableColumn>
+            <TableColumn className="text-right">Published</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
           <TableBody>
             {announcements.map((announcement) => {
               const content = notificationContent(announcement.data, 'announcement');
               const priority = notificationPriority(announcement.priority);
               const status = notificationStatus(announcement);
-              const statusDetails = {
-                active: {
-                  label: 'Active',
-                  tone: 'success' as const
-                },
-                expired: {
-                  label: 'Expired',
-                  tone: 'warning' as const
-                },
-                retracted: {
-                  label: 'Retracted',
-                  tone: 'neutral' as const
-                }
-              }[status];
 
               return (
-                <TableRow id={announcement.id} key={announcement.id}>
+                <TableRow appearance="static" id={announcement.id} key={announcement.id}>
                   <TableCell>
                     <div className="grid max-w-prose gap-1">
                       <span className="font-medium">{content.title}</span>
@@ -611,11 +608,21 @@ export function AnnouncementAdminView() {
                       : 'All events'}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={priority.tone}>{priority.label}</Badge>
+                    {priority.label === 'Standard' ? (
+                      'Standard'
+                    ) : (
+                      <Badge tone={priority.tone}>{priority.label}</Badge>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="grid gap-1">
-                      <Badge tone={statusDetails.tone}>{statusDetails.label}</Badge>
+                      {status === 'active' ? (
+                        'Active'
+                      ) : (
+                        <span className="text-text-muted">
+                          {status === 'expired' ? 'Expired' : 'Retracted'}
+                        </span>
+                      )}
                       {announcement.expires_at && status !== 'retracted' ? (
                         <span className="text-xs text-text-muted">
                           Expires {formatNotificationTimestamp(announcement.expires_at)}
@@ -623,13 +630,15 @@ export function AnnouncementAdminView() {
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell>{formatNotificationTimestamp(announcement.created_at)}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-text-muted">
+                    {formatNotificationTimestamp(announcement.created_at)}
+                  </TableCell>
                   <TableCell>
-                    {status !== 'retracted' ? (
-                      <RetractAnnouncement announcement={announcement} onRetracted={load} />
-                    ) : (
-                      <span className="text-sm text-text-subtle">Retracted</span>
-                    )}
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
+                      {status !== 'retracted' ? (
+                        <RetractAnnouncement announcement={announcement} onRetracted={load} />
+                      ) : null}
+                    </div>
                   </TableCell>
                 </TableRow>
               );
