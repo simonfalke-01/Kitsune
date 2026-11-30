@@ -11,7 +11,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Public home | Pending | Configurable event content, timing, sponsors, archived/not-started states |
 | Authentication | Partial | Visual consolidation and team-token login affordance |
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |
-| Scoreboard | Partial | Challenge/category matrix, view and sort controls, graph context controls, screenshot workflow polish |
+| Scoreboard | Frontend complete | Resolve the transient 360px load overflow tracked under Known issues |
 | Competitor profile | Partial | Full score fidelity, profile editing, avatar, country/status/division, members, solve details |
 | Team | Partial | Consolidate profile and roster management around the competitor profile language |
 | Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
@@ -36,3 +36,18 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 - `pnpm --dir web lint`
 - `pnpm --dir web test`
 - Interface-contract token scan
+
+## Known issues
+
+- **Scoreboard 360px transient load overflow.** On a 360px viewport the
+  scoreboard page intermittently reports document-level horizontal overflow
+  (scrollWidth 1385-1405) for roughly the first 250-500ms after navigation,
+  in both dev and production builds. The matrix table width temporarily
+  widens the page-root grid track before the table wrapper's overflow
+  containment applies. The layout settles to a clean 302px content width
+  within about a second; 30+ post-settle measurements in light and dark,
+  rankings and matrix, found no overflow. Root cause and fix are still
+  open: suspect the RAC table wrapper's scroll containment racing grid
+  auto-track sizing during hydration. Reproduce with a 360px viewport,
+  `?view=matrix`, and scrollWidth sampling every 250ms from navigation
+  commit.
