@@ -116,9 +116,8 @@ describe('AppHeader', () => {
 
     const header = screen.getByRole('banner');
 
+    expect(header).not.toHaveClass('sticky');
     expect(header).toHaveClass(
-      'sticky',
-      'top-3',
       'mx-3',
       'mt-3',
       'overflow-hidden',
@@ -157,6 +156,7 @@ describe('AppHeader', () => {
     expect(screen.getByRole('main')).toHaveClass(
       'm-3',
       'flex-1',
+      'overflow-y-auto',
       'rounded-md',
       'bg-surface-raised',
       'p-4',

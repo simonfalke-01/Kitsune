@@ -4,7 +4,7 @@ import { LogOut, Menu as MenuIcon, Moon, Sun } from 'lucide-react';
 import type { Selection } from 'react-aria-components';
 import { usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 
 import { useEvent } from '@/app/event-context';
 import { type EventStandingSummary, useEventStanding } from '@/app/event-standing-context';
@@ -118,7 +118,7 @@ export function AppHeader({
       className={
         appearance === 'workspace'
           ? 'kitsune-merged-header shrink-0 overflow-hidden rounded-md bg-surface-raised'
-          : 'kitsune-global-header sticky top-3 z-40 mx-3 mt-3 shrink-0 overflow-hidden rounded-md bg-surface-raised'
+          : 'kitsune-global-header mx-3 mt-3 shrink-0 overflow-hidden rounded-md bg-surface-raised'
       }
     >
       <div className="flex min-h-16 w-full items-center gap-3 px-4">
@@ -229,6 +229,14 @@ export function AppShell({ children }: AppShellProps) {
   );
   const isDemo = !isAuthenticated || !session;
   const isChallengeWorkspace = pathname === '/challenges';
+  const mainRef = useRef<HTMLElement>(null);
+
+  // The content island owns scrolling and persists across routes, so each route starts at its top.
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [pathname]);
   const eventName = isDemo ? publicDemoEventName : (selectedEvent?.name ?? 'Kitsune');
   const eventSections: readonly MenuSectionConfig[] =
     !isChallengeWorkspace && events.length > 1
@@ -252,13 +260,7 @@ export function AppShell({ children }: AppShellProps) {
       : [];
 
   return (
-    <div
-      className={
-        isChallengeWorkspace
-          ? 'kitsune-fixed-workspace fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-surface text-text'
-          : 'flex min-h-screen flex-col bg-surface text-text'
-      }
-    >
+    <div className="kitsune-fixed-workspace fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-surface text-text">
       <SkipLink href="#main-content" placement="global">
         Skip to content
       </SkipLink>
@@ -274,8 +276,10 @@ export function AppShell({ children }: AppShellProps) {
           focusTargetRing,
           isChallengeWorkspace
             ? 'min-h-0 w-full flex-1 overflow-hidden p-3'
-            : 'm-3 flex min-h-0 flex-1 flex-col rounded-md bg-surface-raised p-4 sm:p-6 lg:p-8'
+            : 'kitsune-scroll-region m-3 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-md bg-surface-raised p-4 sm:p-6 lg:p-8'
         )}
+        data-scroll-region={isChallengeWorkspace ? undefined : ''}
+        ref={mainRef}
         tabIndex={-1}
       >
         {children}
