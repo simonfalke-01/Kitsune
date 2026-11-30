@@ -87,7 +87,7 @@ export function createChallengeExperience(
   };
 }
 
-export function challengePointValue(challenge: ChallengeExperience): number {
+export function challengePointValue(challenge: ChallengeSummary): number {
   if (challenge.scoring.kind === 'static') {
     return challenge.scoring.points;
   }
@@ -193,6 +193,14 @@ export function challengeCategoryTone(category: string): ChallengeCategoryTone {
 export function challengeCategoryLabel(category: string): string {
   const normalized = category.trim();
   return categoryAliases[normalized.toLocaleLowerCase()] ?? normalized;
+}
+
+export function challengeCategoryOrder(category: string): number {
+  const index = categoryOrder.indexOf(
+    challengeCategoryLabel(category) as (typeof categoryOrder)[number]
+  );
+
+  return index < 0 ? categoryOrder.length : index;
 }
 
 export function challengeConnection(challenge: ChallengeExperience): string | null {

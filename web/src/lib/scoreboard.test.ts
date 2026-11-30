@@ -5,7 +5,8 @@ import {
   competitorProfilePath,
   filterScoreboardRows,
   parseScoreboardUrlState,
-  scoreboardSearchIsActive
+  scoreboardSearchIsActive,
+  sortScoreboardRows
 } from './scoreboard';
 
 const rows: ScoreboardRow[] = [
@@ -40,12 +41,58 @@ describe('scoreboard helpers', () => {
   it('parses stable URL state and ignores short search values', () => {
     expect(parseScoreboardUrlState(new URLSearchParams('search=f&division=division-1'))).toEqual({
       divisionId: 'division-1',
-      search: ''
+      search: '',
+      sort: 'rank',
+      view: 'rankings'
     });
     expect(parseScoreboardUrlState(new URLSearchParams('search=fox'))).toEqual({
       divisionId: null,
-      search: 'fox'
+      search: 'fox',
+      sort: 'rank',
+      view: 'rankings'
     });
+    expect(
+      parseScoreboardUrlState(new URLSearchParams('view=matrix&sort=solves&search=f'))
+    ).toEqual({
+      divisionId: null,
+      search: '',
+      sort: 'solves',
+      view: 'matrix'
+    });
+    expect(parseScoreboardUrlState(new URLSearchParams('view=nonsense&sort=nonsense'))).toEqual({
+      divisionId: null,
+      search: '',
+      sort: 'rank',
+      view: 'rankings'
+    });
+  });
+
+  it('sorts rows by the selected dimension and keeps rank as the tiebreaker', () => {
+    expect(sortScoreboardRows(rows, 'rank')).toEqual(rows);
+    expect(sortScoreboardRows(rows, 'score')).toEqual([rows[0], rows[1]]);
+    expect(sortScoreboardRows(rows, 'solves')).toEqual([rows[0], rows[1]]);
+
+    const tied: ScoreboardRow = {
+      competitor_id: 'team-2',
+      competitor_kind: 'team',
+      name: 'Alpha',
+      rank: 3,
+      reached_at: '2026-07-23T11:00:00Z',
+      score: 500,
+      solves: 2
+    };
+    const withTie = [tied, ...rows];
+
+    expect(sortScoreboardRows(withTie, 'score').map((row) => row.competitor_id)).toEqual([
+      'team-1',
+      'team-2',
+      'user-1'
+    ]);
+    expect(sortScoreboardRows(withTie, 'name').map((row) => row.competitor_id)).toEqual([
+      'team-2',
+      'team-1',
+      'user-1'
+    ]);
   });
 
   it('builds encoded competitor profile paths', () => {

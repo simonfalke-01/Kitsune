@@ -9,6 +9,7 @@ import { useRealtime } from '../../realtime-context';
 import { useSession } from '../../session-context';
 import { ScoreHistoryChart } from '@/components/charts/score-history-chart';
 import { ScoreboardExport } from '@/components/charts/scoreboard-export';
+import { ScoreboardMatrixTable } from './scoreboard-matrix';
 import {
   Alert,
   Badge,
@@ -25,7 +26,11 @@ import {
   TableCell,
   TableColumn,
   TableHeader,
-  TableRow
+  TableRow,
+  Tabs,
+  TabsList,
+  TabsPanel,
+  TabsTab
 } from '@/components/ui';
 import { cx } from '@/components/ui/styles';
 import {
@@ -37,7 +42,15 @@ import {
   type ScoreboardRow
 } from '@/lib/api/client';
 import { competitorProfileHref, parseCompetitorKind } from '@/lib/competitors';
-import { filterScoreboardRows, parseScoreboardUrlState } from '@/lib/scoreboard';
+import { buildScoreboardMatrix } from '@/lib/scoreboard-matrix';
+import {
+  filterScoreboardRows,
+  parseScoreboardUrlState,
+  scoreboardSortOptions,
+  sortScoreboardRows,
+  type ScoreboardSortKind,
+  type ScoreboardViewKind
+} from '@/lib/scoreboard';
 import { buildScoreHistorySeries, buildSparklineSeries } from '@/lib/visualization/score-history';
 
 interface ScoreboardViewProps {
@@ -94,7 +107,7 @@ export function ScoreboardView({
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialUrlState = parseScoreboardUrlState(new URLSearchParams(searchParams.toString()));
-  const { selectedEvent } = useEvent();
+  const { selectedEvent, challenges: eventChallenges } = useEvent();
   const { latest } = useRealtime();
   const { can, session } = useSession();
   const selectedEventId = selectedEvent?.id ?? null;
@@ -108,6 +121,8 @@ export function ScoreboardView({
   const [activeCompetitorId, setActiveCompetitorId] = useState<string | null>(null);
   const [selfCompetitorId, setSelfCompetitorId] = useState<string | null>(session?.user.id ?? null);
   const [query, setQuery] = useState(initialUrlState.search);
+  const [sort, setSort] = useState(initialUrlState.sort);
+  const [view, setView] = useState(initialUrlState.view);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const deferredQuery = useDeferredValue(normalizedQuery.length >= 2 ? normalizedQuery : '');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -134,6 +149,11 @@ export function ScoreboardView({
   const filteredRows = useMemo(() => {
     return filterScoreboardRows(scoreboard?.rows ?? [], deferredQuery);
   }, [deferredQuery, scoreboard?.rows]);
+  const sortedRows = useMemo(() => sortScoreboardRows(filteredRows, sort), [filteredRows, sort]);
+  const matrix = useMemo(
+    () => buildScoreboardMatrix(eventChallenges, scoreboard?.rows ?? []),
+    [eventChallenges, scoreboard?.rows]
+  );
 
   const updateUrl = useCallback(
     (nextSearch: string, nextDivisionId: string | null) => {
@@ -149,6 +169,30 @@ export function ScoreboardView({
         next.set('division', nextDivisionId);
       } else {
         next.delete('division');
+      }
+
+      const serialized = next.toString();
+      router.replace(serialized ? `${pathname}?${serialized}` : pathname, {
+        scroll: false
+      });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const updateControlsUrl = useCallback(
+    (nextView: ScoreboardViewKind, nextSort: ScoreboardSortKind) => {
+      const next = new URLSearchParams(searchParams.toString());
+
+      if (nextView === 'rankings') {
+        next.delete('view');
+      } else {
+        next.set('view', nextView);
+      }
+
+      if (nextSort === 'rank') {
+        next.delete('sort');
+      } else {
+        next.set('sort', nextSort);
       }
 
       const serialized = next.toString();
@@ -220,7 +264,7 @@ export function ScoreboardView({
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table returns non-memoizable helpers by design.
   const table = useReactTable({
     columns,
-    data: filteredRows,
+    data: sortedRows,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.competitor_id
   });
@@ -560,6 +604,20 @@ export function ScoreboardView({
                 selectedKey={divisionId ?? 'all'}
               />
             ) : null}
+            <Select
+              className="min-w-menu"
+              label="Sort by"
+              onSelectionChange={(key) => {
+                const nextSort = scoreboardSortOptions.find((option) => option.id === key)?.id;
+                if (!nextSort) {
+                  return;
+                }
+                setSort(nextSort);
+                updateControlsUrl(view, nextSort);
+              }}
+              options={scoreboardSortOptions}
+              selectedKey={sort}
+            />
             <ScoreboardExport
               eventName={selectedEvent.name}
               history={history}
@@ -595,71 +653,92 @@ export function ScoreboardView({
         />
       </section>
 
-      <section className="grid gap-4" aria-labelledby="ranked-scoreboard-title">
-        <h2
-          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-          id="ranked-scoreboard-title"
+      <section className="grid gap-4">
+        <Tabs
+          aria-label="Scoreboard view"
+          selectedKey={view}
+          onSelectionChange={(key) => {
+            const nextView = key === 'matrix' ? 'matrix' : 'rankings';
+            setView(nextView);
+            updateControlsUrl(nextView, sort);
+          }}
         >
-          Rankings
-          <span className="ml-3 text-sm font-normal text-text-muted">
-            {filteredRows.length} shown
-          </span>
-        </h2>
-        <Table
-          aria-label="Ranked scoreboard"
-          wrapperClassName="max-h-workspace overflow-y-auto"
-          wrapperLabel="Scrollable ranked scoreboard"
-        >
-          <TableHeader>
-            <TableColumn className="text-right">Rank</TableColumn>
-            <TableColumn isRowHeader>Competitor</TableColumn>
-            <TableColumn className="text-right">Solves</TableColumn>
-            <TableColumn className="text-right">Score</TableColumn>
-            <TableColumn>Trend</TableColumn>
-          </TableHeader>
-          <TableBody
-            emptyState={
-              deferredQuery ? 'No competitors match this search.' : 'No accepted solves yet.'
-            }
-          >
-            {table.getRowModel().rows.map((row) => {
-              const isSelf = selfCompetitorId === row.original.competitor_id;
-              const isChartLinked = activeCompetitorId === row.original.competitor_id;
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TabsList>
+              <TabsTab id="rankings">Rankings</TabsTab>
+              <TabsTab id="matrix">Matrix</TabsTab>
+            </TabsList>
+            <span className="text-sm text-text-muted">{filteredRows.length} shown</span>
+          </div>
+          <TabsPanel id="rankings">
+            <Table
+              aria-label="Ranked scoreboard"
+              wrapperClassName="max-h-workspace overflow-y-auto"
+              wrapperLabel="Scrollable ranked scoreboard"
+            >
+              <TableHeader>
+                <TableColumn className="text-right">Rank</TableColumn>
+                <TableColumn isRowHeader>Competitor</TableColumn>
+                <TableColumn className="text-right">Solves</TableColumn>
+                <TableColumn className="text-right">Score</TableColumn>
+                <TableColumn>Trend</TableColumn>
+              </TableHeader>
+              <TableBody
+                emptyState={
+                  deferredQuery ? 'No competitors match this search.' : 'No accepted solves yet.'
+                }
+              >
+                {table.getRowModel().rows.map((row) => {
+                  const isSelf = selfCompetitorId === row.original.competitor_id;
+                  const isChartLinked = activeCompetitorId === row.original.competitor_id;
 
-              return (
-                <TableRow
-                  appearance={isSelf ? 'static' : 'interactive'}
-                  className={
-                    isSelf ? 'bg-accent-subtle' : isChartLinked ? 'bg-surface-active' : undefined
-                  }
-                  id={row.id}
-                  key={row.id}
-                  onHoverEnd={() => {
-                    setActiveCompetitorId(null);
-                  }}
-                  onHoverStart={() => {
-                    setActiveCompetitorId(row.original.competitor_id);
-                  }}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      className={cx(
-                        isSelf && 'sticky top-0 bottom-0 z-sticky bg-accent-subtle',
-                        (cell.column.id === 'rank' ||
-                          cell.column.id === 'solves' ||
-                          cell.column.id === 'score') &&
-                          'text-right'
-                      )}
-                      key={cell.id}
+                  return (
+                    <TableRow
+                      appearance={isSelf ? 'static' : 'interactive'}
+                      className={
+                        isSelf
+                          ? 'bg-accent-subtle'
+                          : isChartLinked
+                            ? 'bg-surface-active'
+                            : undefined
+                      }
+                      id={row.id}
+                      key={row.id}
+                      onHoverEnd={() => {
+                        setActiveCompetitorId(null);
+                      }}
+                      onHoverStart={() => {
+                        setActiveCompetitorId(row.original.competitor_id);
+                      }}
                     >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          className={cx(
+                            isSelf && 'sticky top-0 bottom-0 z-sticky bg-accent-subtle',
+                            (cell.column.id === 'rank' ||
+                              cell.column.id === 'solves' ||
+                              cell.column.id === 'score') &&
+                              'text-right'
+                          )}
+                          key={cell.id}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TabsPanel>
+          <TabsPanel id="matrix">
+            <ScoreboardMatrixTable
+              matrix={matrix}
+              rows={sortedRows}
+              selfCompetitorId={selfCompetitorId}
+            />
+          </TabsPanel>
+        </Tabs>
       </section>
     </div>
   );
