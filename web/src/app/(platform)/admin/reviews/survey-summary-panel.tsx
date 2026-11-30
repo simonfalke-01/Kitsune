@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   Alert,
-  Badge,
   Button,
   EmptyState,
   Select,
@@ -101,20 +100,21 @@ export function SurveySummaryPanel({ challenges, eventId }: SurveySummaryPanelPr
 
   return (
     <div aria-busy={isLoading} className="grid gap-6">
-      <div className="max-w-prose">
-        <Select
-          label="Challenge"
-          onSelectionChange={(key) => {
-            setChallengeId(String(key));
-            setSummary(null);
-          }}
-          options={surveyChallenges.map((challenge) => ({
-            id: challenge.id,
-            label: challenge.name
-          }))}
-          selectedKey={challengeId}
-        />
-      </div>
+      <Select
+        aria-label="Challenge"
+        className="max-w-prose"
+        label="Challenge"
+        labelVisibility="hidden"
+        onSelectionChange={(key) => {
+          setChallengeId(String(key));
+          setSummary(null);
+        }}
+        options={surveyChallenges.map((challenge) => ({
+          id: challenge.id,
+          label: challenge.name
+        }))}
+        selectedKey={challengeId}
+      />
 
       {error ? (
         <Alert
@@ -147,9 +147,9 @@ export function SurveySummaryPanel({ challenges, eventId }: SurveySummaryPanelPr
             <h3 className="m-0 font-display text-lg font-semibold tracking-tight text-text">
               {selectedChallenge?.name ?? 'Survey summary'}
             </h3>
-            <Badge tone="accent">
+            <span className="text-sm tabular-nums text-text-muted">
               {summary.response_count} {summary.response_count === 1 ? 'response' : 'responses'}
-            </Badge>
+            </span>
           </div>
           {summary.questions.length === 0 ? (
             <EmptyState
@@ -160,17 +160,17 @@ export function SurveySummaryPanel({ challenges, eventId }: SurveySummaryPanelPr
             <Table aria-label={`${selectedChallenge?.name ?? 'Challenge'} survey summary`}>
               <TableHeader>
                 <TableColumn isRowHeader>Question</TableColumn>
-                <TableColumn>Responses</TableColumn>
-                <TableColumn>Average</TableColumn>
-                <TableColumn>Range</TableColumn>
+                <TableColumn className="text-right">Responses</TableColumn>
+                <TableColumn className="text-right">Average</TableColumn>
+                <TableColumn className="text-right">Range</TableColumn>
               </TableHeader>
               <TableBody emptyState="No survey questions.">
                 {summary.questions.map((question) => (
-                  <TableRow id={question.key} key={question.key}>
+                  <TableRow appearance="static" id={question.key} key={question.key}>
                     <TableCell>{question.prompt}</TableCell>
-                    <TableCell>{question.responses}</TableCell>
-                    <TableCell>{formatAverage(question.average)}</TableCell>
-                    <TableCell>
+                    <TableCell className="text-right">{question.responses}</TableCell>
+                    <TableCell className="text-right">{formatAverage(question.average)}</TableCell>
+                    <TableCell className="text-right">
                       {typeof question.minimum === 'number' && typeof question.maximum === 'number'
                         ? `${question.minimum} to ${question.maximum}`
                         : 'No responses'}

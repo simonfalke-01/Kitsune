@@ -1,26 +1,17 @@
 import type { BadgeTone } from '@/components/ui';
 
-const writeupStateDetails: Record<string, { label: string; tone: BadgeTone }> = {
-  approved: {
-    label: 'Approved',
-    tone: 'success'
-  },
-  changes_requested: {
-    label: 'Changes requested',
-    tone: 'warning'
-  },
-  draft: {
-    label: 'Draft',
-    tone: 'neutral'
-  },
-  published: {
-    label: 'Published',
-    tone: 'success'
-  },
-  submitted: {
-    label: 'Submitted',
-    tone: 'info'
-  }
+const writeupStateLabels: Record<string, string> = {
+  approved: 'Approved',
+  changes_requested: 'Changes requested',
+  draft: 'Draft',
+  published: 'Published',
+  submitted: 'Submitted'
+};
+
+/** Only unsettled states earn a badge; settled states render as plain text. */
+const writeupExceptionTones: Record<string, BadgeTone> = {
+  changes_requested: 'warning',
+  submitted: 'info'
 };
 
 export function formatEngagementTimestamp(value: string): string {
@@ -31,14 +22,10 @@ export function formatEngagementTimestamp(value: string): string {
   }).format(new Date(value))} UTC`;
 }
 
-export function writeupStateDetailsFor(state: string): {
-  label: string;
-  tone: BadgeTone;
-} {
-  return (
-    writeupStateDetails[state] ?? {
-      label: state,
-      tone: 'neutral'
-    }
-  );
+export function writeupStateLabelFor(state: string): string {
+  return writeupStateLabels[state] ?? state;
+}
+
+export function writeupStateToneFor(state: string): BadgeTone | null {
+  return writeupExceptionTones[state] ?? null;
 }

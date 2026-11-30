@@ -11,6 +11,7 @@ import {
   DialogTrigger,
   EmptyState,
   Form,
+  Link,
   Skeleton,
   Table,
   TableBody,
@@ -22,6 +23,7 @@ import {
   showToast
 } from '@/components/ui';
 import { api, errorMessage, type ManualReview } from '@/lib/api/client';
+import { competitorKindLabel, competitorProfileHref, parseCompetitorKind } from '@/lib/competitors';
 
 interface ManualReviewPanelProps {
   csrfToken: string;
@@ -105,7 +107,7 @@ function ManualDecisionAction({
         }
       }}
     >
-      <Button size="small" tone="secondary">
+      <Button size="small" tone="quiet">
         Review
       </Button>
       <Dialog
@@ -126,7 +128,7 @@ function ManualDecisionAction({
                 onPress={() => {
                   void decide(false);
                 }}
-                tone="danger"
+                tone="quiet-danger"
               >
                 Confirm rejection
               </Button>
@@ -141,7 +143,7 @@ function ManualDecisionAction({
                 onPress={() => {
                   setIsConfirmingReject(true);
                 }}
-                tone="danger"
+                tone="quiet-danger"
               >
                 Reject submission
               </Button>
@@ -257,34 +259,55 @@ export function ManualReviewPanel({ csrfToken, eventId }: ManualReviewPanelProps
           <TableHeader>
             <TableColumn isRowHeader>Challenge</TableColumn>
             <TableColumn>Competitor</TableColumn>
-            <TableColumn>Submitted</TableColumn>
-            <TableColumn>Action</TableColumn>
+            <TableColumn className="text-right">Submitted</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
           <TableBody emptyState="No manual submissions.">
-            {submissions.map((submission) => (
-              <TableRow id={submission.id} key={submission.id}>
-                <TableCell>{submission.challenge_name}</TableCell>
-                <TableCell>
-                  <span className="grid gap-1">
-                    <span>{submission.competitor_name}</span>
-                    <span className="text-xs text-text-muted">{submission.competitor_kind}</span>
-                  </span>
-                </TableCell>
-                <TableCell>{formatEngagementTimestamp(submission.submitted_at)}</TableCell>
-                <TableCell>
-                  <ManualDecisionAction
-                    csrfToken={csrfToken}
-                    eventId={eventId}
-                    onDecided={(submissionId) => {
-                      setSubmissions((current) =>
-                        current.filter((item) => item.id !== submissionId)
-                      );
-                    }}
-                    submission={submission}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
+            {submissions.map((submission) => {
+              const kind = parseCompetitorKind(submission.competitor_kind);
+
+              return (
+                <TableRow appearance="static" id={submission.id} key={submission.id}>
+                  <TableCell>{submission.challenge_name}</TableCell>
+                  <TableCell>
+                    <span className="grid gap-1">
+                      {kind ? (
+                        <Link
+                          href={competitorProfileHref(kind, submission.competitor_id)}
+                          tone="plain"
+                        >
+                          {submission.competitor_name}
+                        </Link>
+                      ) : (
+                        <span>{submission.competitor_name}</span>
+                      )}
+                      <span className="text-xs text-text-muted">
+                        {kind ? competitorKindLabel(kind) : submission.competitor_kind}
+                      </span>
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-text-muted">
+                    {formatEngagementTimestamp(submission.submitted_at)}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
+                      <ManualDecisionAction
+                        csrfToken={csrfToken}
+                        eventId={eventId}
+                        onDecided={(submissionId) => {
+                          setSubmissions((current) =>
+                            current.filter((item) => item.id !== submissionId)
+                          );
+                        }}
+                        submission={submission}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       ) : null}

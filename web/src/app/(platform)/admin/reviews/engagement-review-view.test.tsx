@@ -21,6 +21,6 @@ describe('EngagementReviewView', () => {
   it('blocks review surfaces without submission management permission', () => {
     render(<EngagementReviewView />);
 
-    expect(screen.getByText('Engagement review is unavailable for this account.')).toBeVisible();
+    expect(screen.getByText('Reviews are unavailable for this account.')).toBeVisible();
   });
 });

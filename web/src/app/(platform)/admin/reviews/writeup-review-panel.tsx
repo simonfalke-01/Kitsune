@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Key } from 'react-aria-components';
 
-import { formatEngagementTimestamp, writeupStateDetailsFor } from './engagement-format';
+import {
+  formatEngagementTimestamp,
+  writeupStateLabelFor,
+  writeupStateToneFor
+} from './engagement-format';
 import {
   Alert,
   Badge,
@@ -12,6 +16,7 @@ import {
   DialogTrigger,
   EmptyState,
   Form,
+  Link,
   Skeleton,
   Table,
   TableBody,
@@ -27,6 +32,7 @@ import {
   showToast
 } from '@/components/ui';
 import { api, errorMessage, type ReviewWriteupInput, type Writeup } from '@/lib/api/client';
+import { competitorKindLabel, competitorProfileHref, parseCompetitorKind } from '@/lib/competitors';
 
 const writeupFilters = [
   {
@@ -69,9 +75,41 @@ interface WriteupReviewActionProps {
   writeup: Writeup;
 }
 
-function WriteupBody({ writeup }: { writeup: Writeup }) {
-  const state = writeupStateDetailsFor(writeup.state);
+function WriteupState({ state }: { state: string }) {
+  const label = writeupStateLabelFor(state);
+  const tone = writeupStateToneFor(state);
 
+  return tone ? <Badge tone={tone}>{label}</Badge> : label;
+}
+
+function CompetitorName({
+  competitorId,
+  competitorKind,
+  competitorName
+}: {
+  competitorId: string;
+  competitorKind: string;
+  competitorName: string;
+}) {
+  const kind = parseCompetitorKind(competitorKind);
+
+  return (
+    <span className="grid gap-1">
+      {kind ? (
+        <Link href={competitorProfileHref(kind, competitorId)} tone="plain">
+          {competitorName}
+        </Link>
+      ) : (
+        <span>{competitorName}</span>
+      )}
+      <span className="text-xs text-text-muted">
+        {kind ? competitorKindLabel(kind) : competitorKind}
+      </span>
+    </span>
+  );
+}
+
+function WriteupBody({ writeup }: { writeup: Writeup }) {
   return (
     <div className="grid gap-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -82,7 +120,7 @@ function WriteupBody({ writeup }: { writeup: Writeup }) {
         <div className="grid gap-1">
           <dt className="text-text-muted">State</dt>
           <dd className="m-0">
-            <Badge tone={state.tone}>{state.label}</Badge>
+            <WriteupState state={writeup.state} />
           </dd>
         </div>
         <div className="grid gap-1">
@@ -184,7 +222,7 @@ function WriteupReviewAction({
         }
       }}
     >
-      <Button size="small" tone="secondary">
+      <Button size="small" tone="quiet">
         Review
       </Button>
       <Dialog
@@ -199,7 +237,7 @@ function WriteupReviewAction({
                 onPress={() => {
                   void review('changes_requested');
                 }}
-                tone="danger"
+                tone="quiet-danger"
               >
                 Request changes
               </Button>
@@ -257,6 +295,7 @@ export function WriteupReviewPanel({ csrfToken, eventId }: WriteupReviewPanelPro
   const [writeups, setWriteups] = useState<Writeup[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const activeFilter = writeupFilters.find((option) => option.id === filter) ?? writeupFilters[0];
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -319,92 +358,90 @@ export function WriteupReviewPanel({ csrfToken, eventId }: WriteupReviewPanelPro
             </TabsTab>
           ))}
         </TabsList>
-        {writeupFilters.map((option) => (
-          <TabsPanel id={option.id} key={option.id}>
-            {option.id === filter ? (
-              <div className="grid gap-4">
-                {error ? (
-                  <Alert
-                    actions={
-                      <Button
-                        isLoading={isLoading}
-                        onPress={() => {
-                          void load();
-                        }}
-                        size="small"
-                        tone="secondary"
-                      >
-                        Retry
-                      </Button>
-                    }
-                    title={error}
-                    tone="danger"
-                  />
-                ) : null}
-                {isLoading ? (
-                  <div aria-label="Loading writeups" className="grid gap-3" role="status">
-                    <Skeleton className="h-12 w-full" />
-                    <Skeleton className="h-12 w-full" />
-                    <Skeleton className="h-12 w-full" />
-                  </div>
-                ) : !error && writeups.length === 0 ? (
-                  <EmptyState
-                    description="New submissions will appear here."
-                    title={`No ${option.label.toLocaleLowerCase()} writeups`}
-                  />
-                ) : !error ? (
-                  <Table aria-label={`${option.label} writeups`}>
-                    <TableHeader>
-                      <TableColumn isRowHeader>Challenge</TableColumn>
-                      <TableColumn>Competitor</TableColumn>
-                      <TableColumn>State</TableColumn>
-                      <TableColumn>Updated</TableColumn>
-                      <TableColumn>Actions</TableColumn>
-                    </TableHeader>
-                    <TableBody emptyState="No writeups.">
-                      {writeups.map((writeup) => {
-                        const state = writeupStateDetailsFor(writeup.state);
-                        const isReviewable =
-                          writeup.state === 'submitted' || writeup.state === 'approved';
-
-                        return (
-                          <TableRow id={writeup.id} key={writeup.id}>
-                            <TableCell>{writeup.challenge_name}</TableCell>
-                            <TableCell>
-                              <span className="grid gap-1">
-                                <span>{writeup.competitor_name}</span>
-                                <span className="text-xs text-text-muted">
-                                  {writeup.competitor_kind}
-                                </span>
-                              </span>
-                            </TableCell>
-                            <TableCell>
-                              <Badge tone={state.tone}>{state.label}</Badge>
-                            </TableCell>
-                            <TableCell>{formatEngagementTimestamp(writeup.updated_at)}</TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                <InspectWriteupAction writeup={writeup} />
-                                {isReviewable ? (
-                                  <WriteupReviewAction
-                                    csrfToken={csrfToken}
-                                    eventId={eventId}
-                                    onReviewed={handleReviewed}
-                                    writeup={writeup}
-                                  />
-                                ) : null}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                ) : null}
-              </div>
+        <TabsPanel id={filter}>
+          <div className="grid gap-4">
+            {error ? (
+              <Alert
+                actions={
+                  <Button
+                    isLoading={isLoading}
+                    onPress={() => {
+                      void load();
+                    }}
+                    size="small"
+                    tone="secondary"
+                  >
+                    Retry
+                  </Button>
+                }
+                title={error}
+                tone="danger"
+              />
             ) : null}
-          </TabsPanel>
-        ))}
+            {isLoading ? (
+              <div aria-label="Loading writeups" className="grid gap-3" role="status">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : !error && writeups.length === 0 ? (
+              <EmptyState
+                description="New submissions will appear here."
+                title={`No ${activeFilter.label.toLocaleLowerCase()} writeups`}
+              />
+            ) : !error ? (
+              <Table aria-label={`${activeFilter.label} writeups`}>
+                <TableHeader>
+                  <TableColumn isRowHeader>Challenge</TableColumn>
+                  <TableColumn>Competitor</TableColumn>
+                  <TableColumn>State</TableColumn>
+                  <TableColumn className="text-right">Updated</TableColumn>
+                  <TableColumn className="w-0">
+                    <span className="sr-only">Actions</span>
+                  </TableColumn>
+                </TableHeader>
+                <TableBody emptyState="No writeups.">
+                  {writeups.map((writeup) => {
+                    const isReviewable =
+                      writeup.state === 'submitted' || writeup.state === 'approved';
+
+                    return (
+                      <TableRow appearance="static" id={writeup.id} key={writeup.id}>
+                        <TableCell>{writeup.challenge_name}</TableCell>
+                        <TableCell>
+                          <CompetitorName
+                            competitorId={writeup.competitor_id}
+                            competitorKind={writeup.competitor_kind}
+                            competitorName={writeup.competitor_name}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <WriteupState state={writeup.state} />
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap text-text-muted">
+                          {formatEngagementTimestamp(writeup.updated_at)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-1 whitespace-nowrap">
+                            <InspectWriteupAction writeup={writeup} />
+                            {isReviewable ? (
+                              <WriteupReviewAction
+                                csrfToken={csrfToken}
+                                eventId={eventId}
+                                onReviewed={handleReviewed}
+                                writeup={writeup}
+                              />
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            ) : null}
+          </div>
+        </TabsPanel>
       </Tabs>
     </div>
   );
