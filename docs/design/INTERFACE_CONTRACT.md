@@ -440,10 +440,10 @@ search` before its first action. It programmatically focuses the excluded
 - Do not mount the run summary, nearby-score chart, local standings, challenge-
   field bar, category ledger, additional instructional copy, illustration,
   action, or decorative empty-state treatment in that pane.
-- Preserve `ChallengeOverview` and its supporting chart, standings, and
-  category-progress components for a future team-performance route. They are
-  intentionally unmounted from Challenges, and their current composition does
-  not define the unfinished team route.
+- The run summary lives on Overview, built from live standings rather than the
+  challenge demo adapter: score trajectories of the competitors ranked around
+  the current competitor beside a ledger keyed to those lines, then
+  point-proportional category progress whose segments open the challenge.
 - Responsive SVG charts measure their rendered box and recompute plot bounds,
   pointer coordinates, ticks, and overlays from that box. They must not apply
   `preserveAspectRatio="none"` to a fixed coordinate system, which visibly
@@ -614,9 +614,12 @@ search` before its first action. It programmatically focuses the excluded
 - The mascot slot stays empty until approved human-authored artwork exists.
   Never invent placeholder character art.
 - Do not render navigation for a single destination.
-- During the current rewrite, the authenticated product exposes only Overview
-  and Challenges. Other authenticated routes render no product view and do not
-  appear in navigation until they pass this contract.
+- Every authenticated header renders the same standing readout (`rank N /
+  total` with a step sparkline) and the solve-progress rail as its lower edge,
+  from one shared standing source. Routes never add a second standing summary.
+- Standard routes keep the header and content card as two fixed islands. The
+  content card owns vertical scrolling and returns to its top on route change;
+  the document never scrolls beneath the header.
 - Adjacent navigation targets have a visible gap. Hover and selected surfaces
   do not touch.
 - Mobile multi-route navigation uses the shared React Aria Sheet.

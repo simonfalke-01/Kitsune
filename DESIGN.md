@@ -277,9 +277,8 @@ without losing competition context.
   summary, illustration, action, border, or decorative empty-state content.
 - Selecting a challenge fills that stable pane without moving or remounting the
   collection.
-- Preserve the existing team-performance composition and supporting chart,
-  standings, and category-progress components in source for a future team route.
-  That route is not yet designed, so the preserved view does not ship here.
+- The run summary (rank trajectory, nearby standings, category progress) lives
+  on Overview. The challenge workspace does not repeat it.
 
 ### 8.5 Challenge detail
 
