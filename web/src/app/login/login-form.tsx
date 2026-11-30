@@ -194,6 +194,7 @@ function LoginFormFields({ initialOrganization, returnTo }: LoginFormProps) {
             Use organization sign in
           </Link>
         </p>
+        <p className="m-0">Invited to a team? Enter the invite code on Team after signing in.</p>
         <p className="m-0">
           Need an account?{' '}
           <Link href={`/register?${routeParameters.toString()}`}>Create account</Link>

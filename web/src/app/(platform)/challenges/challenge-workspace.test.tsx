@@ -198,7 +198,7 @@ describe('ChallengeWorkspace', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Foxden Invitational' })).toBeVisible();
-    expect(screen.getByRole('navigation', { name: 'Player' })).toContainElement(
+    expect(screen.getByRole('navigation', { name: 'Primary' })).toContainElement(
       screen.getByRole('link', { name: 'Challenges' })
     );
     const challengeList = screen.getByRole('region', { name: 'Challenge list' });

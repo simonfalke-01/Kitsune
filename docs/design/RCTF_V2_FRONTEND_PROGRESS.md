@@ -9,7 +9,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Tokens, themes, primitives | In progress | Complete chart roles, dense data surfaces, branded asset controls, and final primitive audit |
 | Application shell | Frontend complete | Compact event status module (phase countdown, team-aware standing, sparkline) mounted in the global header from sm up; mobile menu gains a sectioned Events picker when several events exist; skip link present. Overview and admin timestamp formatters now pin the en locale and UTC so server and client renders agree |
 | Public home | Pending | Configurable event content, timing, sponsors, archived/not-started states |
-| Authentication | Partial | Visual consolidation and team-token login affordance |
+| Authentication | Frontend complete | All auth surfaces share the AuthShell with consistent titles, link stacks, and error states. Primary navigation now reaches Scoreboard and Team, with an event_manage-gated Admin entry. Team invite codes have a wayfinding affordance on sign-in and account creation; the join form itself lives on Team |
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |
 | Scoreboard | Frontend complete | Resolve the transient 360px load overflow tracked under Known issues |
 | Competitor profile | Frontend complete | Country and player-editable profile fields await the backend API; no frontend fabrication |

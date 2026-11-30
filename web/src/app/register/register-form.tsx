@@ -95,8 +95,13 @@ function RegisterFormFields({ initialOrganization, returnTo }: RegisterFormProps
           title="Account created"
           tone="success"
         />
-        <div>
-          <Link href={returnTo}>Continue</Link>
+        <div className="grid gap-3">
+          <div>
+            <Link href={returnTo}>Continue</Link>
+          </div>
+          <p className="m-0 text-sm text-text-muted">
+            Invited to a team? Enter the invite code on Team.
+          </p>
         </div>
       </div>
     );

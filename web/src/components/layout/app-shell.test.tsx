@@ -192,6 +192,36 @@ describe('AppHeader', () => {
     );
   });
 
+  it('adds the admin entry only for event managers', async () => {
+    render(
+      <ThemeProvider>
+        <SessionProvider
+          initialSession={{
+            ...sessionFixture,
+            permissions: [...sessionFixture.permissions, 'event_manage']
+          }}
+        >
+          <AppShell>
+            <span>Overview content</span>
+          </AppShell>
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const items = await screen.findAllByRole('menuitemradio');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Overview',
+      'Challenges',
+      'Scoreboard',
+      'Team',
+      'Admin'
+    ]);
+  });
+
   it('keeps the mobile menu to navigation when one event exists', async () => {
     navigationMocks.eventContext.events = [{ id: 'event-a', name: 'Foxden Invitational' }];
 
@@ -208,7 +238,12 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
 
     const items = await screen.findAllByRole('menuitemradio');
-    expect(items.map((item) => item.textContent)).toEqual(['Overview', 'Challenges']);
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Overview',
+      'Challenges',
+      'Scoreboard',
+      'Team'
+    ]);
   });
 
   it('shows the compact event status for signed-in players outside the challenge workspace', async () => {

@@ -52,6 +52,14 @@ const playerNavigation: readonly NavigationItem[] = [
   {
     href: '/challenges',
     label: 'Challenges'
+  },
+  {
+    href: '/scoreboard',
+    label: 'Scoreboard'
+  },
+  {
+    href: '/team',
+    label: 'Team'
   }
 ];
 
@@ -77,14 +85,17 @@ export function AppHeader({
 }: AppHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, logout } = useSession();
+  const { can, isAuthenticated, logout } = useSession();
   const { isDark, setPreference } = useTheme();
-  const mobileOptions = playerNavigation.map((item) => ({
+  const navigation = can('event_manage')
+    ? [...playerNavigation, { href: '/admin', label: 'Admin' }]
+    : playerNavigation;
+  const mobileOptions = navigation.map((item) => ({
     href: item.href,
     id: item.href,
     label: item.label
   }));
-  const selectedNavigationHref = playerNavigation.find((item) =>
+  const selectedNavigationHref = navigation.find((item) =>
     pathIsCurrent(pathname, item.href)
   )?.href;
 
@@ -122,8 +133,8 @@ export function AppHeader({
             <span className="kitsune-optical-center">{brandLabel}</span>
           )}
         </Link>
-        <nav aria-label="Player" className="hidden items-center gap-1 md:flex">
-          {playerNavigation.map((item) => (
+        <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+          {navigation.map((item) => (
             <NavigationLink
               className="px-3"
               href={item.href}
