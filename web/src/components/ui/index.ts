@@ -41,6 +41,7 @@ export * from './skeleton';
 export * from './spinner';
 export * from './split-workspace';
 export * from './status-indicator';
+export * from './stat-tile';
 export * from './switch';
 export * from './table';
 export * from './tabs';

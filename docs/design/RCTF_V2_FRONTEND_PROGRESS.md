@@ -13,7 +13,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |
 | Scoreboard | Frontend complete | Resolve the transient 360px load overflow tracked under Known issues |
 | Competitor profile | Frontend complete | Country and player-editable profile fields await the backend API; no frontend fabrication |
-| Team | Partial | Consolidate profile and roster management around the competitor profile language |
+| Team | Frontend complete | Profile and roster management consolidated around the competitor profile language: avatar identity, live Event standing row (shared StatTile), roster Joined column. Create, join, invite rotation, captaincy transfer, removal, leave, and registration verified live with the seeded Foxden team |
 | Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
 | Admin challenges | Frontend complete | Create flow verified end to end by automation. Edit, delete, attachments, instancer, admin-bot, and solves controls are absent because the API exposes create only; no frontend fabrication |
 | Admin teams | Partial | Full account management, tokens/login links, avatar/profile edit, bans and submission deep links |

@@ -53,6 +53,7 @@ import {
   Sheet,
   SheetTrigger,
   Skeleton,
+  StatTile,
   StatusIndicator,
   Switch,
   Table,
@@ -653,6 +654,12 @@ function ThemePreview({ isDark = false, title }: ThemePreviewProps) {
         </PreviewSection>
 
         <PreviewSection title="Status and feedback">
+          <div className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatTile detail="Team participation" label="Event" value="Foxden Invitational" />
+            <StatTile label="Rank" value="1" />
+            <StatTile label="Score" value="3,400" />
+            <StatTile label="Solves" value="12" />
+          </div>
           <div className="flex flex-wrap gap-2">
             <Badge>Draft</Badge>
             <Badge tone="accent">Live</Badge>

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Link } from '@/components/ui/link';
+import { StatTile } from '@/components/ui/stat-tile';
 import {
   Table,
   TableBody,
@@ -49,24 +50,6 @@ function SectionHeading({ children, id }: { children: ReactNode; id: string }) {
     <h2 className="m-0 font-display text-xl font-semibold tracking-tight text-text" id={id}>
       {children}
     </h2>
-  );
-}
-
-function ProfileStat({
-  detail,
-  label,
-  value
-}: {
-  detail?: ReactNode;
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <span className="grid content-start gap-1">
-      <span className="text-xs font-semibold tracking-wide text-text-muted">{label}</span>
-      <strong className="text-lg font-semibold tabular-nums text-text">{value}</strong>
-      {detail ? <span className="text-xs text-text-subtle">{detail}</span> : null}
-    </span>
   );
 }
 
@@ -303,8 +286,8 @@ export function CompetitorProfileView({
         aria-label="Event standing"
         className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4"
       >
-        <ProfileStat detail={kindLabel} label="Event" value={event.name} />
-        <ProfileStat
+        <StatTile detail={kindLabel} label="Event" value={event.name} />
+        <StatTile
           detail={
             standing ? (
               <time dateTime={standing.reached_at}>
@@ -315,11 +298,11 @@ export function CompetitorProfileView({
           label="Rank"
           value={standing ? formatCompetitorNumber(standing.rank) : 'Not ranked'}
         />
-        <ProfileStat
+        <StatTile
           label="Score"
           value={standing ? formatCompetitorNumber(standing.score) : 'Unavailable'}
         />
-        <ProfileStat
+        <StatTile
           label="Solves"
           value={standing ? formatCompetitorNumber(standing.solves) : 'Unavailable'}
         />

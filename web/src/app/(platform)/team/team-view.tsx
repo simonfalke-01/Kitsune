@@ -11,6 +11,7 @@ import { RegistrationPanel } from './registration-panel';
 import {
   Alert,
   AlertDialog,
+  Avatar,
   Badge,
   Button,
   CodeBlock,
@@ -20,6 +21,8 @@ import {
   Form,
   Link,
   Select,
+  Skeleton,
+  StatTile,
   StatusIndicator,
   Table,
   TableBody,
@@ -36,9 +39,16 @@ import {
   type BracketSummary,
   type DivisionSummary,
   type EventRegistration,
+  type EventSummary,
+  type ProfileStanding,
   type TeamSummary
 } from '@/lib/api/client';
-import { competitorProfileHref } from '@/lib/competitors';
+import {
+  competitorAvatarTone,
+  competitorProfileHref,
+  formatCompetitorNumber,
+  formatCompetitorTimestamp
+} from '@/lib/competitors';
 import { findUserTeam, isTeamRealtimeEvent, teamCapacity } from '@/lib/team';
 
 interface TeamViewProps {
@@ -419,6 +429,89 @@ function TransferCaptainControl({
   );
 }
 
+function TeamStanding({ event, teamId }: { event: EventSummary; teamId: string }) {
+  const [standing, setStanding] = useState<ProfileStanding | null>(null);
+  const [status, setStatus] = useState<'error' | 'loading' | 'ready'>('loading');
+
+  useEffect(() => {
+    let isActive = true;
+
+    void api
+      .GET('/api/v1/events/{event_id}/competitors/{competitor_kind}/{competitor_id}', {
+        params: {
+          path: {
+            competitor_id: teamId,
+            competitor_kind: 'team',
+            event_id: event.id
+          }
+        }
+      })
+      .then((result) => {
+        if (!isActive) {
+          return;
+        }
+
+        setStanding(result.data?.standing ?? null);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (isActive) {
+          setStatus('error');
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [event.id, teamId]);
+
+  if (status === 'loading') {
+    return (
+      <section
+        aria-label="Event standing"
+        className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </section>
+    );
+  }
+
+  if (status === 'error') {
+    return <StatusIndicator label="Standing unavailable" tone="warning" />;
+  }
+
+  return (
+    <section
+      aria-label="Event standing"
+      className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      <StatTile detail="Team participation" label="Event" value={event.name} />
+      <StatTile
+        detail={
+          standing ? (
+            <time dateTime={standing.reached_at}>
+              Reached {formatCompetitorTimestamp(standing.reached_at)}
+            </time>
+          ) : undefined
+        }
+        label="Rank"
+        value={standing ? formatCompetitorNumber(standing.rank) : 'Not ranked'}
+      />
+      <StatTile
+        label="Score"
+        value={standing ? formatCompetitorNumber(standing.score) : 'Unavailable'}
+      />
+      <StatTile
+        label="Solves"
+        value={standing ? formatCompetitorNumber(standing.solves) : 'Unavailable'}
+      />
+    </section>
+  );
+}
+
 export function TeamView({
   initialBrackets,
   initialDivisions,
@@ -793,7 +886,12 @@ export function TeamView({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="grid gap-1">
               <h2 className="m-0 font-display text-xl font-semibold tracking-tight text-text">
-                <Link href={competitorProfileHref('team', team.id)} tone="current">
+                <Link
+                  className="flex items-center gap-4"
+                  href={competitorProfileHref('team', team.id)}
+                  tone="current"
+                >
+                  <Avatar isDecorative name={team.name} tone={competitorAvatarTone(team.id)} />
                   {team.name}
                 </Link>
               </h2>
@@ -812,6 +910,8 @@ export function TeamView({
             ) : null}
           </div>
 
+          {selectedEvent ? <TeamStanding event={selectedEvent} teamId={team.id} /> : null}
+
           <section className="grid gap-4" aria-labelledby="team-roster-title">
             <h2
               className="m-0 font-display text-xl font-semibold tracking-tight text-text"
@@ -823,6 +923,7 @@ export function TeamView({
               <TableHeader>
                 <TableColumn isRowHeader>Member</TableColumn>
                 <TableColumn>Role</TableColumn>
+                <TableColumn className="text-right">Joined</TableColumn>
                 <TableColumn>Actions</TableColumn>
               </TableHeader>
               <TableBody emptyState="No team members.">
@@ -837,6 +938,11 @@ export function TeamView({
                       <Badge tone={member.captain ? 'accent' : 'neutral'}>
                         {member.captain ? 'Captain' : 'Member'}
                       </Badge>
+                    </TableCell>
+                    <TableCell className="text-right text-text-muted">
+                      <time dateTime={member.joined_at}>
+                        {formatCompetitorTimestamp(member.joined_at)}
+                      </time>
                     </TableCell>
                     <TableCell>
                       {isCaptain &&
