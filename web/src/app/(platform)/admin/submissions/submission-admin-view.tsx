@@ -136,12 +136,12 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
   const { challenges, events, selectedEvent } = useEvent();
   const { can } = useSession();
   const searchParams = useSearchParams();
-  const initialKind = searchParams?.get('kind');
+  const initialKind = searchParams.get('kind');
   const [entries, setEntries] = useState(initialPage?.entries ?? []);
   const [nextCursor, setNextCursor] = useState(initialPage?.next_cursor ?? null);
   const [error, setError] = useState(initialError);
   const [isLoading, setIsLoading] = useState(false);
-  const [query, setQuery] = useState(searchParams?.get('search') ?? '');
+  const [query, setQuery] = useState(searchParams.get('search') ?? '');
   const [outcome, setOutcome] = useState('all');
   const [competitorKind, setCompetitorKind] = useState(
     initialKind === 'team' || initialKind === 'user' ? initialKind : 'all'

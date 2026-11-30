@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
     refresh: vi.fn(),
     replace: vi.fn()
   }),
-  useSearchParams: () => null
+  useSearchParams: () => new URLSearchParams()
 }));
 
 vi.mock('../../event-context', () => ({

@@ -5,7 +5,7 @@ import { SubmissionAdminView } from './submission-admin-view';
 import type { AuditEntry, AuditPage } from '@/lib/api/client';
 
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => null
+  useSearchParams: () => new URLSearchParams()
 }));
 
 vi.mock('../../../event-context', () => ({

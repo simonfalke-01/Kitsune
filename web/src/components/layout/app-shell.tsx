@@ -61,7 +61,7 @@ export function AppHeader({
   children,
   footer
 }: AppHeaderProps) {
-  const pathname = usePathname() ?? '/';
+  const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, logout } = useSession();
   const { isDark, setPreference } = useTheme();
@@ -167,7 +167,7 @@ export function AppHeader({
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const pathname = usePathname() ?? '/';
+  const pathname = usePathname();
   const { selectedEvent } = useEvent();
   const { isAuthenticated, session } = useSession();
   const isDemo = !isAuthenticated || !session;

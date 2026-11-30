@@ -90,12 +90,10 @@ export function ScoreboardView({
   initialHistory,
   initialScoreboard
 }: ScoreboardViewProps) {
-  const pathname = usePathname() ?? '/scoreboard';
+  const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialUrlState = parseScoreboardUrlState(
-    new URLSearchParams(searchParams?.toString() ?? '')
-  );
+  const initialUrlState = parseScoreboardUrlState(new URLSearchParams(searchParams.toString()));
   const { selectedEvent } = useEvent();
   const { latest } = useRealtime();
   const { can, session } = useSession();
@@ -139,7 +137,7 @@ export function ScoreboardView({
 
   const updateUrl = useCallback(
     (nextSearch: string, nextDivisionId: string | null) => {
-      const next = new URLSearchParams(searchParams?.toString() ?? '');
+      const next = new URLSearchParams(searchParams.toString());
 
       if (nextSearch.trim().length >= 2) {
         next.set('search', nextSearch.trim());

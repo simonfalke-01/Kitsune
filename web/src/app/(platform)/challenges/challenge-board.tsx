@@ -33,8 +33,8 @@ export function ChallengeBoard() {
   } = useEvent();
   const { status: realtimeStatus } = useRealtime();
   const { can, isAuthenticated, session } = useSession();
-  const resolvedPathname = pathname ?? '/challenges';
-  const resolvedSearchParams = searchParams?.toString() ?? '';
+  const resolvedPathname = pathname;
+  const resolvedSearchParams = searchParams.toString();
   const requestedChallengeId = challengeSelection(new URLSearchParams(resolvedSearchParams));
   const requestedTab = challengeDetailTab(new URLSearchParams(resolvedSearchParams).get('tab'));
   const demoChallenges = useMemo(() => createChallengeDemo('demo-event'), []);
