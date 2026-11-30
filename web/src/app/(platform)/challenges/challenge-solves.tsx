@@ -1,8 +1,9 @@
 'use client';
 
-import { Check, Trophy } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { type Ref, useRef } from 'react';
 
+import { BloodBadge } from './challenge-blood-badge';
 import type { FirstBloodHighlightColor } from './challenge-presentation';
 import {
   formatSolveDelta,
@@ -92,7 +93,11 @@ function SolveRowContent({ entry, eventStartedAt }: Omit<SolveRowProps, 'rowRef'
           entry.isSelf ? 'text-accent-text' : null
         )}
       >
-        #{entry.rank}
+        {entryPlacement ? (
+          <BloodBadge label={ordinal(entryPlacement)} place={entryPlacement} />
+        ) : (
+          `#${entry.rank}`
+        )}
       </strong>
       <SolveIdentity
         avatarUrl={entry.avatarUrl}
@@ -231,10 +236,11 @@ export function ChallengeSolveStrip({ context }: ChallengeSolveStripProps) {
                   entry ? placementTextClasses[entryPlacement] : 'text-text-muted'
                 )}
               >
-                {entryPlacement === 1 && entry ? (
-                  <Trophy aria-hidden className="size-3 -translate-y-optical" />
-                ) : null}
-                {ordinal(entryPlacement)}
+                {entry ? (
+                  <BloodBadge label={ordinal(entryPlacement)} place={entryPlacement} />
+                ) : (
+                  ordinal(entryPlacement)
+                )}
               </span>
               {entry ? (
                 <SolveIdentity
@@ -303,8 +309,6 @@ export function ChallengeSolvedSummary({
   label,
   solvedAt
 }: ChallengeSolvedSummaryProps) {
-  const Icon = bloodRank ? Trophy : Check;
-
   return (
     <div className="grid gap-2" data-first-blood={bloodRank === 1 || undefined}>
       <span className="text-sm font-medium text-text">{label}</span>
@@ -320,10 +324,11 @@ export function ChallengeSolvedSummary({
           )}
           data-first-blood-color={bloodRank === 1 ? firstBloodHighlightColor : undefined}
         >
-          <Icon
-            aria-hidden
-            className={cx('size-4 shrink-0', bloodRank ? '-translate-y-optical' : null)}
-          />
+          {bloodRank ? (
+            <BloodBadge place={bloodRank} />
+          ) : (
+            <Check aria-hidden className="size-4 shrink-0" />
+          )}
           {bloodRank ? solvedStatusLabels[bloodRank] : 'Solved'}
         </span>
         {solvedAt ? (

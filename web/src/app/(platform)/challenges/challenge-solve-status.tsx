@@ -1,4 +1,6 @@
-import { Check, Trophy } from 'lucide-react';
+import { Check } from 'lucide-react';
+
+import { BloodBadge } from './challenge-blood-badge';
 
 import type { FirstBloodHighlightColor } from './challenge-presentation';
 import { cx } from '@/components/ui/styles';
@@ -28,8 +30,6 @@ export function ChallengeSolveStatus({
   className,
   firstBloodHighlightColor
 }: ChallengeSolveStatusProps) {
-  const Icon = bloodRank ? Trophy : Check;
-
   return (
     <span
       className={cx(
@@ -39,10 +39,11 @@ export function ChallengeSolveStatus({
       )}
       data-first-blood-color={bloodRank === 1 ? firstBloodHighlightColor : undefined}
     >
-      <Icon
-        aria-hidden
-        className={cx('size-4 shrink-0', bloodRank ? '-translate-y-optical' : null)}
-      />
+      {bloodRank ? (
+        <BloodBadge place={bloodRank} />
+      ) : (
+        <Check aria-hidden className="size-4 shrink-0" />
+      )}
       {bloodRank ? bloodLabels[bloodRank] : 'Solved'}
     </span>
   );

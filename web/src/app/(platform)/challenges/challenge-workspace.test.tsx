@@ -727,11 +727,11 @@ describe('ChallengeWorkspace', () => {
     expect(solveStripList).toBeVisible();
     // The current competitor holds first blood, so the podium marks it in place instead of repeating it.
     expect(solveStripRows).toHaveLength(3);
-    expect(solveStripRows[0]).toHaveTextContent('1st');
+    expect(within(solveStripRows[0]!).getByRole('img', { name: '1st' })).toBeInTheDocument();
     expect(solveStripRows[0]).toHaveTextContent('Foxden');
     expect(solveStripRows[0]).toHaveAttribute('aria-current', 'true');
-    expect(solveStripRows[1]).toHaveTextContent('2nd');
-    expect(solveStripRows[2]).toHaveTextContent('3rd');
+    expect(within(solveStripRows[1]!).getByRole('img', { name: '2nd' })).toBeInTheDocument();
+    expect(within(solveStripRows[2]!).getByRole('img', { name: '3rd' })).toBeInTheDocument();
     expect(within(solveStrip).getAllByText(/^First blood \(.+\)$/).length).toBeGreaterThan(0);
     const selectedChallenge = screen.getByRole('button', { name: /Solved timeline/ });
     expect(selectedChallenge).toHaveAttribute('aria-current', 'true');
@@ -796,8 +796,17 @@ describe('ChallengeWorkspace', () => {
     const currentRow = within(standings).getByText('Foxden').closest('li');
 
     expect(rows).toHaveLength(18);
-    expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual(
-      Array.from({ length: 18 }, (_, index) => `#${index + 1}`)
+    // Podium places read as medal badges; the rest keep their ordinal rank.
+    expect(
+      rows.map(
+        (row) =>
+          row.firstElementChild?.querySelector('[role="img"]')?.getAttribute('aria-label') ??
+          row.firstElementChild?.textContent
+      )
+    ).toEqual(
+      Array.from({ length: 18 }, (_, index) =>
+        index === 0 ? '1st' : index === 1 ? '2nd' : index === 2 ? '3rd' : `#${index + 1}`
+      )
     );
     expect(currentRow).toBe(rows[13]);
     expect(currentRow).toHaveAttribute('aria-current', 'true');

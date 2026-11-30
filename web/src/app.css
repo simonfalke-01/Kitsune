@@ -205,6 +205,11 @@
   --podium-second: var(--text-muted);
   --podium-third-subtle: var(--category-orange-subtle);
   --podium-third: var(--category-orange-text);
+  /* Solid medal fills for blood badges; the numeral uses on-medal in both themes. */
+  --medal-gold: oklch(80% 0.14 85);
+  --medal-silver: oklch(82% 0.008 260);
+  --medal-bronze: oklch(70% 0.1 55);
+  --on-medal: oklch(22% 0.02 70);
 
   --first-blood-subtle: var(--podium-first-subtle);
   --first-blood-border: var(--warning-border);
@@ -377,6 +382,11 @@
   --category-lime: oklch(84% 0.1 145);
   --category-lime-text: var(--category-lime);
 
+  --medal-gold: oklch(82% 0.13 85);
+  --medal-silver: oklch(80% 0.008 260);
+  --medal-bronze: oklch(72% 0.09 55);
+  --on-medal: oklch(20% 0.02 70);
+
   --chart-series-9: oklch(74% 0.12 278);
   --chart-series-10: oklch(76% 0.13 322);
   --chart-series-11: oklch(80% 0.09 162);
@@ -460,6 +470,10 @@
   --color-category-lime-border: var(--category-lime-border);
   --color-category-lime: var(--category-lime);
   --color-category-lime-text: var(--category-lime-text);
+  --color-medal-gold: var(--medal-gold);
+  --color-medal-silver: var(--medal-silver);
+  --color-medal-bronze: var(--medal-bronze);
+  --color-on-medal: var(--on-medal);
   --color-podium-first-subtle: var(--podium-first-subtle);
   --color-podium-first: var(--podium-first);
   --color-podium-second-subtle: var(--podium-second-subtle);
