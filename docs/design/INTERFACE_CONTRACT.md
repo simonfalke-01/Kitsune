@@ -75,7 +75,10 @@ reusable failure mode, add the general rule here before closing the issue.
   boundaries.
 - Server Components render stable page structure and initial readable content.
   Client Components begin at the narrowest boundary that needs browser state
-  or interaction.
+  or interaction. A Server Component must never pass render-prop functions,
+  formatters, or event handlers to a Client Component; compose feature-level
+  chart or overlay compositions that need them behind their own `'use client'`
+  boundary instead of widening the primitive's props.
 - React Aria Components provide all interaction and accessibility primitives.
   Product components compose wrappers from `web/src/components/ui`.
 - Icon-only actions use the shared `IconButton` anatomy so their accessible

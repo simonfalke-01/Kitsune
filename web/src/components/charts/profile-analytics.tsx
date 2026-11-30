@@ -1,3 +1,5 @@
+'use client';
+
 import { BarChart, LineChart, TimelineChart } from '@/components/ui';
 import type { ScoreHistorySeries } from '@/lib/api/client';
 import {
