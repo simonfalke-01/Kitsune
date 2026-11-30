@@ -7,7 +7,7 @@ import {
   ChallengeWorkspace,
   type ChallengeWorkspaceActions
 } from '@/app/(platform)/challenges/challenge-workspace';
-import { SessionProvider } from '@/app/session-context';
+import { PlatformProviders } from '@/app/platform-providers';
 import { ProfileAnalytics } from '@/components/charts/profile-analytics';
 import { ScoreHistoryChart } from '@/components/charts/score-history-chart';
 import {
@@ -955,7 +955,12 @@ function ChallengeTable({ state }: ChallengeTableProps) {
 
 export function KitchenSinkPage() {
   return (
-    <SessionProvider initialSession={null}>
+    <PlatformProviders
+      initialChallenges={[]}
+      initialEvents={[]}
+      initialSelectedEventId={null}
+      initialSession={null}
+    >
       <>
         <main>
           <div className="border-b border-border-subtle bg-surface-sunken">
@@ -970,6 +975,6 @@ export function KitchenSinkPage() {
         </main>
         <ToastRegion />
       </>
-    </SessionProvider>
+    </PlatformProviders>
   );
 }
