@@ -11,15 +11,9 @@ import {
   type ChallengeSolveContext,
   type ChallengeSolveEntry
 } from './challenge-solve-stub';
-import {
-  Alert,
-  Avatar,
-  type AvatarTone,
-  EmptyState,
-  ScrollEdgeDock,
-  Skeleton
-} from '@/components/ui';
+import { Alert, Avatar, EmptyState, ScrollEdgeDock, Skeleton } from '@/components/ui';
 import { cx } from '@/components/ui/styles';
+import { competitorAvatarTone } from '@/lib/competitors';
 
 type SolveViewState = 'error' | 'hidden' | 'loading' | 'ready';
 
@@ -44,26 +38,6 @@ function placement(entry: ChallengeSolveEntry): 1 | 2 | 3 | null {
   return entry.rank <= 3 ? (entry.rank as 1 | 2 | 3) : null;
 }
 
-const avatarTones: readonly AvatarTone[] = [
-  'blue',
-  'cyan',
-  'teal',
-  'lime',
-  'orange',
-  'pink',
-  'violet'
-];
-
-function avatarTone(value: string): AvatarTone {
-  let hash = 0;
-
-  for (const character of value) {
-    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) >>> 0;
-  }
-
-  return avatarTones[hash % avatarTones.length] ?? 'blue';
-}
-
 interface SolveIdentityProps {
   avatarUrl?: string | null;
   caption: string;
@@ -74,7 +48,7 @@ interface SolveIdentityProps {
 function SolveIdentity({ avatarUrl, caption, competitorId, competitorName }: SolveIdentityProps) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
-      <Avatar name={competitorName} src={avatarUrl} tone={avatarTone(competitorId)} />
+      <Avatar name={competitorName} src={avatarUrl} tone={competitorAvatarTone(competitorId)} />
       <span className="kitsune-optical-center grid min-w-0 gap-0">
         <strong className="truncate text-sm font-semibold text-text">{competitorName}</strong>
         <span className="truncate text-xs font-normal tabular-nums text-text-muted">{caption}</span>

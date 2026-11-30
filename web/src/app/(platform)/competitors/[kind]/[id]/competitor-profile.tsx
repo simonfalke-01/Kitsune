@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ProfileAnalytics } from '@/components/charts/profile-analytics';
 import { PageHeader } from '@/components/layout/page-header';
 import { Alert } from '@/components/ui/alert';
+import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -17,9 +18,11 @@ import {
 } from '@/components/ui/table';
 import type { EventSummary, ScoreHistorySeries } from '@/lib/api/client';
 import {
+  competitorAvatarTone,
   competitorKindLabel,
   competitorMembershipLabel,
   competitorProfileHref,
+  formatCompetitorElapsed,
   formatCompetitorNumber,
   formatCompetitorTimestamp,
   type CompetitorKind,
@@ -187,7 +190,13 @@ function ProfileAssociations({ profile }: { profile: NormalizedCompetitorProfile
   );
 }
 
-function RecentSolves({ profile }: { profile: NormalizedCompetitorProfile }) {
+function RecentSolves({
+  eventStart,
+  profile
+}: {
+  eventStart: number;
+  profile: NormalizedCompetitorProfile;
+}) {
   if (profile.scoreboard_hidden) {
     return (
       <section aria-labelledby="recent-solves-title" className="grid gap-4">
@@ -208,6 +217,7 @@ function RecentSolves({ profile }: { profile: NormalizedCompetitorProfile }) {
           <TableColumn isRowHeader>Challenge</TableColumn>
           <TableColumn>Category</TableColumn>
           <TableColumn className="text-right">Solved</TableColumn>
+          <TableColumn className="text-right">After start</TableColumn>
           <TableColumn className="text-right">Points</TableColumn>
         </TableHeader>
         <TableBody emptyState="No visible solves for this event.">
@@ -222,6 +232,9 @@ function RecentSolves({ profile }: { profile: NormalizedCompetitorProfile }) {
               <TableCell className="text-text-muted">{solve.category}</TableCell>
               <TableCell className="text-right text-text-muted">
                 <time dateTime={solve.solved_at}>{formatCompetitorTimestamp(solve.solved_at)}</time>
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-text-muted">
+                {formatCompetitorElapsed(eventStart, Date.parse(solve.solved_at))}
               </TableCell>
               <TableCell className="text-right font-medium">
                 {formatCompetitorNumber(solve.awarded_points)}
@@ -244,7 +257,8 @@ export function CompetitorProfileView({
   const solveTimestamps = profile.recent_solves
     .map((solve) => Date.parse(solve.solved_at))
     .filter(Number.isFinite);
-  const eventStart = event.starts_at ? Date.parse(event.starts_at) : Math.min(...solveTimestamps);
+  const firstSolve = solveTimestamps.length > 0 ? Math.min(...solveTimestamps) : Number.NaN;
+  const eventStart = event.starts_at ? Date.parse(event.starts_at) : firstSolve;
   const resolvedStart = Number.isFinite(eventStart) ? eventStart : Date.parse(profile.created_at);
   const eventEnd = event.ends_at ? Date.parse(event.ends_at) : Math.max(...solveTimestamps);
   const resolvedEnd = Number.isFinite(eventEnd)
@@ -256,7 +270,16 @@ export function CompetitorProfileView({
       <PageHeader
         actions={<Badge tone="accent">{kindLabel}</Badge>}
         breadcrumbs={[{ href: '/scoreboard', label: 'Scoreboard' }, { label: profile.name }]}
-        title={profile.name}
+        title={
+          <span className="flex items-center gap-4">
+            <Avatar
+              isDecorative
+              name={profile.name}
+              tone={competitorAvatarTone(profile.competitor_id)}
+            />
+            {profile.name}
+          </span>
+        }
       />
 
       {profile.scoreboard_hidden ? (
@@ -304,7 +327,7 @@ export function CompetitorProfileView({
         <div className="grid gap-8">
           <RegistrationDetails eventName={event.name} profile={profile} />
           <ProfileAssociations profile={profile} />
-          <RecentSolves profile={profile} />
+          <RecentSolves eventStart={resolvedStart} profile={profile} />
         </div>
         {!profile.scoreboard_hidden ? (
           <section aria-labelledby="profile-analytics-title" className="grid gap-6">

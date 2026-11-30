@@ -1,10 +1,47 @@
 import type { CompetitorProfile } from './api/client';
+import type { AvatarTone } from '@/components/ui/avatar';
 
 export type CompetitorKind = 'team' | 'user';
 
 export type NormalizedCompetitorProfile = Omit<CompetitorProfile, 'competitor_kind'> & {
   competitor_kind: CompetitorKind;
 };
+
+const competitorAvatarTones: readonly AvatarTone[] = [
+  'blue',
+  'cyan',
+  'teal',
+  'lime',
+  'orange',
+  'pink',
+  'violet'
+];
+
+export function competitorAvatarTone(competitorId: string): AvatarTone {
+  let hash = 0;
+
+  for (const character of competitorId) {
+    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) >>> 0;
+  }
+
+  return competitorAvatarTones[hash % competitorAvatarTones.length] ?? 'blue';
+}
+
+export function formatCompetitorElapsed(startMs: number, occurredMs: number): string {
+  if (!Number.isFinite(startMs) || !Number.isFinite(occurredMs) || occurredMs <= startMs) {
+    return 'Unavailable';
+  }
+
+  const totalMinutes = Math.round((occurredMs - startMs) / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours === 0) {
+    return `${minutes}m`;
+  }
+
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
 
 const timestampFormatter = new Intl.DateTimeFormat('en', {
   dateStyle: 'medium',
