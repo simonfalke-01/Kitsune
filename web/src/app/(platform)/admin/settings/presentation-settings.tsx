@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardFooter,
   CardHeader,
   CardTitle,
   FileDropZone,
@@ -153,8 +152,8 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
     window.localStorage.setItem(presentationDraftStorageKey, JSON.stringify(draft));
     setSavedDraft(draft);
     showToast({
-      description: 'The presentation API can consume this draft in the backend phase.',
-      title: 'Browser draft saved',
+      description: 'Changes stay in this browser until server persistence is available.',
+      title: 'Draft saved',
       tone: 'success'
     });
   }
@@ -162,8 +161,8 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
   return (
     <div className="grid gap-6">
       <Alert
-        description="These controls save a browser draft until the presentation API is connected."
-        title="Frontend preview"
+        description="Presentation changes save to this browser until server persistence is available."
+        title="Browser draft"
         tone="info"
       />
 
@@ -406,21 +405,27 @@ function PresentationSettingsEditor({ initialDraft }: { initialDraft: Presentati
             )}
           </div>
         </CardContent>
-        <CardFooter>
-          <Button
-            isDisabled={!isDirty}
-            onPress={() => {
-              setDraft(savedDraft);
-            }}
-            tone="quiet"
-          >
-            Discard changes
-          </Button>
-          <Button isDisabled={!isDirty} onPress={saveDraft}>
-            Save browser draft
-          </Button>
-        </CardFooter>
       </Card>
+
+      {isDirty ? (
+        <div
+          aria-label="Unsaved presentation changes"
+          className="sticky bottom-0 z-sticky grid gap-3 rounded-lg border border-border-subtle bg-surface-raised px-4 py-3 shadow-md sm:flex sm:items-center sm:justify-between"
+        >
+          <span className="text-sm text-text-muted">Unsaved presentation changes</span>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onPress={() => {
+                setDraft(savedDraft);
+              }}
+              tone="quiet"
+            >
+              Discard changes
+            </Button>
+            <Button onPress={saveDraft}>Save draft</Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -83,17 +83,23 @@ describe('SettingsAdminView', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Presentation' }));
 
-    expect(screen.getByText('Frontend preview')).toBeVisible();
+    expect(screen.getByText('Browser draft')).toBeVisible();
     expect(screen.getByLabelText('Event name')).toHaveValue('Kitsune');
     expect(screen.getByText('Marks')).toBeVisible();
     expect(screen.getByText('Home content')).toBeVisible();
     expect(screen.getByText('Sponsors')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save browser draft' })).toBeDisabled();
+    expect(screen.queryByLabelText('Unsaved presentation changes')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add sponsor' }));
 
     expect(screen.getByLabelText('Name')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save browser draft' })).toBeEnabled();
+    expect(screen.getByText('Unsaved presentation changes')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+
+    expect(screen.queryByText('Unsaved presentation changes')).toBeNull();
+    expect(screen.queryByLabelText('Name')).toBeNull();
   });
 
   it('creates an OpenID provider through the generated endpoint', async () => {
