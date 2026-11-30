@@ -22,9 +22,10 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui';
+import { PageHeader } from '@/components/layout/page-header';
 import { api, type AuditEntry, type AuditPage, type AuditQuery } from '@/lib/api/client';
 import { metadataEntries, shortIdentifier } from '@/lib/audit-format';
-import { competitorProfileHref } from '@/lib/competitors';
+import { competitorKindLabel, competitorProfileHref } from '@/lib/competitors';
 
 interface SubmissionAdminViewProps {
   initialError: string | null;
@@ -75,24 +76,20 @@ function formatTimestamp(value: string): string {
   }).format(new Date(value))} UTC`;
 }
 
-function outcomeTone(outcome: string): 'danger' | 'info' | 'neutral' | 'success' | 'warning' {
+function ResultCell({ outcome }: { outcome: string }) {
   if (outcome === 'correct') {
-    return 'success';
+    return <Badge tone="success">{outcome}</Badge>;
   }
 
   if (outcome === 'incorrect' || outcome === 'discarded') {
-    return 'danger';
+    return <Badge tone="danger">{outcome}</Badge>;
   }
 
   if (outcome === 'pending') {
-    return 'warning';
+    return <Badge tone="warning">{outcome}</Badge>;
   }
 
-  if (outcome === 'reviewed') {
-    return 'info';
-  }
-
-  return 'neutral';
+  return <>{outcome}</>;
 }
 
 function SubmissionDetails({ entry }: { entry: AuditEntry }) {
@@ -215,21 +212,65 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
     }
   }
 
+  function clearFilters() {
+    setQuery('');
+    setOutcome('all');
+    setCompetitorKind('all');
+  }
+
   if (!can('audit_read')) {
     return <Alert title="Submission history is unavailable for this account." tone="danger" />;
   }
 
   return (
     <div aria-busy={isLoading} className="grid gap-6">
-      <div className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4 lg:grid-cols-3">
+      {error ? (
+        <Alert
+          actions={
+            <Button
+              isLoading={isLoading}
+              onPress={() => {
+                void load(false);
+              }}
+              size="small"
+              tone="secondary"
+            >
+              Retry
+            </Button>
+          }
+          title={error}
+          tone="danger"
+        />
+      ) : null}
+
+      <PageHeader
+        meta={
+          <>
+            <span className="tabular-nums">
+              {filteredEntries.length === entries.length
+                ? `${entries.length} shown`
+                : `${filteredEntries.length} of ${entries.length} shown`}
+            </span>
+            {selectedEvent ? <span>{selectedEvent.name}</span> : null}
+          </>
+        }
+        title="Submissions"
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
         <SearchField
+          className="w-full sm:w-64"
           label="Find submission"
+          labelHidden
           onChange={setQuery}
           placeholder="Challenge, competitor, or submission"
           value={query}
         />
         <Select
+          aria-label="Result"
+          className="min-w-menu"
           label="Result"
+          labelVisibility="hidden"
           onSelectionChange={(key) => {
             setOutcome(String(key));
           }}
@@ -262,7 +303,10 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
           selectedKey={outcome}
         />
         <Select
+          aria-label="Competitor"
+          className="min-w-menu"
           label="Competitor"
+          labelVisibility="hidden"
           onSelectionChange={(key) => {
             setCompetitorKind(String(key));
           }}
@@ -282,58 +326,51 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
           ]}
           selectedKey={competitorKind}
         />
-      </div>
-
-      {error ? (
-        <Alert
-          actions={
-            <Button
-              isLoading={isLoading}
-              onPress={() => {
-                void load(false);
-              }}
-              size="small"
-              tone="secondary"
-            >
-              Retry
-            </Button>
-          }
-          title={error}
-          tone="danger"
-        />
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge>{filteredEntries.length} shown</Badge>
-          {selectedEvent ? <Badge tone="accent">{selectedEvent.name}</Badge> : null}
-        </div>
         <Button
           isLoading={isLoading}
           onPress={() => {
             void load(false);
           }}
-          size="small"
-          tone="secondary"
+          tone="quiet"
         >
           Refresh
         </Button>
       </div>
 
       {filteredEntries.length === 0 && !isLoading ? (
-        <EmptyState
-          description="Adjust the filters or wait for the next submission."
-          title="No submissions"
-        />
+        entries.length === 0 ? (
+          <EmptyState
+            description="Submissions appear here as competitors submit flags."
+            title="No submissions"
+          />
+        ) : (
+          <EmptyState
+            action={
+              <Button
+                onPress={() => {
+                  clearFilters();
+                }}
+                size="small"
+                tone="secondary"
+              >
+                Clear filters
+              </Button>
+            }
+            description="Adjust the search or filters."
+            title="No matching submissions"
+          />
+        )
       ) : (
         <Table aria-label="Submission history">
           <TableHeader>
-            <TableColumn className="text-right">Time</TableColumn>
+            <TableColumn className="text-right tabular-nums">Time</TableColumn>
             <TableColumn isRowHeader>Challenge</TableColumn>
             <TableColumn>Competitor</TableColumn>
             <TableColumn>Kind</TableColumn>
             <TableColumn>Result</TableColumn>
-            <TableColumn>Details</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
           <TableBody emptyState="No submissions.">
             {filteredEntries.map((entry) => {
@@ -343,8 +380,8 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
                 shortIdentifier(projection.challengeId);
 
               return (
-                <TableRow id={entry.id} key={entry.id}>
-                  <TableCell className="text-right text-text-muted">
+                <TableRow appearance="static" id={entry.id} key={entry.id}>
+                  <TableCell className="text-right whitespace-nowrap text-text-muted">
                     <time dateTime={entry.occurred_at}>{formatTimestamp(entry.occurred_at)}</time>
                   </TableCell>
                   <TableCell>
@@ -362,6 +399,7 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
                           projection.competitorKind,
                           projection.competitorId
                         )}
+                        tone="plain"
                       >
                         {shortIdentifier(projection.competitorId)}
                       </Link>
@@ -371,22 +409,30 @@ export function SubmissionAdminView({ initialError, initialPage }: SubmissionAdm
                       </span>
                     )}
                   </TableCell>
-                  <TableCell>{projection.competitorKind ?? 'Unknown'}</TableCell>
                   <TableCell>
-                    <Badge tone={outcomeTone(projection.outcome)}>{projection.outcome}</Badge>
+                    {projection.competitorKind ? (
+                      competitorKindLabel(projection.competitorKind)
+                    ) : (
+                      <span className="text-text-muted">Unknown</span>
+                    )}
                   </TableCell>
                   <TableCell>
-                    <DialogTrigger>
-                      <Button size="small" tone="quiet">
-                        Inspect
-                      </Button>
-                      <Dialog
-                        description={`${eventNames.get(entry.event_id ?? '') ?? 'Event'} at ${formatTimestamp(entry.occurred_at)}`}
-                        title={`${challengeName} submission`}
-                      >
-                        <SubmissionDetails entry={entry} />
-                      </Dialog>
-                    </DialogTrigger>
+                    <ResultCell outcome={projection.outcome} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
+                      <DialogTrigger>
+                        <Button size="small" tone="quiet">
+                          Inspect
+                        </Button>
+                        <Dialog
+                          description={`${eventNames.get(entry.event_id ?? '') ?? 'Event'} at ${formatTimestamp(entry.occurred_at)}`}
+                          title={`${challengeName} submission`}
+                        >
+                          <SubmissionDetails entry={entry} />
+                        </Dialog>
+                      </DialogTrigger>
+                    </div>
                   </TableCell>
                 </TableRow>
               );

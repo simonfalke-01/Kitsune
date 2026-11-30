@@ -119,4 +119,34 @@ describe('SubmissionAdminView', () => {
 
     expect(screen.getByText('No submissions')).toBeVisible();
   });
+
+  it('reports counts and the selected event as header facts', () => {
+    render(<SubmissionAdminView initialError={null} initialPage={page([entry()])} />);
+
+    expect(screen.getByText('Submissions')).toBeVisible();
+    expect(screen.getByText('1 shown')).toBeVisible();
+    expect(screen.getByText('Foxden Invitational')).toBeVisible();
+  });
+
+  it('renders routine results as plain text', () => {
+    const recorded = entry({
+      id: '01a22b6d-ec20-71c2-8ab1-3e22d5c3a021',
+      resource_id: '01a22b6d-ec20-71c2-8ab1-3e22d5c3a022',
+      metadata: {
+        data: {
+          accepted: null,
+          challenge_id: 'challenge-1',
+          competitor: { id: '01a22b6d-ec20-71c2-8ab1-3e22d5c3a023', kind: 'user' },
+          outcome: 'recorded'
+        }
+      }
+    });
+
+    render(<SubmissionAdminView initialError={null} initialPage={page([recorded])} />);
+
+    const row = screen.getByRole('row', { name: /Shrine gate/ });
+    const result = within(row).getByText('recorded');
+    expect(result).toBeVisible();
+    expect(result.tagName).toBe('TD');
+  });
 });
