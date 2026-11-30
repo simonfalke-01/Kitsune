@@ -5,6 +5,8 @@ import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { useEvent } from '../../event-context';
+import { useEventStanding } from '../../event-standing-context';
+import { PageHeader } from '@/components/layout/page-header';
 import { useRealtime } from '../../realtime-context';
 import { useSession } from '../../session-context';
 import { RegistrationPanel } from './registration-panel';
@@ -12,7 +14,6 @@ import {
   Alert,
   AlertDialog,
   Avatar,
-  Badge,
   Button,
   CodeBlock,
   Dialog,
@@ -20,10 +21,6 @@ import {
   EmptyState,
   Form,
   Link,
-  Select,
-  Skeleton,
-  StatTile,
-  StatusIndicator,
   Table,
   TableBody,
   TableCell,
@@ -39,14 +36,11 @@ import {
   type BracketSummary,
   type DivisionSummary,
   type EventRegistration,
-  type EventSummary,
-  type ProfileStanding,
   type TeamSummary
 } from '@/lib/api/client';
 import {
   competitorAvatarTone,
   competitorProfileHref,
-  formatCompetitorNumber,
   formatCompetitorTimestamp
 } from '@/lib/competitors';
 import { findUserTeam, isTeamRealtimeEvent, teamCapacity } from '@/lib/team';
@@ -73,18 +67,6 @@ const joinTeamSchema = z.object({
 
 type CreateTeamValues = z.infer<typeof createTeamSchema>;
 type JoinTeamValues = z.infer<typeof joinTeamSchema>;
-
-function participationLabel(participation: string): string {
-  if (participation === 'team') {
-    return 'Team participation';
-  }
-
-  if (participation === 'hybrid') {
-    return 'Individual or team participation';
-  }
-
-  return 'Individual participation';
-}
 
 function CreateTeamForm({
   isLoading,
@@ -310,6 +292,7 @@ function ConfirmTeamAction({
   buttonLabel,
   buttonTone = 'secondary',
   confirmLabel,
+  confirmTone = 'danger',
   description,
   isDisabled,
   isLoading,
@@ -317,8 +300,9 @@ function ConfirmTeamAction({
   title
 }: {
   buttonLabel: string;
-  buttonTone?: 'danger' | 'secondary';
+  buttonTone?: 'quiet' | 'quiet-danger' | 'secondary';
   confirmLabel: string;
+  confirmTone?: 'danger' | 'primary';
   description: string;
   isDisabled?: boolean;
   isLoading: boolean;
@@ -365,7 +349,7 @@ function ConfirmTeamAction({
               onPress={() => {
                 void confirm();
               }}
-              tone="danger"
+              tone={confirmTone}
             >
               {confirmLabel}
             </Button>
@@ -380,138 +364,6 @@ function ConfirmTeamAction({
   );
 }
 
-function TransferCaptainControl({
-  isDisabled,
-  isLoading,
-  members,
-  onTransfer
-}: {
-  isDisabled: boolean;
-  isLoading: boolean;
-  members: TeamSummary['members'];
-  onTransfer: TeamAction;
-}) {
-  const candidates = useMemo(() => members.filter((member) => !member.captain), [members]);
-  const [requestedUserId, setRequestedUserId] = useState(candidates[0]?.user_id ?? '');
-  const selectedUserId = candidates.some((member) => member.user_id === requestedUserId)
-    ? requestedUserId
-    : (candidates[0]?.user_id ?? '');
-  const selectedMember = candidates.find((member) => member.user_id === selectedUserId);
-
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="grid gap-3 rounded-lg border border-border-subtle bg-surface-raised p-4">
-      <Select
-        isDisabled={isDisabled}
-        label="Next captain"
-        onSelectionChange={(key) => {
-          setRequestedUserId(String(key));
-        }}
-        options={candidates.map((member) => ({
-          id: member.user_id,
-          label: member.display_name
-        }))}
-        selectedKey={selectedUserId}
-      />
-      <ConfirmTeamAction
-        buttonLabel="Transfer captaincy"
-        confirmLabel="Transfer captaincy"
-        description={`${selectedMember?.display_name ?? 'The selected member'} becomes captain immediately. You remain on the roster as a member.`}
-        isDisabled={isDisabled || !selectedUserId}
-        isLoading={isLoading}
-        onConfirm={() => onTransfer(selectedUserId)}
-        title="Transfer captaincy?"
-      />
-    </div>
-  );
-}
-
-function TeamStanding({ event, teamId }: { event: EventSummary; teamId: string }) {
-  const [standing, setStanding] = useState<ProfileStanding | null>(null);
-  const [status, setStatus] = useState<'error' | 'loading' | 'ready'>('loading');
-
-  useEffect(() => {
-    let isActive = true;
-
-    void api
-      .GET('/api/v1/events/{event_id}/competitors/{competitor_kind}/{competitor_id}', {
-        params: {
-          path: {
-            competitor_id: teamId,
-            competitor_kind: 'team',
-            event_id: event.id
-          }
-        }
-      })
-      .then((result) => {
-        if (!isActive) {
-          return;
-        }
-
-        setStanding(result.data?.standing ?? null);
-        setStatus('ready');
-      })
-      .catch(() => {
-        if (isActive) {
-          setStatus('error');
-        }
-      });
-
-    return () => {
-      isActive = false;
-    };
-  }, [event.id, teamId]);
-
-  if (status === 'loading') {
-    return (
-      <section
-        aria-label="Event standing"
-        className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-      </section>
-    );
-  }
-
-  if (status === 'error') {
-    return <StatusIndicator label="Standing unavailable" tone="warning" />;
-  }
-
-  return (
-    <section
-      aria-label="Event standing"
-      className="grid gap-4 border-y border-border-subtle py-3 sm:grid-cols-2 lg:grid-cols-4"
-    >
-      <StatTile detail="Team participation" label="Event" value={event.name} />
-      <StatTile
-        detail={
-          standing ? (
-            <time dateTime={standing.reached_at}>
-              Reached {formatCompetitorTimestamp(standing.reached_at)}
-            </time>
-          ) : undefined
-        }
-        label="Rank"
-        value={standing ? formatCompetitorNumber(standing.rank) : 'Not ranked'}
-      />
-      <StatTile
-        label="Score"
-        value={standing ? formatCompetitorNumber(standing.score) : 'Unavailable'}
-      />
-      <StatTile
-        label="Solves"
-        value={standing ? formatCompetitorNumber(standing.solves) : 'Unavailable'}
-      />
-    </section>
-  );
-}
-
 export function TeamView({
   initialBrackets,
   initialDivisions,
@@ -523,6 +375,7 @@ export function TeamView({
   const { selectedEvent } = useEvent();
   const { latest } = useRealtime();
   const { can, session } = useSession();
+  const { standing } = useEventStanding();
   const [teams, setTeams] = useState(initialTeams);
   const [error, setError] = useState(initialError);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
@@ -818,27 +671,67 @@ export function TeamView({
     );
   }
 
+  const canCaptain = isCaptain && can('team_captain');
+
   return (
-    <div aria-busy={isLoading || isMutating} className="grid gap-8">
-      <section
-        aria-label="Current team context"
-        className="border-l-2 border-accent bg-surface-raised px-4 py-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="grid gap-1">
-            <strong className="text-sm font-semibold text-text">
-              {selectedEvent?.name ?? 'No event selected'}
-            </strong>
-            <span className="text-xs text-text-muted">
-              {selectedEvent ? participationLabel(selectedEvent.participation) : 'Event context'}
+    <div aria-busy={isLoading || isMutating} className="grid gap-12">
+      {!team ? (
+        <PageHeader title="Team" />
+      ) : (
+        <PageHeader
+          actions={
+            canCaptain ? (
+              <ConfirmTeamAction
+                buttonLabel="Replace invite code"
+                confirmLabel="Replace code"
+                confirmTone="primary"
+                description="The current invite code stops working immediately. The replacement is shown once."
+                isDisabled={isMutating}
+                isLoading={pendingAction === 'invite'}
+                onConfirm={rotateInvite}
+                title="Replace the invite code?"
+              />
+            ) : can('team_join') ? (
+              <ConfirmTeamAction
+                buttonLabel="Leave team"
+                buttonTone="quiet-danger"
+                confirmLabel="Leave team"
+                description="You lose access to this roster and team-owned event progress."
+                isDisabled={isMutating}
+                isLoading={pendingAction === 'leave'}
+                onConfirm={leaveTeam}
+                title={`Leave ${team.name}?`}
+              />
+            ) : null
+          }
+          meta={
+            <>
+              <span className="tabular-nums">{capacity.label}</span>
+              {standing ? (
+                <>
+                  <span className="tabular-nums">
+                    <strong className="font-semibold text-text">
+                      {standing.score.toLocaleString()}
+                    </strong>{' '}
+                    pts
+                  </span>
+                  <span className="tabular-nums">
+                    {standing.solves} {standing.solves === 1 ? 'solve' : 'solves'}
+                  </span>
+                </>
+              ) : null}
+            </>
+          }
+          title={
+            <span className="flex min-w-0 items-center gap-3">
+              <Avatar isDecorative name={team.name} tone={competitorAvatarTone(team.id)} />
+              <Link href={competitorProfileHref('team', team.id)} tone="plain">
+                {team.name}
+              </Link>
             </span>
-          </div>
-          <StatusIndicator
-            label={team ? capacity.label : 'No team'}
-            tone={team ? capacity.tone : 'neutral'}
-          />
-        </div>
-      </section>
+          }
+        />
+      )}
 
       {error ? (
         <Alert
@@ -860,16 +753,14 @@ export function TeamView({
       ) : null}
 
       {inviteCode ? (
-        <section className="grid gap-3" aria-labelledby="team-invite-title">
-          <Alert
-            description="Copy it now. The code cannot be retrieved after leaving this page."
-            title="Invite code ready"
-            tone="success"
-          />
-          <h2 className="sr-only" id="team-invite-title">
-            Team invite code
+        <section aria-labelledby="team-invite-title" className="grid max-w-prose gap-3">
+          <h2 className="m-0 text-base font-semibold text-text" id="team-invite-title">
+            Invite code
           </h2>
           <CodeBlock code={inviteCode} label="Team invite code" />
+          <p className="m-0 text-sm text-text-muted">
+            Shown once. Copy it before leaving this page.
+          </p>
         </section>
       ) : null}
 
@@ -882,135 +773,87 @@ export function TeamView({
           onJoin={joinTeam}
         />
       ) : (
-        <>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="grid gap-1">
-              <h2 className="m-0 font-display text-xl font-semibold tracking-tight text-text">
-                <Link
-                  className="flex items-center gap-4"
-                  href={competitorProfileHref('team', team.id)}
-                  tone="current"
-                >
-                  <Avatar isDecorative name={team.name} tone={competitorAvatarTone(team.id)} />
-                  {team.name}
-                </Link>
-              </h2>
-              <span className="text-sm text-text-muted">{capacity.label}</span>
-            </div>
-            {isCaptain && can('team_captain') ? (
-              <ConfirmTeamAction
-                buttonLabel="Replace invite code"
-                confirmLabel="Replace code"
-                description="The current invite code stops working immediately. The replacement is shown once."
-                isDisabled={isMutating}
-                isLoading={pendingAction === 'invite'}
-                onConfirm={rotateInvite}
-                title="Replace the invite code?"
-              />
-            ) : null}
-          </div>
+        <section aria-labelledby="team-roster-title" className="grid gap-4">
+          <h2
+            className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+            id="team-roster-title"
+          >
+            Roster
+          </h2>
+          <Table aria-label="Team roster">
+            <TableHeader>
+              <TableColumn isRowHeader>Member</TableColumn>
+              <TableColumn>Role</TableColumn>
+              <TableColumn className="hidden text-right sm:table-cell">Joined</TableColumn>
+              <TableColumn className="w-0 text-right">
+                <span className="sr-only">Actions</span>
+              </TableColumn>
+            </TableHeader>
+            <TableBody emptyState="No members yet">
+              {team.members.map((member) => {
+                const isSelf = member.user_id === userId;
 
-          {selectedEvent ? <TeamStanding event={selectedEvent} teamId={team.id} /> : null}
-
-          <section className="grid gap-4" aria-labelledby="team-roster-title">
-            <h2
-              className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-              id="team-roster-title"
-            >
-              Roster
-            </h2>
-            <Table aria-label="Team roster">
-              <TableHeader>
-                <TableColumn isRowHeader>Member</TableColumn>
-                <TableColumn>Role</TableColumn>
-                <TableColumn className="text-right">Joined</TableColumn>
-                <TableColumn>Actions</TableColumn>
-              </TableHeader>
-              <TableBody emptyState="No team members.">
-                {team.members.map((member) => (
-                  <TableRow id={member.user_id} key={member.user_id}>
+                return (
+                  <TableRow appearance="static" id={member.user_id} key={member.user_id}>
                     <TableCell>
-                      <Link href={competitorProfileHref('user', member.user_id)} tone="current">
-                        {member.display_name}
-                      </Link>
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Avatar
+                          isDecorative
+                          name={member.display_name}
+                          size="small"
+                          tone={competitorAvatarTone(member.user_id)}
+                        />
+                        <Link
+                          className="truncate"
+                          href={competitorProfileHref('user', member.user_id)}
+                          tone="plain"
+                        >
+                          {member.display_name}
+                        </Link>
+                        {isSelf ? <span className="text-sm text-text-muted">You</span> : null}
+                      </span>
                     </TableCell>
-                    <TableCell>
-                      <Badge tone={member.captain ? 'accent' : 'neutral'}>
-                        {member.captain ? 'Captain' : 'Member'}
-                      </Badge>
+                    <TableCell className="text-text-muted">
+                      {member.captain ? 'Captain' : 'Member'}
                     </TableCell>
-                    <TableCell className="text-right text-text-muted">
+                    <TableCell className="hidden text-right whitespace-nowrap text-text-muted sm:table-cell">
                       <time dateTime={member.joined_at}>
                         {formatCompetitorTimestamp(member.joined_at)}
                       </time>
                     </TableCell>
-                    <TableCell>
-                      {isCaptain &&
-                      can('team_captain') &&
-                      !member.captain &&
-                      member.user_id !== userId ? (
-                        <ConfirmTeamAction
-                          buttonLabel="Remove"
-                          buttonTone="danger"
-                          confirmLabel="Remove member"
-                          description={`${member.display_name} loses access to the roster and team-owned event progress.`}
-                          isDisabled={isMutating}
-                          isLoading={pendingAction === `remove:${member.user_id}`}
-                          onConfirm={() => removeMember(member.user_id)}
-                          title={`Remove ${member.display_name}?`}
-                        />
-                      ) : (
-                        <span className="text-sm text-text-muted">
-                          {member.user_id === userId ? (
-                            'You'
-                          ) : (
-                            <span className="sr-only">No action available</span>
-                          )}
+                    <TableCell className="text-right">
+                      {canCaptain && !member.captain && !isSelf ? (
+                        <span className="flex justify-end gap-1 whitespace-nowrap">
+                          <ConfirmTeamAction
+                            buttonLabel="Make captain"
+                            buttonTone="quiet"
+                            confirmLabel="Make captain"
+                            confirmTone="primary"
+                            description={`${member.display_name} becomes captain immediately. You stay on the roster as a member.`}
+                            isDisabled={isMutating}
+                            isLoading={pendingAction === 'captain'}
+                            onConfirm={() => transferCaptain(member.user_id)}
+                            title={`Make ${member.display_name} captain?`}
+                          />
+                          <ConfirmTeamAction
+                            buttonLabel="Remove"
+                            buttonTone="quiet-danger"
+                            confirmLabel="Remove member"
+                            description={`${member.display_name} loses access to the roster and team-owned event progress.`}
+                            isDisabled={isMutating}
+                            isLoading={pendingAction === `remove:${member.user_id}`}
+                            onConfirm={() => removeMember(member.user_id)}
+                            title={`Remove ${member.display_name}?`}
+                          />
                         </span>
-                      )}
+                      ) : null}
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </section>
-
-          {isCaptain && can('team_captain') ? (
-            <section className="grid gap-4" aria-labelledby="captain-controls-title">
-              <h2
-                className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-                id="captain-controls-title"
-              >
-                Captain controls
-              </h2>
-              <TransferCaptainControl
-                isDisabled={isMutating}
-                isLoading={pendingAction === 'captain'}
-                members={team.members}
-                onTransfer={transferCaptain}
-              />
-            </section>
-          ) : can('team_join') ? (
-            <section className="grid gap-3" aria-labelledby="membership-controls-title">
-              <h2
-                className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-                id="membership-controls-title"
-              >
-                Membership
-              </h2>
-              <ConfirmTeamAction
-                buttonLabel="Leave team"
-                buttonTone="danger"
-                confirmLabel="Leave team"
-                description="You lose access to this roster and team-owned event progress."
-                isDisabled={isMutating}
-                isLoading={pendingAction === 'leave'}
-                onConfirm={leaveTeam}
-                title={`Leave ${team.name}?`}
-              />
-            </section>
-          ) : null}
-        </>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </section>
       )}
 
       <RegistrationPanel

@@ -34,17 +34,6 @@ interface RegistrationPanelProps {
   team: TeamSummary | null;
 }
 
-function placementName(
-  id: string | null | undefined,
-  options: readonly { id: string; name: string }[]
-): string {
-  if (!id) {
-    return 'None';
-  }
-
-  return options.find((option) => option.id === id)?.name ?? 'Unavailable';
-}
-
 function RegistrationLoading() {
   return (
     <div aria-label="Loading event registration" className="grid gap-4" role="status">
@@ -274,21 +263,35 @@ export function RegistrationPanel({
   const registrationBlocked = registrationClosed || (requiresTeam && !team);
   const isMutating = pendingAction !== null;
 
+  const hasPlacement = divisions.length > 0 || brackets.length > 0;
+  const hasAction = registration ? hasPlacement || canWithdraw : !registrationClosed;
+
+  // Registration is implied once settled; the section appears only when there is something to do.
+  if (!hasAction && !error) {
+    return null;
+  }
+
+  const statusLabel = registration
+    ? 'Registered'
+    : registrationClosed
+      ? 'Registration closed'
+      : 'Not registered';
+
   return (
     <section
       aria-busy={isLoading || isMutating}
-      className="grid gap-4"
       aria-labelledby="registration-title"
+      className="grid gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-4">
         <h2
-          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
           id="registration-title"
         >
-          Event registration
+          Registration
         </h2>
         <StatusIndicator
-          label={registration ? 'Registered' : registrationClosed ? 'Closed' : 'Not registered'}
+          label={statusLabel}
           tone={registration ? 'success' : registrationClosed ? 'neutral' : 'warning'}
         />
       </div>
@@ -313,97 +316,59 @@ export function RegistrationPanel({
       ) : null}
 
       {requiresTeam && !team ? (
-        <Alert
-          description="Create or join a team before registering for this event."
-          title="Team required"
-          tone="info"
-        />
+        <p className="m-0 text-sm text-text-muted">Create or join a team to register.</p>
       ) : null}
 
-      {registration ? (
-        <div className="flex flex-wrap gap-6 border-y border-border-subtle py-3">
-          <span className="grid gap-1">
-            <span className="text-xs font-semibold text-text-muted">Entry</span>
-            <strong className="text-sm text-text">
-              {registration.competitor_kind === 'team' ? 'Team' : 'Individual'}
-            </strong>
-          </span>
-          <span className="grid gap-1">
-            <span className="text-xs font-semibold text-text-muted">Division</span>
-            <strong className="text-sm text-text">
-              {placementName(registration.division_id, divisions)}
-            </strong>
-          </span>
-          <span className="grid gap-1">
-            <span className="text-xs font-semibold text-text-muted">Bracket</span>
-            <strong className="text-sm text-text">
-              {placementName(registration.bracket_id, brackets)}
-            </strong>
-          </span>
-        </div>
-      ) : null}
-
-      {registrationClosed && !registration ? (
-        <Alert description="New entries are no longer accepted." title="Registration closed" />
-      ) : (
-        <div className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4 sm:grid-cols-2">
+      {registrationClosed && !registration ? null : (
+        <div className="flex flex-wrap items-end gap-3">
           {divisions.length > 0 ? (
             <Select
+              className="min-w-menu"
               isDisabled={isMutating}
               label="Division"
               onSelectionChange={(key) => {
                 setDivisionId(String(key) === 'none' ? null : String(key));
               }}
               options={[
-                {
-                  id: 'none',
-                  label: 'No division'
-                },
-                ...divisions.map((division) => ({
-                  id: division.id,
-                  label: division.name
-                }))
+                { id: 'none', label: 'No division' },
+                ...divisions.map((division) => ({ id: division.id, label: division.name }))
               ]}
               selectedKey={divisionId ?? 'none'}
             />
           ) : null}
           {brackets.length > 0 ? (
             <Select
+              className="min-w-menu"
               isDisabled={isMutating}
               label="Bracket"
               onSelectionChange={(key) => {
                 setBracketId(String(key) === 'none' ? null : String(key));
               }}
               options={[
-                {
-                  id: 'none',
-                  label: 'No bracket'
-                },
-                ...brackets.map((bracket) => ({
-                  id: bracket.id,
-                  label: bracket.name
-                }))
+                { id: 'none', label: 'No bracket' },
+                ...brackets.map((bracket) => ({ id: bracket.id, label: bracket.name }))
               ]}
               selectedKey={bracketId ?? 'none'}
             />
           ) : null}
-          <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+          {!registration || hasPlacement ? (
             <Button
               isDisabled={registrationBlocked}
               isLoading={pendingAction === 'register'}
               onPress={() => {
                 void saveRegistration();
               }}
+              tone={registration ? 'secondary' : 'primary'}
             >
-              {registration ? 'Update registration' : 'Register'}
+              {registration ? 'Save placement' : 'Register'}
             </Button>
-            {registration && canWithdraw ? (
-              <RegistrationWithdrawal
-                isLoading={pendingAction === 'unregister'}
-                onWithdraw={unregister}
-              />
-            ) : null}
-          </div>
+          ) : null}
+          {registration && canWithdraw ? (
+            <RegistrationWithdrawal
+              isLoading={pendingAction === 'unregister'}
+              onWithdraw={unregister}
+            />
+          ) : null}
         </div>
       )}
     </section>
@@ -421,7 +386,7 @@ function RegistrationWithdrawal({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button isDisabled={isLoading} tone="danger">
+      <Button isDisabled={isLoading} tone="quiet-danger">
         Withdraw
       </Button>
       <AlertDialog

@@ -106,6 +106,22 @@ vi.mock('@/lib/api/client', () => ({
   errorMessage: (_error: unknown, fallback: string) => fallback
 }));
 
+interface StandingFixture {
+  rank: number;
+  score: number;
+  scoreSeries: null;
+  solves: number;
+  totalCompetitors: number;
+}
+
+const standingMocks = vi.hoisted((): { standing: StandingFixture | null } => ({
+  standing: null
+}));
+
+vi.mock('../../event-standing-context', () => ({
+  useEventStanding: () => ({ standing: standingMocks.standing })
+}));
+
 function renderTeamView() {
   return render(
     <SessionProvider initialSession={sessionFixture}>
@@ -122,6 +138,13 @@ function renderTeamView() {
 }
 
 beforeEach(() => {
+  standingMocks.standing = {
+    rank: 1,
+    score: 3400,
+    scoreSeries: null,
+    solves: 12,
+    totalCompetitors: 55
+  };
   apiMocks.standing = standingFixture;
   apiMocks.teams = [teamFixture];
 });
@@ -136,14 +159,12 @@ describe('TeamView', () => {
     expect(screen.getAllByText('2 of 4 members').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('presents live standing in the competitor profile language', async () => {
+  it('reports score and solves beside the team name', async () => {
     renderTeamView();
 
     expect(await screen.findByText('3,400')).toBeVisible();
-    expect(screen.getByText('Rank')).toBeVisible();
-    expect(screen.getByText('Score')).toBeVisible();
-    expect(screen.getByText('Solves')).toBeVisible();
-    expect(screen.getByText('Reached Nov 30, 2026, 10:06 AM UTC')).toBeVisible();
+    expect(screen.getByText('12 solves')).toBeVisible();
+    expect(screen.queryByText('Rank')).toBeNull();
   });
 
   it('keeps the roster aligned with the profile roster columns', async () => {
@@ -158,25 +179,20 @@ describe('TeamView', () => {
     );
   });
 
-  it('falls back to unranked values when the team has no standing', async () => {
-    apiMocks.standing = null;
+  it('shows only capacity when the team has no standing yet', async () => {
+    standingMocks.standing = null;
 
     renderTeamView();
 
-    expect(await screen.findByText('Not ranked')).toBeVisible();
-    expect(screen.getAllByText('Unavailable').length).toBeGreaterThanOrEqual(2);
+    expect((await screen.findAllByText('2 of 4 members')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/solves?$/)).toBeNull();
   });
 
-  it('surfaces a standing error instead of hiding the fetch failure', async () => {
-    const { api } = await import('@/lib/api/client');
-    vi.mocked(api.GET).mockImplementationOnce((url: string) =>
-      url.includes('competitors/')
-        ? Promise.reject(new Error('network down'))
-        : Promise.resolve({ data: null })
-    );
-
+  it('offers members a quiet way to leave instead of captain controls', async () => {
     renderTeamView();
 
-    expect(await screen.findByText('Standing unavailable')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Leave team' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Make captain' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
 });
