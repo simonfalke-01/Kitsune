@@ -179,8 +179,8 @@ function AroundYourRank({ eventStart }: { eventStart: string | null | undefined 
         </Link>
       </div>
       {status === 'loading' ? (
-        <div aria-label="Loading standings" className="grid gap-4 lg:grid-cols-3" role="status">
-          <Skeleton className="h-48 w-full lg:col-span-2" />
+        <div aria-label="Loading standings" className="grid gap-4" role="status">
+          <Skeleton className="h-48 w-full" />
           <Skeleton className="h-48 w-full" />
         </div>
       ) : status === 'error' ? (
@@ -188,8 +188,8 @@ function AroundYourRank({ eventStart }: { eventStart: string | null | undefined 
       ) : nearby.length === 0 ? (
         <EmptyState title="No scores yet" />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
-          <div className="min-w-0 lg:col-span-2">
+        <div className="grid gap-6">
+          <div className="min-w-0">
             <LineChart
               appearance="bare"
               description="Running scores for you and the competitors ranked around you."
@@ -273,8 +273,10 @@ export function OverviewHome() {
         ) : null}
       </div>
 
-      <AroundYourRank eventStart={selectedEvent.starts_at} />
-      <ChallengeField challenges={experiences} />
+      <div className="grid gap-12 lg:grid-cols-2 lg:items-start">
+        <AroundYourRank eventStart={selectedEvent.starts_at} />
+        <ChallengeField challenges={experiences} />
+      </div>
     </div>
   );
 }
