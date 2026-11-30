@@ -16,7 +16,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Team | Frontend complete | Profile and roster management consolidated around the competitor profile language: avatar identity, live Event standing row (shared StatTile), roster Joined column. Create, join, invite rotation, captaincy transfer, removal, leave, and registration verified live with the seeded Foxden team |
 | Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
 | Admin challenges | Frontend complete | Create flow verified end to end by automation. Edit, delete, attachments, instancer, admin-bot, and solves controls are absent because the API exposes create only; no frontend fabrication |
-| Admin teams | Partial | Full account management, tokens/login links, avatar/profile edit, bans and submission deep links |
+| Admin teams | Frontend complete | Inventory, search, transfer, merge, and submission deep links verified live against the seeded roster. Tokens, login links, avatar edit, and bans have no admin API and are absent by contract |
 | Admin settings | Frontend complete | Presentation draft consumes the server presentation API when it exists |
 | Responsive and accessibility | In progress | 360px pass, pinned and overflow behavior, keyboard chart/table exploration, reduced motion |
 | Visual verification | Pending | Light/dark screenshots for challenges, scoreboard, profile, submissions and settings |
