@@ -1,19 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useEvent } from '../../event-context';
 import { useRealtime } from '../../realtime-context';
 import { useSession } from '../../session-context';
-import {
-  Alert,
-  Button,
-  EmptyState,
-  Select,
-  StatusIndicator,
-  Switch,
-  showToast
-} from '@/components/ui';
+import { PageHeader } from '@/components/layout/page-header';
+import { Alert, Button, EmptyState, Select, Switch, showToast } from '@/components/ui';
 import {
   api,
   errorMessage,
@@ -21,6 +14,7 @@ import {
   type HealthSummary,
   type ReadinessSummary
 } from '@/lib/api/client';
+import { eventPhaseLabel } from '@/lib/events';
 
 interface AdminViewProps {
   initialError: string | null;
@@ -55,6 +49,15 @@ const lifecycleOptions = [
   }
 ] as const;
 
+const lifecycleEffects: Readonly<Record<string, string>> = {
+  archived: 'Read-only. Competitors cannot open it.',
+  draft: 'Hidden from competitors.',
+  ended: 'Submissions are closed. Standings stay visible.',
+  live: 'Competitors can submit flags.',
+  paused: 'Submissions are on hold. Challenges stay visible.',
+  scheduled: 'Visible to competitors before it opens.'
+};
+
 function EventControls({ event }: { event: EventSummary }) {
   const { refresh } = useEvent();
   const { session } = useSession();
@@ -66,7 +69,7 @@ function EventControls({ event }: { event: EventSummary }) {
 
   const updateState = async () => {
     if (!session?.csrf_token) {
-      setError('The session could not authorize this action.');
+      setError('The session could not authorize this action. Sign in again.');
       return;
     }
 
@@ -78,14 +81,8 @@ function EventControls({ event }: { event: EventSummary }) {
         body: {
           state: state as 'archived' | 'draft' | 'ended' | 'live' | 'paused' | 'scheduled'
         },
-        headers: {
-          'x-csrf-token': session.csrf_token
-        },
-        params: {
-          path: {
-            event_id: event.id
-          }
-        }
+        headers: { 'x-csrf-token': session.csrf_token },
+        params: { path: { event_id: event.id } }
       });
 
       if (!result.data) {
@@ -94,10 +91,7 @@ function EventControls({ event }: { event: EventSummary }) {
       }
 
       await refresh();
-      showToast({
-        title: 'Event state updated',
-        tone: 'success'
-      });
+      showToast({ title: 'Event state changed', tone: 'success' });
     } catch {
       setError('The event state could not be changed. Check your connection and retry.');
     } finally {
@@ -105,117 +99,129 @@ function EventControls({ event }: { event: EventSummary }) {
     }
   };
 
-  const updateScoreboard = async () => {
+  /** Switches take effect immediately; a failed write restores the previous position. */
+  const updateScoreboard = async (next: { frozen: boolean; hidden: boolean }) => {
     if (!session?.csrf_token) {
-      setError('The session could not authorize this action.');
+      setError('The session could not authorize this action. Sign in again.');
       return;
     }
 
+    const previous = { frozen: scoreboardFrozen, hidden: scoreboardHidden };
+    setScoreboardFrozen(next.frozen);
+    setScoreboardHidden(next.hidden);
     setPendingAction('scoreboard');
     setError(null);
 
     try {
       const result = await api.PATCH('/api/v1/events/{event_id}/scoreboard-controls', {
-        body: {
-          frozen: scoreboardFrozen,
-          hidden: scoreboardHidden
-        },
-        headers: {
-          'x-csrf-token': session.csrf_token
-        },
-        params: {
-          path: {
-            event_id: event.id
-          }
-        }
+        body: next,
+        headers: { 'x-csrf-token': session.csrf_token },
+        params: { path: { event_id: event.id } }
       });
 
       if (!result.data) {
-        setError(errorMessage(result.error, 'Scoreboard controls could not be updated.'));
+        setScoreboardFrozen(previous.frozen);
+        setScoreboardHidden(previous.hidden);
+        setError(errorMessage(result.error, 'Scoreboard visibility could not be changed.'));
         return;
       }
 
       await refresh();
-      showToast({
-        title: 'Scoreboard controls updated',
-        tone: 'success'
-      });
     } catch {
-      setError('Scoreboard controls could not be updated. Check your connection and retry.');
+      setScoreboardFrozen(previous.frozen);
+      setScoreboardHidden(previous.hidden);
+      setError('Scoreboard visibility could not be changed. Check your connection and retry.');
     } finally {
       setPendingAction(null);
     }
   };
 
   return (
-    <div aria-busy={pendingAction !== null} className="grid gap-8">
+    <div aria-busy={pendingAction !== null} className="grid gap-12">
       {error ? <Alert title={error} tone="danger" /> : null}
 
-      <section className="grid gap-4" aria-labelledby="event-state-title">
+      <section aria-labelledby="event-state-title" className="grid max-w-detail gap-4">
         <h2
-          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
           id="event-state-title"
         >
           Event state
         </h2>
-        <div className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4 sm:grid-cols-2">
+        <div className="flex flex-wrap items-end gap-3">
           <Select
+            className="min-w-menu"
             isDisabled={pendingAction !== null}
-            label="Lifecycle"
+            label="State"
+            labelVisibility="hidden"
             onSelectionChange={(key) => {
               setState(String(key));
             }}
             options={lifecycleOptions}
             selectedKey={state}
           />
-          <div className="flex items-end">
-            <Button
-              isLoading={pendingAction === 'state'}
-              onPress={() => {
-                void updateState();
-              }}
-            >
-              Update state
-            </Button>
-          </div>
+          <Button
+            isDisabled={state === event.state}
+            isLoading={pendingAction === 'state'}
+            onPress={() => {
+              void updateState();
+            }}
+            tone="secondary"
+          >
+            Change state
+          </Button>
         </div>
+        <p className="m-0 text-sm text-text-muted">{lifecycleEffects[state] ?? null}</p>
       </section>
 
-      <section className="grid gap-4" aria-labelledby="scoreboard-controls-title">
+      <section aria-labelledby="scoreboard-controls-title" className="grid max-w-detail gap-4">
         <h2
-          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
           id="scoreboard-controls-title"
         >
-          Scoreboard controls
+          Scoreboard
         </h2>
-        <div className="grid gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4">
+        <div className="grid gap-6">
           <Switch
-            description="Conceal the entire public scoreboard."
+            description="Competitors see that standings are hidden. You still see them."
             isDisabled={pendingAction !== null}
             isSelected={scoreboardHidden}
-            label="Hidden"
-            onChange={setScoreboardHidden}
+            label="Hide scoreboard"
+            onChange={(hidden) => {
+              void updateScoreboard({ frozen: scoreboardFrozen, hidden });
+            }}
           />
           <Switch
-            description="Conceal new score entries while preserving the last public snapshot."
+            description="New scores stay hidden from competitors until you unfreeze."
             isDisabled={pendingAction !== null}
             isSelected={scoreboardFrozen}
-            label="Frozen"
-            onChange={setScoreboardFrozen}
-          />
-          <Button
-            className="w-fit"
-            isLoading={pendingAction === 'scoreboard'}
-            onPress={() => {
-              void updateScoreboard();
+            label="Freeze scoreboard"
+            onChange={(frozen) => {
+              void updateScoreboard({ frozen, hidden: scoreboardHidden });
             }}
-          >
-            Update scoreboard
-          </Button>
+          />
         </div>
       </section>
     </div>
   );
+}
+
+const healthFailures = {
+  api: 'API',
+  database: 'Database',
+  realtime: 'Realtime updates'
+} as const;
+
+function useMinuteClock(): number | null {
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return now;
 }
 
 export function AdminView({ initialError, initialHealth, initialReadiness }: AdminViewProps) {
@@ -226,6 +232,7 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
   const [readiness, setReadiness] = useState(initialReadiness);
   const [error, setError] = useState(initialError);
   const [isLoading, setIsLoading] = useState(false);
+  const now = useMinuteClock();
 
   const refreshHealth = async () => {
     setIsLoading(true);
@@ -238,7 +245,7 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
       ]);
 
       if (!healthResult.data || !readinessResult.data) {
-        setError('Platform health could not be loaded.');
+        setError('Platform health could not be loaded. Retry in a moment.');
         return;
       }
 
@@ -252,89 +259,57 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
   };
 
   if (!can('event_manage')) {
-    return <Alert title="Live operations are unavailable for this account." tone="danger" />;
+    return <Alert title="Live operations need event management access." tone="danger" />;
   }
 
+  const failing = [
+    health?.status === 'ok' ? null : healthFailures.api,
+    readiness?.postgres === 'ready' ? null : healthFailures.database,
+    isConnected ? null : healthFailures.realtime
+  ].filter(
+    (label): label is (typeof healthFailures)[keyof typeof healthFailures] => label !== null
+  );
+  const stateLabel = lifecycleOptions.find((option) => option.id === selectedEvent?.state)?.label;
+  const phase = selectedEvent && now !== null ? eventPhaseLabel(selectedEvent, now) : null;
+
   return (
-    <div className="grid gap-8">
-      <section
-        aria-label="Current event operations"
-        className="border-l-2 border-accent bg-surface-raised px-4 py-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="grid gap-1">
-            <strong className="text-sm font-semibold text-text">
-              {selectedEvent?.name ?? 'No event selected'}
-            </strong>
-            <span className="text-xs text-text-muted">
-              {selectedEvent ? selectedEvent.state : 'Choose an event'}
-            </span>
-          </div>
-          <StatusIndicator
-            label={isConnected ? 'Realtime connected' : 'Realtime offline'}
-            tone={isConnected ? 'success' : 'warning'}
-          />
-        </div>
-      </section>
-
-      {error ? (
-        <Alert
-          actions={
-            <Button
-              isLoading={isLoading}
-              onPress={() => {
-                void refreshHealth();
-              }}
-              size="small"
-              tone="secondary"
-            >
-              Retry
-            </Button>
-          }
-          title={error}
-          tone="danger"
+    <div className="grid gap-12">
+      <div className="grid gap-4">
+        <PageHeader
+          meta={phase && phase !== stateLabel ? <span>{phase}</span> : null}
+          title={selectedEvent?.name ?? 'Live operations'}
         />
-      ) : null}
-
-      <section className="grid gap-4" aria-labelledby="health-title">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2
-            className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-            id="health-title"
-          >
-            Platform health
-          </h2>
-          <Button
-            isLoading={isLoading}
-            onPress={() => {
-              void refreshHealth();
-            }}
-            size="small"
-            tone="secondary"
-          >
-            Refresh
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-6 border-y border-border-subtle py-3">
-          <StatusIndicator
-            label={`API ${health?.status ?? 'unavailable'}`}
-            tone={health?.status === 'ok' ? 'success' : 'danger'}
+        {error || failing.length > 0 ? (
+          <Alert
+            actions={
+              <Button
+                isLoading={isLoading}
+                onPress={() => {
+                  void refreshHealth();
+                }}
+                size="small"
+                tone="secondary"
+              >
+                Retry
+              </Button>
+            }
+            title={
+              error ??
+              `${failing.join(' and ')} ${failing.length === 1 ? 'is' : 'are'} unavailable. Competitors may see stale or missing data.`
+            }
+            tone={
+              failing.some((label) => label !== healthFailures.realtime) || error
+                ? 'danger'
+                : 'warning'
+            }
           />
-          <StatusIndicator
-            label={`Database ${readiness?.postgres ?? 'unavailable'}`}
-            tone={readiness?.postgres === 'ready' ? 'success' : 'danger'}
-          />
-          <StatusIndicator
-            label={isConnected ? 'Realtime ready' : 'Realtime offline'}
-            tone={isConnected ? 'success' : 'warning'}
-          />
-        </div>
-      </section>
+        ) : null}
+      </div>
 
       {selectedEvent ? (
         <EventControls event={selectedEvent} key={selectedEvent.id} />
       ) : (
-        <EmptyState description="Choose an event from the navigation." title="No event selected" />
+        <EmptyState title="No event to operate" />
       )}
     </div>
   );
