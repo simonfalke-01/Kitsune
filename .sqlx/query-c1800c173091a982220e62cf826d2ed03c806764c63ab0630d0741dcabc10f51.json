@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO teams (\n                id,organization_id,name,invite_code_digest,custom_fields,created_at,updated_at\n            ) VALUES ($1,$2,'Foxden',$3,'{}',$4,$4)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c1800c173091a982220e62cf826d2ed03c806764c63ab0630d0741dcabc10f51"
+}

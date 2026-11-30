@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO mode_state (event_id, mode_key, version, state, updated_at)\n            VALUES ($1,$2,0,$3,$4)\n            ON CONFLICT (event_id, mode_key) DO NOTHING\n            RETURNING version\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e9b8d05e1db7c58440b2f22277a406e65153b726d2e37a5cc8ef11651780fae5"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO events (\n                id,organization_id,name,slug,state,participation,modes,created_at,updated_at\n            ) VALUES ($1,$2,'Mode Event',$3,'live','individual',$4,$5,$5)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8d7941aef9d31792acf85de178d0577d3f4d51b5430129016e3ba8185c520c5"
+}

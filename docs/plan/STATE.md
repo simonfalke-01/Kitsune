@@ -12,6 +12,10 @@ Updated: 2026-11-30 (Asia/Singapore)
 - Completed: the notification bell is wired into the platform header with the
   sheet feed, unread badge, mark-read flows, and realtime refresh; the
   organizer announcement workspace completes the notification surface.
+- Completed: mode-state persistence now initializes first-party engine
+  documents on event creation and applies transitions under a compare-and-swap
+  version check with atomic score ledger, audit, and outbox writes; the full
+  offline-checked workspace suite passes against a live PostgreSQL.
 - Completed: the two-tier semantic token contract, locked React build stack,
   required React Aria primitive wrappers, and expanded CTF/admin control layer
   all pass strict TypeScript and a production build.

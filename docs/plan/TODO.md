@@ -111,7 +111,7 @@ or scaffolding alone.
 - [x] Jeopardy, KotH, A&D, and workshop core engines with focused tests.
 - [x] Initial PostgreSQL schema for all specified subsystems applies cleanly.
 - [x] Compile-time checked SQLx transaction/outbox/audit/idempotency store.
-- [ ] Feature repositories and mode-state optimistic concurrency.
+- [x] Feature repositories and mode-state optimistic concurrency.
 - [x] Bounded in-process cache and filtered EventBus.
 - [x] Automation DAG validation, branching, dry-run, execution trace, and action
       registry seam.

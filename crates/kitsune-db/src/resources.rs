@@ -274,6 +274,8 @@ impl ResourceRepository {
             &event.id.to_string(),
         )
         .await?;
+        crate::mode_state::initialize_first_party_modes(&mut tx, event.id, event.modes, event.now)
+            .await?;
         tx.commit().await.map_err(unavailable)?;
         Ok((row, envelope))
     }
