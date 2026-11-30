@@ -15,7 +15,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Competitor profile | Frontend complete | Country and player-editable profile fields await the backend API; no frontend fabrication |
 | Team | Partial | Consolidate profile and roster management around the competitor profile language |
 | Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
-| Admin challenges | Partial | Existing challenge edit/delete, attachments, scoring, instancer, admin-bot, solves, validation and discard states |
+| Admin challenges | Frontend complete | Create flow verified end to end by automation. Edit, delete, attachments, instancer, admin-bot, and solves controls are absent because the API exposes create only; no frontend fabrication |
 | Admin teams | Partial | Full account management, tokens/login links, avatar/profile edit, bans and submission deep links |
 | Admin settings | Frontend complete | Presentation draft consumes the server presentation API when it exists |
 | Responsive and accessibility | In progress | 360px pass, pinned and overflow behavior, keyboard chart/table exploration, reduced motion |
@@ -51,3 +51,6 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
   auto-track sizing during hydration. Reproduce with a 360px viewport,
   `?view=matrix`, and scrollWidth sampling every 250ms from navigation
   commit.
+- **Missing favicon.** `/favicon.ico` returns 404, so Chromium logs a
+  "Failed to load resource" console error on some navigations. Add an
+  `app/icon` asset when brand art exists; no user-visible impact.
