@@ -32,11 +32,7 @@ export function AuthShell({ children, title }: AuthShellProps) {
     <main className="min-h-screen bg-surface px-4 py-6 sm:px-6">
       <div className="mx-auto flex min-h-screen w-full max-w-auth flex-col">
         <div className="flex items-center justify-between gap-4">
-          <Link
-            className="font-display text-lg font-semibold tracking-tight no-underline"
-            href="/"
-            tone="current"
-          >
+          <Link className="font-display text-lg font-semibold tracking-tight" href="/" tone="plain">
             Kitsune
           </Link>
           {themeButton}

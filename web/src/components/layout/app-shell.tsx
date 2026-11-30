@@ -137,9 +137,9 @@ export function AppHeader({
           </MenuTrigger>
         </div>
         <Link
-          className="min-w-0 truncate font-display text-lg font-semibold tracking-tight text-text no-underline"
+          className="min-w-0 truncate font-display text-lg font-semibold tracking-tight"
           href="/overview"
-          tone="current"
+          tone="plain"
         >
           {appearance === 'workspace' ? (
             <h1 className="kitsune-optical-center m-0 truncate text-lg">{brandLabel}</h1>

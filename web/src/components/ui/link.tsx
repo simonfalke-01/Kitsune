@@ -5,9 +5,11 @@ import { Link as ReactAriaLink, type LinkProps as ReactAriaLinkProps } from 'rea
 import { cx, focusRing, variantClass } from './styles';
 
 const linkTones = {
-  accent: 'text-accent-text hover:text-accent-hover',
-  muted: 'text-text-muted hover:text-text',
-  current: 'text-text'
+  accent: 'text-accent-text underline hover:text-accent-hover',
+  muted: 'text-text-muted underline hover:text-text',
+  current: 'text-text underline',
+  /** Object names in ledgers and the wordmark: the underline appears only on hover. */
+  plain: 'text-text no-underline hover:underline'
 } as const;
 
 export type LinkTone = keyof typeof linkTones;
@@ -18,7 +20,7 @@ export interface LinkProps extends ReactAriaLinkProps {
 
 export function linkClassName(className: LinkProps['className'], tone: LinkTone) {
   return cx(
-    'rounded-sm font-medium underline decoration-border-strong',
+    'rounded-sm font-medium decoration-border-strong',
     'underline-offset-4 outline-none transition-colors',
     'duration-fast ease-out-quart disabled:text-text-subtle',
     focusRing,

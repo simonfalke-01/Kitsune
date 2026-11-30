@@ -12,7 +12,7 @@ export function EventStanding({ standing }: EventStandingProps) {
   return (
     <div
       aria-label={`Rank ${standing.rank} of ${standing.totalCompetitors}`}
-      className="flex shrink-0 items-center gap-3 md:hidden lg:flex"
+      className="hidden shrink-0 items-center gap-3 sm:flex md:hidden lg:flex"
       role="group"
     >
       <span
