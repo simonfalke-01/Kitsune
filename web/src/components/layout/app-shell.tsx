@@ -26,7 +26,7 @@ import {
   TooltipTrigger,
   type MenuSectionConfig
 } from '@/components/ui';
-import { cx, focusTargetRing } from '@/components/ui/styles';
+import { cx, focusRing } from '@/components/ui/styles';
 import { challengeProgress, createChallengeExperience } from '@/lib/challenges';
 import { publicDemoEventName } from '@/lib/events';
 
@@ -279,7 +279,8 @@ export function AppShell({ children }: AppShellProps) {
         id="main-content"
         className={cx(
           'outline-none',
-          focusTargetRing,
+          // Clicking inside the card focuses it (tabIndex -1); only keyboard arrival shows the ring.
+          focusRing,
           isChallengeWorkspace
             ? 'min-h-0 w-full flex-1 overflow-hidden p-3'
             : cx(
