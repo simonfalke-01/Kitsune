@@ -121,7 +121,7 @@ or scaffolding alone.
         first-write TTL counters, namespace isolation, server composition, and a
         real concurrent Testcontainers regression.
   - [x] JetStream-backed durable cross-node event fanout and server composition.
-- [ ] Milestone-wide format, strict Clippy, unit, and integration gate.
+- [x] Milestone-wide format, strict Clippy, unit, and integration gate.
 
 ## Milestone 03
 

@@ -16,6 +16,12 @@ Updated: 2026-11-30 (Asia/Singapore)
   documents on event creation and applies transitions under a compare-and-swap
   version check with atomic score ledger, audit, and outbox writes; the full
   offline-checked workspace suite passes against a live PostgreSQL.
+- Completed: the milestone-02 workspace gate passes end to end — checked
+  formatting, strict all-target Clippy, and the full integration suite against
+  live PostgreSQL and Testcontainers.
+- Completed: the organizer submission audit surface reaches frontend-complete
+  with its SSR bootstrap, result and competitor filters, search, expandable
+  details, cursor pagination, and typed component tests.
 - Completed: the two-tier semantic token contract, locked React build stack,
   required React Aria primitive wrappers, and expanded CTF/admin control layer
   all pass strict TypeScript and a production build.

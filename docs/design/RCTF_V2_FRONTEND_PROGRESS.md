@@ -14,7 +14,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Scoreboard | Partial | Challenge/category matrix, view and sort controls, graph context controls, screenshot workflow polish |
 | Competitor profile | Partial | Full score fidelity, profile editing, avatar, country/status/division, members, solve details |
 | Team | Partial | Consolidate profile and roster management around the competitor profile language |
-| Admin submissions | Pending | Filterable submission audit table with expandable details |
+| Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
 | Admin challenges | Partial | Existing challenge edit/delete, attachments, scoring, instancer, admin-bot, solves, validation and discard states |
 | Admin teams | Partial | Full account management, tokens/login links, avatar/profile edit, bans and submission deep links |
 | Admin settings | Partial | General branding, timing, logo, home content, metadata, sponsors, persistent save bar |
