@@ -54,7 +54,7 @@ jobs:
           version: 10.13.1
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir web generate:api && git diff --exit-code -- web/openapi.json web/src/lib/api/schema.d.ts
