@@ -1,0 +1,14 @@
+# Keep image build contexts small. The compose builds copy the repo root.
+.git
+.gitignore
+target
+**/target
+data
+.env
+**/.env
+node_modules
+**/node_modules
+web/.next
+**/.next
+**/dist
+.DS_Store

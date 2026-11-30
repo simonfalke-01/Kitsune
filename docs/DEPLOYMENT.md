@@ -2,8 +2,10 @@
 
 This guide covers a single-host Kitsune deployment: PostgreSQL, the Rust API
 server, and the Next.js web frontend behind a TLS-terminating reverse proxy.
-Orchestrated targets (Compose, Helm, Nomad) are tracked as milestone 13 work
-and are not shipped yet.
+A runnable containerized variant of the same topology ships as an example in
+[`deploy/compose/`](../deploy/compose/README.md) (`docker compose up --build`
+with PostgreSQL, API, web, and an optional TLS profile). Helm, Nomad, and
+Terraform targets are tracked as milestone 13 work and are not shipped yet.
 
 ## Requirements
 
@@ -16,6 +18,22 @@ and are not shipped yet.
 
 Redis and NATS are optional. A lean-profile deployment boots without them and
 uses in-process defaults; add them only when you scale past one API node.
+
+## 0. Containerized single host (example)
+
+If you prefer containers over bare processes, `deploy/compose/` ships a
+runnable example of this same topology: PostgreSQL, the API, and the web
+frontend, with a `tls` profile that adds Caddy for automatic HTTPS and a
+`scale` profile that adds Redis and NATS. Start from
+[`deploy/compose/README.md`](../deploy/compose/README.md):
+
+```sh
+cd deploy/compose && cp .env.example .env
+docker compose up -d --build          # add --profile tls for HTTPS
+```
+
+The sections below remain the reference for hardening, backups, scaling, and
+upgrades; the compose file only automates the single-host baseline.
 
 ## 1. Database
 

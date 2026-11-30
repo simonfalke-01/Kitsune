@@ -10,6 +10,7 @@
 /.env
 /.env.*
 !/.env.example
+/deploy/compose/.env
 /data/
 /web/data/
 /dist/

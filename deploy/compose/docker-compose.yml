@@ -1,0 +1,122 @@
+# Example single-host deployment for Kitsune: PostgreSQL, the API server, and
+# the Next.js frontend, with an optional Caddy profile for automatic TLS.
+#
+#   cd deploy/compose
+#   cp .env.example .env   # then edit secrets and the public origin
+#   docker compose up -d --build
+#
+# The web server proxies /api, /oauth, /health, and /ready to the api service,
+# so only the web port needs to be reachable publicly. See README.md and
+# docs/DEPLOYMENT.md for the full guide.
+name: kitsune
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kitsune}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-kitsune}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # Loopback only: the API reaches the database over the compose network.
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.api
+    restart: unless-stopped
+    environment:
+      KITSUNE__DATABASE_URL: postgres://${POSTGRES_USER:-kitsune}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kitsune}
+      KITSUNE__LISTEN: 0.0.0.0:3001
+      KITSUNE__DATA_DIR: /data
+      KITSUNE__AUTO_MIGRATE: "true"
+      KITSUNE__PUBLIC_ORIGIN: ${KITSUNE__PUBLIC_ORIGIN:-http://localhost:3000}
+      KITSUNE__SECURE_COOKIES: ${KITSUNE__SECURE_COOKIES:-false}
+      RUST_LOG: ${RUST_LOG:-info}
+      # Scale-out profile: add KITSUNE__REDIS_URL=redis://redis:6379 and
+      # KITSUNE__NATS_URL=nats://nats:4222 and enable the services below.
+    volumes:
+      - api-data:/data
+    expose:
+      - "3001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.web
+      args:
+        # Compiled into the rewrite table: the API as seen from inside the
+        # compose network. Browser traffic always goes to the web service.
+        KITSUNE_API_ORIGIN: http://api:3001
+    restart: unless-stopped
+    environment:
+      KITSUNE_API_ORIGIN: http://api:3001
+      KITSUNE_PUBLIC_DEMO: "false"
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    # Loopback only when the tls profile is enabled; Caddy is the public entry.
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_started
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    environment:
+      # The tls profile needs the real hostname in .env; localhost keeps
+      # `docker compose config` clean when the profile is not enabled.
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - web
+
+  # Optional scale-out services. Enable with: docker compose --profile scale up -d
+  # and add KITSUNE__REDIS_URL / KITSUNE__NATS_URL to the api environment.
+  redis:
+    image: redis:8-alpine
+    profiles: ["scale"]
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    expose:
+      - "6379"
+
+  nats:
+    image: nats:2-alpine
+    profiles: ["scale"]
+    restart: unless-stopped
+    command: ["-js"]
+    volumes:
+      - nats-data:/data
+    expose:
+      - "4222"
+
+volumes:
+  db-data:
+  api-data:
+  caddy-data:
+  caddy-config:
+  redis-data:
+  nats-data:
