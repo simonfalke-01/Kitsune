@@ -25,16 +25,20 @@ function formatDate(value: string | null | undefined): string | null {
   }).format(date)} UTC`;
 }
 
-function eventSchedule(startsAt: string | null | undefined, endsAt: string | null | undefined) {
-  const starts = formatDate(startsAt);
-  const ends = formatDate(endsAt);
+function eventSchedule(event: {
+  ends_at?: string | null;
+  starts_at?: string | null;
+  state: string;
+}): string | undefined {
+  const starts = formatDate(event.starts_at);
+  const ends = formatDate(event.ends_at);
 
   if (starts && ends) {
     return `${starts} to ${ends}`;
   }
 
   if (starts) {
-    return `Starts ${starts}`;
+    return `${event.state === 'live' ? 'Started' : 'Starts'} ${starts}`;
   }
 
   if (ends) {
@@ -44,6 +48,22 @@ function eventSchedule(startsAt: string | null | undefined, endsAt: string | nul
   return undefined;
 }
 
+function eventStateNotice(state: string): { label: string; tone: 'info' | 'warning' } | null {
+  if (state === 'archived') {
+    return { label: 'This event is archived.', tone: 'info' };
+  }
+
+  if (state === 'ended') {
+    return { label: 'This event has ended.', tone: 'info' };
+  }
+
+  if (state === 'paused') {
+    return { label: 'This event is paused.', tone: 'warning' };
+  }
+
+  return null;
+}
+
 export function OverviewHome() {
   const { challenges, error, isLoading, selectedEvent } = useEvent();
   const experiences = useMemo(
@@ -51,6 +71,7 @@ export function OverviewHome() {
     [challenges]
   );
   const progress = challengeProgress(experiences);
+  const stateNotice = selectedEvent ? eventStateNotice(selectedEvent.state) : null;
   const groups = groupChallenges(experiences);
   const completion = progress.total === 0 ? 0 : (progress.solved / progress.total) * 100;
 
@@ -76,7 +97,7 @@ export function OverviewHome() {
     <div className="grid gap-8">
       <PageHeader
         actions={<Link href="/challenges">Challenges</Link>}
-        description={eventSchedule(selectedEvent.starts_at, selectedEvent.ends_at)}
+        description={eventSchedule(selectedEvent)}
         title={selectedEvent.name}
       />
 
@@ -85,6 +106,8 @@ export function OverviewHome() {
           {selectedEvent.description}
         </p>
       ) : null}
+
+      {stateNotice ? <Alert title={stateNotice.label} tone={stateNotice.tone} /> : null}
 
       <section aria-labelledby="event-progress-title" className="grid gap-4">
         <h2
