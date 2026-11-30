@@ -1598,12 +1598,12 @@ export interface components {
             name: string;
             /** @description Recent activity under the same concealment rules as the scoreboard. */
             recent_solves: components["schemas"]["ProfileSolveResponse"][];
-            registration?: null | components["schemas"]["ProfileRegistrationResponse"];
+            registration?: components["schemas"]["ProfileRegistrationResponse"] | null;
             /** @description Post-freeze concealment state. */
             scoreboard_frozen: boolean;
             /** @description Public scoreboard concealment state. */
             scoreboard_hidden: boolean;
-            standing?: null | components["schemas"]["ProfileStandingResponse"];
+            standing?: components["schemas"]["ProfileStandingResponse"] | null;
             /** @description Team associations for a user profile. */
             teams: components["schemas"]["ProfileTeamResponse"][];
         };
@@ -1880,7 +1880,7 @@ export interface components {
         };
         /** @description Current authenticated competitor registration state. */
         EventRegistrationStatusResponse: {
-            registration?: null | components["schemas"]["EventRegistrationResponse"];
+            registration?: components["schemas"]["EventRegistrationResponse"] | null;
         };
         /** @description Safe event response. */
         EventResponse: {
