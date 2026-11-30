@@ -28,6 +28,11 @@ const buttonTones = {
   danger: cx(
     'border-danger bg-danger text-text-on-accent',
     'hover:bg-danger-hover pressed:bg-danger-hover'
+  ),
+  /** A destructive action that opens a confirmation: named in danger text, filled only on contact. */
+  'quiet-danger': cx(
+    'border-transparent bg-transparent text-danger-text shadow-none',
+    'hover:bg-danger-subtle pressed:bg-danger-subtle'
   )
 } as const;
 
