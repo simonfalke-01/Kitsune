@@ -11,7 +11,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Public home | Pending | Configurable event content, timing, sponsors, archived/not-started states |
 | Authentication | Partial | Visual consolidation and team-token login affordance |
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |
-| Scoreboard | Partial | Challenge/category matrix, view and sort controls, pinned self row, graph context controls, screenshot workflow polish |
+| Scoreboard | Partial | Challenge/category matrix, view and sort controls, graph context controls, screenshot workflow polish |
 | Competitor profile | Partial | Full score fidelity, profile editing, avatar, country/status/division, members, solve details |
 | Team | Partial | Consolidate profile and roster management around the competitor profile language |
 | Admin submissions | Pending | Filterable submission audit table with expandable details |

@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui';
+import { cx } from '@/components/ui/styles';
 import {
   api,
   errorMessage,
@@ -62,22 +63,6 @@ function eventPhase(state: string): string {
   };
 
   return phases[state] ?? 'Event standings';
-}
-
-function rankTone(rank: number): 'info' | 'neutral' | 'success' | 'warning' {
-  if (rank === 1) {
-    return 'warning';
-  }
-
-  if (rank === 2) {
-    return 'info';
-  }
-
-  if (rank === 3) {
-    return 'success';
-  }
-
-  return 'neutral';
 }
 
 function ScoreboardLoading() {
@@ -180,9 +165,7 @@ export function ScoreboardView({
     () => [
       {
         accessorKey: 'rank',
-        cell: (context) => (
-          <Badge tone={rankTone(context.getValue<number>())}>#{context.getValue<number>()}</Badge>
-        ),
+        cell: (context) => `#${context.getValue<number>()}`,
         header: 'Rank'
       },
       {
@@ -204,7 +187,7 @@ export function ScoreboardView({
                   <span className="font-medium">{context.row.original.name}</span>
                 )}
                 {context.row.original.competitor_id === selfCompetitorId ? (
-                  <Badge tone="success">You</Badge>
+                  <Badge tone="accent">You</Badge>
                 ) : null}
               </span>
               <span className="text-xs text-text-muted">
@@ -472,9 +455,6 @@ export function ScoreboardView({
 
   const leadingScore = scoreboard.rows[0]?.score ?? 0;
   const solvedChallenges = scoreboard.rows.reduce((total, row) => total + row.solves, 0);
-  const selfStanding = selfCompetitorId
-    ? (scoreboard.rows.find((row) => row.competitor_id === selfCompetitorId) ?? null)
-    : null;
   return (
     <div aria-busy={isLoading} className="grid gap-8">
       <section
@@ -601,36 +581,6 @@ export function ScoreboardView({
         </div>
       </div>
 
-      {selfStanding ? (
-        <section
-          aria-label="Your standing"
-          className="grid gap-4 border-l-4 border-success bg-success-subtle px-4 py-3 sm:grid-cols-4"
-        >
-          <span className="grid gap-1 sm:col-span-2">
-            <span className="text-xs font-semibold text-success-text">Your standing</span>
-            <Link
-              href={competitorProfileHref(
-                parseCompetitorKind(selfStanding.competitor_kind) ?? 'user',
-                selfStanding.competitor_id
-              )}
-              tone="current"
-            >
-              {selfStanding.name}
-            </Link>
-          </span>
-          <span className="grid gap-1">
-            <span className="text-xs text-success-text">Rank</span>
-            <strong className="text-lg tabular-nums text-text">#{selfStanding.rank}</strong>
-          </span>
-          <span className="grid gap-1">
-            <span className="text-xs text-success-text">Score</span>
-            <strong className="text-lg tabular-nums text-text">
-              {selfStanding.score.toLocaleString()} pts
-            </strong>
-          </span>
-        </section>
-      ) : null}
-
       <section className="grid gap-4" aria-labelledby="score-history-title">
         <h2
           className="m-0 font-display text-xl font-semibold tracking-tight text-text"
@@ -676,18 +626,14 @@ export function ScoreboardView({
           >
             {table.getRowModel().rows.map((row) => {
               const isSelf = selfCompetitorId === row.original.competitor_id;
+              const isChartLinked = activeCompetitorId === row.original.competitor_id;
 
               return (
                 <TableRow
-                  aria-current={isSelf ? 'true' : undefined}
+                  appearance={isSelf ? 'static' : 'interactive'}
                   className={
-                    activeCompetitorId === row.original.competitor_id
-                      ? 'bg-accent-subtle'
-                      : isSelf
-                        ? 'bg-success-subtle'
-                        : 'hover:bg-surface'
+                    isSelf ? 'bg-accent-subtle' : isChartLinked ? 'bg-surface-active' : undefined
                   }
-                  data-pin={isSelf ? 'viewport' : undefined}
                   id={row.id}
                   key={row.id}
                   onHoverEnd={() => {
@@ -699,13 +645,13 @@ export function ScoreboardView({
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
-                      className={`${isSelf ? 'sticky top-0 bottom-0 z-20 bg-success-subtle' : ''} ${
-                        cell.column.id === 'rank' ||
-                        cell.column.id === 'solves' ||
-                        cell.column.id === 'score'
-                          ? 'text-right'
-                          : ''
-                      }`}
+                      className={cx(
+                        isSelf && 'sticky top-0 bottom-0 z-sticky bg-accent-subtle',
+                        (cell.column.id === 'rank' ||
+                          cell.column.id === 'solves' ||
+                          cell.column.id === 'score') &&
+                          'text-right'
+                      )}
                       key={cell.id}
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
