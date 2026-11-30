@@ -12,12 +12,12 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Authentication | Partial | Visual consolidation and team-token login affordance |
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |
 | Scoreboard | Frontend complete | Resolve the transient 360px load overflow tracked under Known issues |
-| Competitor profile | Partial | Full score fidelity, profile editing, avatar, country/status/division, members, solve details |
+| Competitor profile | Frontend complete | Country and player-editable profile fields await the backend API; no frontend fabrication |
 | Team | Partial | Consolidate profile and roster management around the competitor profile language |
 | Admin submissions | Frontend complete | Current-state screenshot review, then replace typed audit fixtures only after frontend approval |
 | Admin challenges | Partial | Existing challenge edit/delete, attachments, scoring, instancer, admin-bot, solves, validation and discard states |
 | Admin teams | Partial | Full account management, tokens/login links, avatar/profile edit, bans and submission deep links |
-| Admin settings | Partial | General branding, timing, logo, home content, metadata, sponsors, persistent save bar |
+| Admin settings | Frontend complete | Presentation draft consumes the server presentation API when it exists |
 | Responsive and accessibility | In progress | 360px pass, pinned and overflow behavior, keyboard chart/table exploration, reduced motion |
 | Visual verification | Pending | Light/dark screenshots for challenges, scoreboard, profile, submissions and settings |
 
