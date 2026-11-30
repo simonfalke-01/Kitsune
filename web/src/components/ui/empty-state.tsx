@@ -12,10 +12,7 @@ export function EmptyState({ action, className, description, title, ...props }: 
   return (
     <div
       {...props}
-      className={cx(
-        'flex flex-col items-center justify-center gap-4 p-6 text-center',
-        className
-      )}
+      className={cx('flex flex-col items-center justify-center gap-4 p-6 text-center', className)}
     >
       <div className="grid max-w-prose gap-2">
         <h3 className="m-0 font-display text-lg font-semibold text-text-muted">{title}</h3>
