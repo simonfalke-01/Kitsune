@@ -45,7 +45,7 @@ export function ScoreboardMatrixTable({ matrix, rows, selfCompetitorId }: Scoreb
               <span className="sr-only">
                 {`${challenge.name}, ${challenge.category}, ${challenge.points} points`}
               </span>
-              <span aria-hidden className="block max-w-6 truncate">
+              <span aria-hidden className="block truncate">
                 {challenge.name}
               </span>
             </TableColumn>
