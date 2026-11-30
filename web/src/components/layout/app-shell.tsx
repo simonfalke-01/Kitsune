@@ -1,6 +1,7 @@
 'use client';
 
 import { LogOut, Menu as MenuIcon, Moon, Sun } from 'lucide-react';
+import type { Selection } from 'react-aria-components';
 import { usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -8,6 +9,7 @@ import type { ReactNode } from 'react';
 import { useEvent } from '@/app/event-context';
 import { useSession } from '@/app/session-context';
 import { useTheme } from '@/app/theme-context';
+import { NavigationEventStatus } from '@/components/layout/navigation-event-status';
 import { NotificationCenter } from '@/components/notifications';
 import {
   IconButton,
@@ -19,7 +21,8 @@ import {
   showToast,
   ToastRegion,
   Tooltip,
-  TooltipTrigger
+  TooltipTrigger,
+  type MenuSectionConfig
 } from '@/components/ui';
 import { cx, focusTargetRing } from '@/components/ui/styles';
 import { publicDemoEventName } from '@/lib/events';
@@ -33,6 +36,7 @@ interface AppHeaderProps {
   brandLabel?: string;
   children?: ReactNode;
   footer?: ReactNode;
+  menuSections?: readonly MenuSectionConfig[];
 }
 
 interface NavigationItem {
@@ -55,11 +59,21 @@ function pathIsCurrent(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function firstSelectedKey(keys: Selection): string | null {
+  if (keys === 'all') {
+    return null;
+  }
+
+  const key = keys.values().next().value;
+  return key === undefined ? null : String(key);
+}
+
 export function AppHeader({
   appearance = 'global',
   brandLabel = 'Kitsune',
   children,
-  footer
+  footer,
+  menuSections = []
 }: AppHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -91,6 +105,7 @@ export function AppHeader({
             <Menu
               aria-label="Navigation"
               options={mobileOptions}
+              sections={menuSections}
               selectedKeys={selectedNavigationHref ? [selectedNavigationHref] : []}
               selectionMode="single"
             />
@@ -168,11 +183,31 @@ export function AppHeader({
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { selectedEvent } = useEvent();
+  const { events, selectEvent, selectedEvent } = useEvent();
   const { isAuthenticated, session } = useSession();
   const isDemo = !isAuthenticated || !session;
   const isChallengeWorkspace = pathname === '/challenges';
   const eventName = isDemo ? publicDemoEventName : (selectedEvent?.name ?? 'Kitsune');
+  const eventSections: readonly MenuSectionConfig[] =
+    !isChallengeWorkspace && events.length > 1
+      ? [
+          {
+            disallowEmptySelection: true,
+            id: 'events',
+            items: events.map((event) => ({ id: event.id, label: event.name })),
+            label: 'Events',
+            onSelectionChange: (keys: Selection) => {
+              const eventId = firstSelectedKey(keys);
+
+              if (eventId) {
+                void selectEvent(eventId);
+              }
+            },
+            selectedKeys: selectedEvent ? [selectedEvent.id] : [],
+            selectionMode: 'single'
+          }
+        ]
+      : [];
 
   return (
     <div
@@ -185,7 +220,13 @@ export function AppShell({ children }: AppShellProps) {
       <SkipLink href="#main-content" placement="global">
         Skip to content
       </SkipLink>
-      <AppHeader brandLabel={eventName} />
+      <AppHeader brandLabel={eventName} menuSections={eventSections}>
+        {!isChallengeWorkspace && !isDemo && selectedEvent ? (
+          <div className="hidden min-w-0 justify-end sm:flex">
+            <NavigationEventStatus event={selectedEvent} userId={session.user.id} />
+          </div>
+        ) : null}
+      </AppHeader>
       <main
         id="main-content"
         className={cx(

@@ -37,10 +37,11 @@ function formatTimestamp(value: string | null | undefined): string {
     return 'Never';
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(value))} UTC`;
 }
 
 function CreateOAuthClientForm({ onCreated }: { onCreated: (client: CreatedOAuthClient) => void }) {

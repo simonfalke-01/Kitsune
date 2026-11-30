@@ -48,10 +48,11 @@ const initialFilters: AuditFilters = {
 };
 
 function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'medium'
-  }).format(new Date(value));
+    timeStyle: 'medium',
+    timeZone: 'UTC'
+  }).format(new Date(value))} UTC`;
 }
 
 function metadataRecord(metadata: unknown): Record<string, unknown> {

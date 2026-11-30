@@ -152,7 +152,7 @@ export function NavigationEventStatus({ event, userId }: NavigationEventStatusPr
         <span className="text-xs font-medium text-text">{countdownLabel(event, now)}</span>
         {profile?.standing ? (
           <span className="text-xs tabular-nums text-text-muted">
-            #{profile.standing.rank} · {profile.standing.score.toLocaleString()} pts
+            #{profile.standing.rank}, {profile.standing.score.toLocaleString()} pts
           </span>
         ) : (
           <span className="text-xs text-text-muted">

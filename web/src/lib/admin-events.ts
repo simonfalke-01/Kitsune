@@ -170,10 +170,11 @@ export function formatEventDateTime(value: string | null | undefined): string {
     return 'Not set';
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(value))} UTC`;
 }
 
 export function eventScheduleLabel(event: EventSummary): string {

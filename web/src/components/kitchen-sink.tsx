@@ -573,6 +573,27 @@ function ThemePreview({ isDark = false, title }: ThemePreviewProps) {
               <Menu aria-label="Event actions" options={menuOptions} />
             </MenuTrigger>
 
+            <MenuTrigger>
+              <Button tone="secondary">Switch event</Button>
+              <Menu
+                aria-label="Event selection"
+                sections={[
+                  {
+                    disallowEmptySelection: true,
+                    id: 'kitchen-events',
+                    items: [
+                      { id: 'invitational', label: 'Foxden Invitational' },
+                      { id: 'open', label: 'Foxden Open' },
+                      { id: 'workshop', label: 'First tails workshop' }
+                    ],
+                    label: 'Events',
+                    selectedKeys: ['invitational'],
+                    selectionMode: 'single'
+                  }
+                ]}
+              />
+            </MenuTrigger>
+
             <TooltipTrigger delay={0}>
               <Button tone="quiet">Access policy</Button>
               <Tooltip>RBAC is enforced for this action.</Tooltip>

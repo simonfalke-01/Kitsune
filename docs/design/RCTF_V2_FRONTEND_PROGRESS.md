@@ -7,7 +7,7 @@ Reference reviewed at `otter-sec/rctf@5965315`. The implementation must reproduc
 | Surface | Status | Remaining frontend work |
 |---|---|---|
 | Tokens, themes, primitives | In progress | Complete chart roles, dense data surfaces, branded asset controls, and final primitive audit |
-| Application shell | In progress | Team-aware event standing, richer compact event context, mobile event selection, skip link |
+| Application shell | Frontend complete | Compact event status module (phase countdown, team-aware standing, sparkline) mounted in the global header from sm up; mobile menu gains a sectioned Events picker when several events exist; skip link present. Overview and admin timestamp formatters now pin the en locale and UTC so server and client renders agree |
 | Public home | Pending | Configurable event content, timing, sponsors, archived/not-started states |
 | Authentication | Partial | Visual consolidation and team-token login affordance |
 | Challenges | Frontend complete | Current-state screenshot review, then replace typed solve/standing fixtures only after frontend approval |

@@ -12,10 +12,17 @@ function formatDate(value: string | null | undefined): string | null {
     return null;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(date)} UTC`;
 }
 
 function eventSchedule(startsAt: string | null | undefined, endsAt: string | null | undefined) {

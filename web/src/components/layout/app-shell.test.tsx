@@ -3,16 +3,48 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionProvider } from '@/app/session-context';
 import { ThemeProvider } from '@/app/theme-context';
+import type { Session } from '@/lib/api/client';
 import { AppHeader, AppShell } from './app-shell';
 
+const sessionFixture: Session = {
+  csrf_token: 'csrf-token',
+  expires_at: '2026-12-31T00:00:00Z',
+  permissions: [],
+  user: {
+    display_name: 'Visual Kit',
+    email: 'visual.kit@kitsune.test',
+    email_verified: true,
+    id: 'user-1',
+    organization_id: 'org-1'
+  }
+};
+
+interface EventFixture {
+  id: string;
+  name: string;
+  participation?: 'individual' | 'team';
+  state?: 'live';
+}
+
 const navigationMocks = vi.hoisted(() => ({
+  eventContext: {
+    events: [] as EventFixture[],
+    selectEvent: vi.fn(),
+    selectedEvent: null as EventFixture | null
+  },
   pathname: '/overview'
 }));
 
 vi.mock('@/app/event-context', () => ({
-  useEvent: () => ({
-    selectedEvent: null
-  })
+  useEvent: () => navigationMocks.eventContext
+}));
+
+vi.mock('@/lib/api/client', () => ({
+  api: {
+    GET: vi.fn().mockResolvedValue({ data: null }),
+    POST: vi.fn().mockResolvedValue({ data: null })
+  },
+  errorMessage: (_error: unknown, fallback: string) => fallback
 }));
 
 vi.mock('@/components/notifications', () => ({
@@ -29,6 +61,9 @@ vi.mock('next/navigation', () => ({
 
 beforeEach(() => {
   navigationMocks.pathname = '/overview';
+  navigationMocks.eventContext.events = [];
+  navigationMocks.eventContext.selectedEvent = null;
+  navigationMocks.eventContext.selectEvent = vi.fn();
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
     addEventListener: vi.fn(),
     matches: false,
@@ -110,5 +145,92 @@ describe('AppHeader', () => {
       'sm:p-6',
       'lg:p-8'
     );
+  });
+
+  it('offers event selection in the mobile menu when several events exist', async () => {
+    navigationMocks.eventContext.events = [
+      { id: 'event-a', name: 'Foxden Invitational' },
+      { id: 'event-b', name: 'Foxden Open' }
+    ];
+    navigationMocks.eventContext.selectedEvent = {
+      id: 'event-a',
+      name: 'Foxden Invitational'
+    };
+
+    render(
+      <ThemeProvider>
+        <SessionProvider initialSession={null}>
+          <AppShell>
+            <span>Overview content</span>
+          </AppShell>
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const foxdenOpen = await screen.findByRole('menuitemradio', { name: 'Foxden Open' });
+    expect(screen.getByRole('menuitemradio', { name: 'Foxden Invitational' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    expect(screen.getByRole('group', { name: 'Events' })).toBeVisible();
+
+    fireEvent.click(foxdenOpen);
+
+    expect(navigationMocks.eventContext.selectEvent).toHaveBeenCalledWith('event-b');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    expect(screen.getByRole('menuitemradio', { name: 'Overview' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    expect(screen.getByRole('menuitemradio', { name: 'Foxden Invitational' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+  });
+
+  it('keeps the mobile menu to navigation when one event exists', async () => {
+    navigationMocks.eventContext.events = [{ id: 'event-a', name: 'Foxden Invitational' }];
+
+    render(
+      <ThemeProvider>
+        <SessionProvider initialSession={null}>
+          <AppShell>
+            <span>Overview content</span>
+          </AppShell>
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const items = await screen.findAllByRole('menuitemradio');
+    expect(items.map((item) => item.textContent)).toEqual(['Overview', 'Challenges']);
+  });
+
+  it('shows the compact event status for signed-in players outside the challenge workspace', async () => {
+    navigationMocks.eventContext.events = [{ id: 'event-a', name: 'Foxden Invitational' }];
+    navigationMocks.eventContext.selectedEvent = {
+      id: 'event-a',
+      name: 'Foxden Invitational',
+      participation: 'individual',
+      state: 'live'
+    };
+
+    render(
+      <ThemeProvider>
+        <SessionProvider initialSession={sessionFixture}>
+          <AppShell>
+            <span>Overview content</span>
+          </AppShell>
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText('Live now')).toBeVisible();
+    expect(await screen.findByText('Standing unavailable')).toBeVisible();
   });
 });

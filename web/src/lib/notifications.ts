@@ -131,10 +131,11 @@ export function formatNotificationTimestamp(value: string): string {
     return 'Unknown time';
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(date);
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(date)} UTC`;
 }
 
 export function formatUnreadCount(count: number): string {

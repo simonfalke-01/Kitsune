@@ -24,10 +24,11 @@ const writeupStateDetails: Record<string, { label: string; tone: BadgeTone }> = 
 };
 
 export function formatEngagementTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en', {
     dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+    timeStyle: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(value))} UTC`;
 }
 
 export function writeupStateDetailsFor(state: string): {

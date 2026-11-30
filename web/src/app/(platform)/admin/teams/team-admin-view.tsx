@@ -43,8 +43,9 @@ const transferSchema = z.object({
 type TransferValues = z.infer<typeof transferSchema>;
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium'
+  return new Intl.DateTimeFormat('en', {
+    dateStyle: 'medium',
+    timeZone: 'UTC'
   }).format(new Date(value));
 }
 
