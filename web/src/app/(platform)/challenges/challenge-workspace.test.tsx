@@ -725,11 +725,13 @@ describe('ChallengeWorkspace', () => {
       expect(solveStrip).toBeVisible();
     });
     expect(solveStripList).toBeVisible();
-    expect(solveStripRows).toHaveLength(4);
+    // The current competitor holds first blood, so the podium marks it in place instead of repeating it.
+    expect(solveStripRows).toHaveLength(3);
     expect(solveStripRows[0]).toHaveTextContent('1st');
+    expect(solveStripRows[0]).toHaveTextContent('Foxden');
+    expect(solveStripRows[0]).toHaveAttribute('aria-current', 'true');
     expect(solveStripRows[1]).toHaveTextContent('2nd');
     expect(solveStripRows[2]).toHaveTextContent('3rd');
-    expect(solveStripRows[3]).toHaveTextContent('Foxden');
     expect(within(solveStrip).getAllByText(/^First blood \(.+\)$/).length).toBeGreaterThan(0);
     const selectedChallenge = screen.getByRole('button', { name: /Solved timeline/ });
     expect(selectedChallenge).toHaveAttribute('aria-current', 'true');
@@ -850,7 +852,11 @@ describe('ChallengeWorkspace', () => {
       expect(workspaceActions.submitAnswer).toHaveBeenCalledWith('challenge', 'kit{correct}');
     });
     expect(screen.queryByRole('button', { name: 'Submit flag' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Challenge solved').length).toBeGreaterThan(0);
+    expect(
+      within(screen.getByRole('contentinfo')).getAllByText(
+        /^(Solved|First blood|Second blood|Third blood)$/
+      ).length
+    ).toBeGreaterThan(0);
     const selectedChallenge = screen.getByRole('button', { name: /Shrine gate/ });
     expect(selectedChallenge).toHaveAttribute('aria-current', 'true');
     expect(selectedChallenge).toHaveAttribute('data-solved', 'true');

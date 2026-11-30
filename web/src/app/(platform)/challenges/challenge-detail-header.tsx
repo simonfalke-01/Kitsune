@@ -2,16 +2,16 @@
 
 import { ChallengeCategoryLabel } from './challenge-category';
 import type { FirstBloodHighlightColor } from './challenge-presentation';
-import { ChallengeSolveStatus } from './challenge-solve-status';
+import { ChallengeSolveStatus, type ChallengeBloodRank } from './challenge-solve-status';
 import { solveCountLabel } from './challenge-solve-stub';
 import { CopyIconButton, showToast } from '@/components/ui';
 import { cx, focusTargetRing } from '@/components/ui/styles';
 import { challengeAttempts, challengePoints, type ChallengeExperience } from '@/lib/challenges';
 
 interface ChallengeDetailHeaderProps {
+  bloodRank: ChallengeBloodRank | null;
   challenge: ChallengeExperience;
   firstBloodHighlightColor: FirstBloodHighlightColor;
-  isFirstBlood: boolean;
   isPendingReview: boolean;
   isSolved: boolean;
   shareHref?: string;
@@ -20,9 +20,9 @@ interface ChallengeDetailHeaderProps {
 }
 
 export function ChallengeDetailHeader({
+  bloodRank,
   challenge,
   firstBloodHighlightColor,
-  isFirstBlood,
   isPendingReview,
   isSolved,
   shareHref,
@@ -56,7 +56,7 @@ export function ChallengeDetailHeader({
             <span className="tabular-nums">{solveCountLabel(solveCount)}</span>
             {isSolved ? (
               <ChallengeSolveStatus
-                bloodRank={isFirstBlood ? 1 : null}
+                bloodRank={bloodRank}
                 firstBloodHighlightColor={firstBloodHighlightColor}
               />
             ) : null}

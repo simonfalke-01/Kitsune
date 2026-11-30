@@ -143,6 +143,14 @@ export function ChallengeDetail({
   const [feedbackEffectOrigin, setFeedbackEffectOrigin] =
     useState<ChallengeFeedbackEffectOrigin | null>(null);
   const shouldReduceMotion = useReducedMotion();
+  const selfRank = solveContext.selfEntry?.rank ?? null;
+  const bloodRank: 1 | 2 | 3 | null = !isSolved
+    ? null
+    : isFirstBlood
+      ? 1
+      : selfRank === 2 || selfRank === 3
+        ? selfRank
+        : null;
   const connection = challengeConnection(challenge);
   const resolvedChallenge: ChallengeExperience = {
     ...challenge,
@@ -240,8 +248,8 @@ export function ChallengeDetail({
       ) : null}
       <ChallengeDetailHeader
         challenge={resolvedChallenge}
+        bloodRank={bloodRank}
         firstBloodHighlightColor={firstBloodHighlightColor}
-        isFirstBlood={isFirstBlood}
         isPendingReview={isPendingReview}
         isSolved={isSolved}
         shareHref={shareHref}
@@ -398,9 +406,10 @@ export function ChallengeDetail({
             </AnimatePresence>
             {isSolved ? (
               <ChallengeSolvedSummary
+                bloodRank={bloodRank}
                 firstBloodHighlightColor={firstBloodHighlightColor}
-                isFirstBlood={isFirstBlood}
                 label={challenge.kind.type === 'manual_verification' ? 'Answer' : 'Flag'}
+                solvedAt={solveContext.selfEntry?.solvedAt ?? null}
               />
             ) : (
               <ChallengeSubmission

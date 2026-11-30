@@ -43,14 +43,31 @@ interface SolveIdentityProps {
   caption: string;
   competitorId: string;
   competitorName: string;
+  isSelf?: boolean;
+  size?: 'medium' | 'small';
 }
 
-function SolveIdentity({ avatarUrl, caption, competitorId, competitorName }: SolveIdentityProps) {
+function SolveIdentity({
+  avatarUrl,
+  caption,
+  competitorId,
+  competitorName,
+  isSelf = false,
+  size = 'medium'
+}: SolveIdentityProps) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
-      <Avatar name={competitorName} src={avatarUrl} tone={competitorAvatarTone(competitorId)} />
+      <Avatar
+        name={competitorName}
+        size={size}
+        src={avatarUrl}
+        tone={competitorAvatarTone(competitorId)}
+      />
       <span className="kitsune-optical-center grid min-w-0 gap-0">
-        <strong className="truncate text-sm font-semibold text-text">{competitorName}</strong>
+        <strong className="truncate text-sm font-semibold text-text">
+          {competitorName}
+          {isSelf ? <span className="sr-only"> (you)</span> : null}
+        </strong>
         <span className="truncate text-xs font-normal tabular-nums text-text-muted">{caption}</span>
       </span>
     </span>
@@ -169,26 +186,52 @@ interface ChallengeSolveStripProps {
   context: ChallengeSolveContext;
 }
 
+function stripCaption(entry: ChallengeSolveEntry, eventStartedAt: string): string {
+  return entry.rank === 1
+    ? `First blood (${formatSolveElapsedTime(entry.solvedAt, eventStartedAt)})`
+    : formatSolveDelta(entry.deltaMs);
+}
+
+/**
+ * First three places plus the current competitor. A competitor already on the podium is marked
+ * in place, so their identity appears once.
+ */
 export function ChallengeSolveStrip({ context }: ChallengeSolveStripProps) {
   const leaders = [1, 2, 3].map(
     (rank) => context.entries.find((entry) => entry.rank === rank) ?? null
   );
+  const selfOnPodium = Boolean(context.selfEntry && context.selfEntry.rank <= 3);
 
   return (
     <section aria-label="Challenge solve context" className="@container">
-      <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-2 p-0 @xl:grid-flow-col @xl:grid-cols-2 @xl:grid-rows-2 @5xl:grid-flow-row @5xl:grid-cols-4 @5xl:grid-rows-1">
+      <ul
+        className={cx(
+          'm-0 grid list-none grid-cols-1 gap-x-4 gap-y-1 p-0 @xl:grid-flow-col @xl:grid-cols-2 @xl:grid-rows-2',
+          selfOnPodium
+            ? '@3xl:grid-flow-row @3xl:grid-cols-3 @3xl:grid-rows-1'
+            : '@4xl:grid-flow-row @4xl:grid-cols-4 @4xl:grid-rows-1'
+        )}
+      >
         {leaders.map((entry, index) => {
           const entryPlacement = (index + 1) as 1 | 2 | 3;
+          const isSelf = entry?.isSelf ?? false;
 
           return (
-            <li className="flex min-h-16 min-w-0 items-center gap-3 px-3 py-2" key={entryPlacement}>
+            <li
+              aria-current={isSelf ? 'true' : undefined}
+              className={cx(
+                'flex min-h-12 min-w-0 items-center gap-3 border-l-2 px-3 py-2',
+                isSelf ? 'border-accent bg-accent-subtle' : 'border-transparent'
+              )}
+              key={entryPlacement}
+            >
               <span
                 className={cx(
                   'kitsune-optical-center flex w-8 shrink-0 items-center justify-end gap-1 text-xs font-semibold',
                   entry ? placementTextClasses[entryPlacement] : 'text-text-muted'
                 )}
               >
-                {entryPlacement === 1 ? (
+                {entryPlacement === 1 && entry ? (
                   <Trophy aria-hidden className="size-3 -translate-y-optical" />
                 ) : null}
                 {ordinal(entryPlacement)}
@@ -196,75 +239,102 @@ export function ChallengeSolveStrip({ context }: ChallengeSolveStripProps) {
               {entry ? (
                 <SolveIdentity
                   avatarUrl={entry.avatarUrl}
-                  caption={
-                    entryPlacement === 1
-                      ? `First blood (${formatSolveElapsedTime(entry.solvedAt, context.eventStartedAt)})`
-                      : formatSolveDelta(entry.deltaMs)
-                  }
+                  caption={stripCaption(entry, context.eventStartedAt)}
                   competitorId={entry.competitorId}
                   competitorName={entry.competitorName}
+                  isSelf={isSelf}
+                  size="small"
                 />
               ) : (
-                <strong className="kitsune-optical-center text-sm font-medium text-text-muted">
-                  Open
-                </strong>
+                <span className="kitsune-optical-center text-sm text-text-muted">Open</span>
               )}
             </li>
           );
         })}
-        <li className="flex min-h-16 min-w-0 items-center gap-3 border-l-2 border-accent bg-accent-subtle px-3 py-2 text-accent-text">
-          <span className="kitsune-optical-center flex w-8 shrink-0 items-center justify-end gap-1 text-xs font-semibold">
-            {context.selfEntry ? <Check aria-hidden className="size-3" /> : null}
-            {context.selfEntry ? ordinal(context.selfEntry.rank) : 'You'}
-          </span>
-          <SolveIdentity
-            avatarUrl={context.currentCompetitor.avatarUrl}
-            caption={
-              context.selfEntry
-                ? context.selfEntry.rank === 1
-                  ? `First blood (${formatSolveElapsedTime(context.selfEntry.solvedAt, context.eventStartedAt)})`
-                  : formatSolveDelta(context.selfEntry.deltaMs)
-                : 'Unsolved'
-            }
-            competitorId={context.currentCompetitor.id}
-            competitorName={context.currentCompetitor.name}
-          />
-        </li>
+        {selfOnPodium ? null : (
+          <li
+            aria-current="true"
+            className="flex min-h-12 min-w-0 items-center gap-3 border-l-2 border-accent bg-accent-subtle px-3 py-2"
+          >
+            <span className="kitsune-optical-center w-8 shrink-0 text-right text-xs font-semibold text-accent-text">
+              {context.selfEntry ? ordinal(context.selfEntry.rank) : 'You'}
+            </span>
+            <SolveIdentity
+              avatarUrl={context.currentCompetitor.avatarUrl}
+              caption={
+                context.selfEntry
+                  ? stripCaption(context.selfEntry, context.eventStartedAt)
+                  : 'Unsolved'
+              }
+              competitorId={context.currentCompetitor.id}
+              competitorName={context.currentCompetitor.name}
+              isSelf
+              size="small"
+            />
+          </li>
+        )}
       </ul>
     </section>
   );
 }
 
+const solvedStatusLabels = {
+  1: 'First blood',
+  2: 'Second blood',
+  3: 'Third blood'
+} as const;
+
+const solvedStatusClasses = {
+  2: 'text-podium-second',
+  3: 'text-podium-third'
+} as const;
+
 interface ChallengeSolvedSummaryProps {
+  bloodRank: 1 | 2 | 3 | null;
   firstBloodHighlightColor: FirstBloodHighlightColor;
-  isFirstBlood?: boolean;
   label: string;
+  solvedAt: string | null;
 }
 
+/** Replaces the completed flag field in place: same label slot, field silhouette, and text origin. */
 export function ChallengeSolvedSummary({
+  bloodRank,
   firstBloodHighlightColor,
-  isFirstBlood = false,
-  label
+  label,
+  solvedAt
 }: ChallengeSolvedSummaryProps) {
+  const Icon = bloodRank ? Trophy : Check;
+
   return (
-    <div className="grid gap-2" data-first-blood={isFirstBlood || undefined}>
+    <div className="grid gap-2" data-first-blood={bloodRank === 1 || undefined}>
       <span className="text-sm font-medium text-text">{label}</span>
-      <span
-        data-first-blood-color={isFirstBlood ? firstBloodHighlightColor : undefined}
-        className={cx(
-          'flex h-control items-center rounded-md border border-transparent px-3',
-          isFirstBlood ? 'kitsune-first-blood-copy' : 'text-success-text'
-        )}
-      >
-        <span className="kitsune-optical-center inline-flex items-center gap-2 text-base font-medium">
-          Challenge solved
-          {isFirstBlood ? (
-            <Trophy aria-hidden className="size-4 -translate-y-optical" />
-          ) : (
-            <Check aria-hidden className="size-4" />
+      <div className="flex h-control items-center justify-between gap-4 rounded-md bg-surface-sunken px-3">
+        <span
+          className={cx(
+            'kitsune-optical-center inline-flex min-w-0 items-center gap-2 text-sm font-semibold',
+            bloodRank === 1
+              ? 'kitsune-first-blood-copy'
+              : bloodRank
+                ? solvedStatusClasses[bloodRank]
+                : 'text-success-text'
           )}
+          data-first-blood-color={bloodRank === 1 ? firstBloodHighlightColor : undefined}
+        >
+          <Icon
+            aria-hidden
+            className={cx('size-4 shrink-0', bloodRank ? '-translate-y-optical' : null)}
+          />
+          {bloodRank ? solvedStatusLabels[bloodRank] : 'Solved'}
         </span>
-      </span>
+        {solvedAt ? (
+          <time
+            className="kitsune-optical-center shrink-0 text-sm tabular-nums text-text-muted"
+            dateTime={solvedAt}
+          >
+            {formatSolveTimestamp(solvedAt)}
+          </time>
+        ) : null}
+      </div>
     </div>
   );
 }

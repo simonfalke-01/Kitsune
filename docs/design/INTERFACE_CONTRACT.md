@@ -539,6 +539,12 @@ search` before its first action. It programmatically focuses the excluded
   ordering that produces 1st/3rd and 2nd/self columns is a defect. The layout
   responds to the detail container rather than the viewport and returns to one
   line whenever all four identities fit without crowding.
+- When the current competitor already holds a top-three place, that place
+  carries the self rail and wash and the separate self slot is omitted. The
+  same identity never appears twice in the drawer.
+- The solved status that replaces the flag field uses the same blood
+  vocabulary as the challenge row and header (`First blood`, `Second blood`,
+  `Third blood`, or `Solved`) and reports the solve time at its trailing edge.
 - An untaken top-three place remains one quiet row with its neutral placement
   and the single label `Open`. It contains no fabricated avatar, team, solve
   time, secondary explanation, patterned surface, or placeholder card.
