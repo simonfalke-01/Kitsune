@@ -6,6 +6,7 @@ import { useEvent } from '../../event-context';
 import { useRealtime } from '../../realtime-context';
 import { useSession } from '../../session-context';
 import { PageHeader } from '@/components/layout/page-header';
+import { cx } from '@/components/ui/styles';
 import { Alert, Button, EmptyState, Select, Switch, showToast } from '@/components/ui';
 import {
   api,
@@ -205,12 +206,6 @@ function EventControls({ event }: { event: EventSummary }) {
   );
 }
 
-const healthFailures = {
-  api: 'API',
-  database: 'Database',
-  realtime: 'Realtime updates'
-} as const;
-
 function useMinuteClock(): number | null {
   const [now, setNow] = useState<number | null>(null);
 
@@ -262,55 +257,70 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
     return <Alert title="Live operations need event management access." tone="danger" />;
   }
 
-  const failing = [
-    health?.status === 'ok' ? null : healthFailures.api,
-    readiness?.postgres === 'ready' ? null : healthFailures.database,
-    isConnected ? null : healthFailures.realtime
-  ].filter(
-    (label): label is (typeof healthFailures)[keyof typeof healthFailures] => label !== null
-  );
+  const checks = [
+    { label: 'API', ok: health?.status === 'ok' },
+    { label: 'Database', ok: readiness?.postgres === 'ready' },
+    { label: 'Realtime updates', ok: isConnected }
+  ];
   const stateLabel = lifecycleOptions.find((option) => option.id === selectedEvent?.state)?.label;
   const phase = selectedEvent && now !== null ? eventPhaseLabel(selectedEvent, now) : null;
 
   return (
     <div className="grid gap-12">
-      <div className="grid gap-4">
-        <PageHeader
-          meta={phase && phase !== stateLabel ? <span>{phase}</span> : null}
-          title={selectedEvent?.name ?? 'Live operations'}
-        />
-        {error || failing.length > 0 ? (
-          <Alert
-            actions={
-              <Button
-                isLoading={isLoading}
-                onPress={() => {
-                  void refreshHealth();
-                }}
-                size="small"
-                tone="secondary"
-              >
-                Retry
-              </Button>
-            }
-            title={
-              error ??
-              `${failing.join(' and ')} ${failing.length === 1 ? 'is' : 'are'} unavailable. Competitors may see stale or missing data.`
-            }
-            tone={
-              failing.some((label) => label !== healthFailures.realtime) || error
-                ? 'danger'
-                : 'warning'
-            }
-          />
-        ) : null}
-      </div>
+      <PageHeader
+        meta={phase && phase !== stateLabel ? <span>{phase}</span> : null}
+        title={selectedEvent?.name ?? 'Live operations'}
+      />
 
-      {selectedEvent ? (
-        <EventControls event={selectedEvent} key={selectedEvent.id} />
-      ) : (
-        <EmptyState title="No event to operate" />
-      )}
+      <div className="grid gap-12 xl:grid-cols-3">
+        <div className="min-w-0 xl:col-span-2">
+          {selectedEvent ? (
+            <EventControls event={selectedEvent} key={selectedEvent.id} />
+          ) : (
+            <EmptyState title="No event to operate" />
+          )}
+        </div>
+
+        <section aria-labelledby="platform-health-title" className="grid content-start gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <h2
+              className="m-0 font-display text-lg font-semibold tracking-tight text-text"
+              id="platform-health-title"
+            >
+              Health
+            </h2>
+            <Button
+              isLoading={isLoading}
+              onPress={() => {
+                void refreshHealth();
+              }}
+              size="small"
+              tone="quiet"
+            >
+              Refresh
+            </Button>
+          </div>
+          {error ? <Alert title={error} tone="danger" /> : null}
+          <dl className="m-0 grid gap-0">
+            {checks.map((check) => (
+              <div
+                className="flex items-baseline justify-between gap-4 border-b border-border-subtle py-3 last:border-b-0"
+                key={check.label}
+              >
+                <dt className="text-sm text-text">{check.label}</dt>
+                <dd
+                  className={cx(
+                    'm-0 text-sm font-medium',
+                    check.ok ? 'text-text-muted' : 'text-danger-text'
+                  )}
+                >
+                  {check.ok ? 'Ready' : 'Unavailable'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
     </div>
   );
 }
