@@ -71,8 +71,10 @@ pub struct ScoreboardQuery {
 pub struct ScoreHistoryQuery {
     /// Limit series to a division.
     pub division_id: Option<Uuid>,
-    /// Number of leading competitors to return; defaults to 5 and caps at 20.
+    /// Number of competitors to return from `offset`; defaults to 5 and caps at 50.
     pub limit: Option<u8>,
+    /// Number of leading competitors to skip, for rank-windowed sparklines; defaults to 0.
+    pub offset: Option<u32>,
 }
 
 /// Ranked scoreboard row.
@@ -506,8 +508,9 @@ pub(crate) async fn score_history(
     } else {
         ScoreboardAudience::Public
     };
-    let series_limit = i64::from(query.limit.unwrap_or(5).clamp(1, 20));
-    let projection = format!("history:{series_limit}");
+    let series_limit = i64::from(query.limit.unwrap_or(5).clamp(1, 50));
+    let series_offset = i64::from(query.offset.unwrap_or(0));
+    let projection = format!("history:{series_offset}:{series_limit}");
     let cache_key = scoreboard_cache::snapshot_key(
         &state.cache,
         organization_id,
@@ -526,6 +529,7 @@ pub(crate) async fn score_history(
             event_id,
             division_id,
             organizer,
+            series_offset,
             series_limit,
         )
         .await

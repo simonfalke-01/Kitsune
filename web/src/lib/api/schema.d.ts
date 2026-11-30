@@ -6928,8 +6928,10 @@ export interface operations {
             query?: {
                 /** @description Limit series to a division. */
                 division_id?: string | null;
-                /** @description Number of leading competitors to return; defaults to 5 and caps at 20. */
+                /** @description Number of competitors to return from `offset`; defaults to 5 and caps at 50. */
                 limit?: number | null;
+                /** @description Number of leading competitors to skip, for rank-windowed sparklines; defaults to 0. */
+                offset?: number | null;
             };
             header?: never;
             path: {

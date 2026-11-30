@@ -8977,9 +8977,23 @@
             }
           },
           {
-            "description": "Number of leading competitors to return; defaults to 5 and caps at 20.",
+            "description": "Number of competitors to return from `offset`; defaults to 5 and caps at 50.",
             "in": "query",
             "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Number of leading competitors to skip, for rank-windowed sparklines; defaults to 0.",
+            "in": "query",
+            "name": "offset",
             "required": false,
             "schema": {
               "format": "int32",

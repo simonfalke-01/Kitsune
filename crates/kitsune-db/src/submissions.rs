@@ -619,6 +619,7 @@ impl SubmissionRepository {
         event_id: EventId,
         division_id: Option<DivisionId>,
         organizer: bool,
+        series_offset: i64,
         series_limit: i64,
     ) -> DomainResult<ScoreHistoryRecord> {
         let controls = scoreboard_controls(&self.pool, organization_id, event_id).await?;
@@ -648,7 +649,7 @@ impl SubmissionRepository {
                 FROM eligible
                 GROUP BY team_id,user_id
                 ORDER BY SUM(points) DESC,MAX(occurred_at),COALESCE(team_id,user_id)
-                LIMIT $4
+                LIMIT $4 OFFSET $5
             )
             SELECT
                 se.sequence,
@@ -673,6 +674,7 @@ impl SubmissionRepository {
             organizer || !controls.frozen,
             division_id.map(|id| id.0),
             series_limit,
+            series_offset,
         )
         .fetch_all(&self.pool)
         .await
