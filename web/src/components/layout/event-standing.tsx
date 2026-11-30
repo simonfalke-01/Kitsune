@@ -1,7 +1,7 @@
 'use client';
 
 import type { EventStandingSummary } from '@/app/event-standing-context';
-import { Sparkline } from '@/components/ui';
+import { Skeleton, Sparkline } from '@/components/ui';
 
 interface EventStandingProps {
   standing: EventStandingSummary;
@@ -30,6 +30,16 @@ export function EventStanding({ standing }: EventStandingProps) {
           <Sparkline interpolation="step" series={standing.scoreSeries} />
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/** Holds the readout's place while standing loads, so the header does not shift when it arrives. */
+export function EventStandingPlaceholder() {
+  return (
+    <div aria-hidden className="hidden shrink-0 items-center gap-3 sm:flex md:hidden lg:flex">
+      <Skeleton className="h-4 w-16" />
+      <Skeleton className="hidden h-sparkline w-24 lg:block" />
     </div>
   );
 }

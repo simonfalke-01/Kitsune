@@ -10,7 +10,7 @@ import { useEvent } from '@/app/event-context';
 import { type EventStandingSummary, useEventStanding } from '@/app/event-standing-context';
 import { useSession } from '@/app/session-context';
 import { useTheme } from '@/app/theme-context';
-import { EventStanding } from '@/components/layout/event-standing';
+import { EventStanding, EventStandingPlaceholder } from '@/components/layout/event-standing';
 import { NotificationCenter } from '@/components/notifications';
 import {
   IconButton,
@@ -96,7 +96,7 @@ export function AppHeader({
   status
 }: AppHeaderProps) {
   const pathname = usePathname();
-  const { standing: liveStanding } = useEventStanding();
+  const { standing: liveStanding, status: standingStatus } = useEventStanding();
   const standing = liveStanding ?? fallbackStanding;
   const router = useRouter();
   const { can, isAuthenticated, logout } = useSession();
@@ -161,7 +161,11 @@ export function AppHeader({
         </nav>
         <div className="flex min-w-0 flex-1 items-center justify-end gap-6">
           {status}
-          {standing ? <EventStanding standing={standing} /> : null}
+          {standing ? (
+            <EventStanding standing={standing} />
+          ) : standingStatus === 'loading' ? (
+            <EventStandingPlaceholder />
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
