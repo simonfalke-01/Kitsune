@@ -12,14 +12,35 @@ export const chartViewHeight = 320;
 export const chartViewWidth = 960;
 export const chartInset = 48;
 
-export function createPlotBounds(width = chartViewWidth, height = chartViewHeight): PlotBounds {
+export interface PlotInsets {
+  bottom: number;
+  left: number;
+  right: number;
+  top: number;
+}
+
+const uniformInsets: PlotInsets = {
+  bottom: chartInset,
+  left: chartInset,
+  right: chartInset,
+  top: chartInset
+};
+
+/** Tight insets for small charts: a band for the top y label and the x labels, little else. */
+export const compactPlotInsets: PlotInsets = { bottom: 20, left: 4, right: 16, top: 20 };
+
+export function createPlotBounds(
+  width = chartViewWidth,
+  height = chartViewHeight,
+  insets: PlotInsets = uniformInsets
+): PlotBounds {
   return {
-    bottom: height - chartInset,
-    height: height - chartInset * 2,
-    left: chartInset,
-    right: width - chartInset,
-    top: chartInset,
-    width: width - chartInset * 2
+    bottom: height - insets.bottom,
+    height: height - insets.top - insets.bottom,
+    left: insets.left,
+    right: width - insets.right,
+    top: insets.top,
+    width: width - insets.left - insets.right
   };
 }
 

@@ -19,6 +19,7 @@ import {
   chartViewWidth,
   createMonotonePath,
   createNumericTicks,
+  compactPlotInsets,
   createPlotBounds,
   createRelativeTimeTicks,
   createStepPath,
@@ -83,12 +84,15 @@ export interface LineChartProps<Metadata> {
   formatTooltip?: (point: PlottedDatum<Metadata>) => ReactNode;
   formatXValue?: (value: number) => string;
   formatYValue?: (value: number) => string;
-  height?: 'compact' | 'standard';
+  /** `fill` takes the height of a container that already reserves space. */
+  height?: 'compact' | 'fill' | 'standard';
   interpolation?: 'monotone' | 'step';
   legendPlacement?: 'below' | 'side';
   onActiveSeriesChange?: (seriesId: string | null) => void;
   series: readonly ChartSeries<Metadata>[];
   showDataTable?: boolean;
+  /** `fine` suits dense or compact charts where many series overlap. */
+  stroke?: 'fine' | 'regular';
   showLegend?: boolean;
   title: string;
   xDomain?: readonly [number, number];
@@ -111,6 +115,7 @@ export function LineChart<Metadata>({
   onActiveSeriesChange,
   series,
   showDataTable = true,
+  stroke = 'regular',
   showLegend = true,
   title,
   xDomain,
@@ -127,8 +132,13 @@ export function LineChart<Metadata>({
   });
   const isWide = chartSize.width >= 640;
   const bounds = useMemo(
-    () => createPlotBounds(chartSize.width, chartSize.height),
-    [chartSize.height, chartSize.width]
+    () =>
+      createPlotBounds(
+        chartSize.width,
+        chartSize.height,
+        height === 'standard' ? undefined : compactPlotInsets
+      ),
+    [chartSize.height, chartSize.width, height]
   );
 
   useLayoutEffect(() => {
@@ -361,20 +371,24 @@ export function LineChart<Metadata>({
   return (
     <div
       className={
-        legendPlacement === 'side' ? 'grid gap-4 xl:grid-cols-4 xl:items-start' : 'grid gap-4'
+        legendPlacement === 'side'
+          ? 'grid gap-4 xl:grid-cols-4 xl:items-start'
+          : height === 'fill'
+            ? 'grid h-full gap-4'
+            : 'grid gap-4'
       }
     >
       <div
         className={`${lineChartAppearances[appearance]} ${
           legendPlacement === 'side' ? 'xl:col-span-3' : ''
-        }`}
+        } ${height === 'fill' ? 'h-full' : ''}`}
       >
         {/* React Aria has no chart primitive; this single focus target provides chart-specific keyboard exploration. */}
         <svg
           aria-describedby={`${descriptionId} ${announcementId}`}
           aria-labelledby={titleId}
           className={`block w-full outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus-ring ${
-            height === 'compact' ? 'h-chart-compact' : 'h-chart'
+            height === 'compact' ? 'h-chart-compact' : height === 'fill' ? 'h-full' : 'h-chart'
           }`}
           onBlur={() => {
             if (!isLocked) {
@@ -427,7 +441,7 @@ export function LineChart<Metadata>({
                 key={tick.value}
                 textAnchor="middle"
                 x={x}
-                y={bounds.bottom + 24}
+                y={bounds.bottom + (height === 'standard' ? 24 : 16)}
               >
                 {tick.label}
               </text>
@@ -449,7 +463,15 @@ export function LineChart<Metadata>({
                 opacity={isMuted ? 0.25 : 1}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeWidth={entry.isEmphasized ? 4 : 2.5}
+                strokeWidth={
+                  stroke === 'fine'
+                    ? entry.isEmphasized
+                      ? 2.5
+                      : 1.5
+                    : entry.isEmphasized
+                      ? 4
+                      : 2.5
+                }
                 vectorEffect="non-scaling-stroke"
               />
             );
