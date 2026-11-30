@@ -448,6 +448,10 @@ search` before its first action. It programmatically focuses the excluded
   pointer coordinates, ticks, and overlays from that box. They must not apply
   `preserveAspectRatio="none"` to a fixed coordinate system, which visibly
   distorts both data geometry and typography as a pane narrows.
+- Chart series are always solid lines. Identity comes from the shared
+  twelve-hue series palette, never from dash or dot patterns, and a chart never
+  draws more series than that palette can keep distinct. Ledgers beside a chart
+  key each row to its line with a short solid sample.
 - Before that first client measurement, the server-rendered chart fallback may
   fill the already-reserved chart box so it does not appear to grow during
   hydration. The measured render replaces the fallback with matching plot and

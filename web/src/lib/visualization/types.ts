@@ -6,13 +6,10 @@ export interface ChartDatum<Metadata = unknown> {
   y: number;
 }
 
-export type ChartLineStyle = 'solid' | 'dashed' | 'dotted';
-
 export interface ChartSeries<Metadata = unknown> {
   id: string;
   isEmphasized?: boolean;
   label: string;
-  lineStyle?: ChartLineStyle;
   points: ChartDatum<Metadata>[];
   tone: number;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Avatar, Link } from '@/components/ui';
+import { Avatar, chartSeriesStroke, Link } from '@/components/ui';
 import { cx } from '@/components/ui/styles';
 import type { ScoreboardRow } from '@/lib/api/client';
 import {
@@ -32,17 +32,7 @@ export function standingsWindow(
   return ranked.slice(Math.max(0, start), Math.max(0, start) + size);
 }
 
-const seriesKeyClasses = [
-  'stroke-chart-series-1',
-  'stroke-chart-series-2',
-  'stroke-chart-series-3',
-  'stroke-chart-series-4',
-  'stroke-chart-series-5',
-  'stroke-chart-series-6'
-] as const;
-
 export interface StandingsSeriesKey {
-  lineStyle?: 'dashed' | 'dotted' | 'solid';
   tone: number;
 }
 
@@ -52,14 +42,7 @@ function SeriesKey({ series }: { series: StandingsSeriesKey | undefined }) {
     <svg aria-hidden className="h-2 w-4 shrink-0" viewBox="0 0 16 8">
       {series ? (
         <line
-          className={seriesKeyClasses[series.tone % seriesKeyClasses.length]}
-          strokeDasharray={
-            series.lineStyle === 'dashed'
-              ? '4 3'
-              : series.lineStyle === 'dotted'
-                ? '1 3'
-                : undefined
-          }
+          className={chartSeriesStroke(series.tone)}
           strokeLinecap="round"
           strokeWidth={2}
           x1={1}

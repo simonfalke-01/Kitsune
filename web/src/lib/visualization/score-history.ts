@@ -15,7 +15,6 @@ export function buildScoreHistorySeries(
     id: entry.competitor_id,
     isEmphasized: emphasizedCompetitorIds.has(entry.competitor_id),
     label: entry.name,
-    lineStyle: index < 6 ? 'solid' : index < 12 ? 'dashed' : 'dotted',
     points: entry.points
       .map((point) => ({
         id: `${entry.competitor_id}-${point.sequence}`,

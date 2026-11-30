@@ -97,6 +97,12 @@
   --category-lime-6: oklch(86% 0.095 135);
   --category-lime-9: oklch(69% 0.14 135);
   --category-lime-11: oklch(42% 0.1 135);
+
+  /* Chart-only hues that extend the category palette to twelve distinguishable series. */
+  --series-indigo-9: oklch(55% 0.17 278);
+  --series-magenta-9: oklch(60% 0.2 322);
+  --series-mint-9: oklch(64% 0.12 162);
+  --series-sand-9: oklch(58% 0.08 60);
 }
 
 /* Tier two: the only color roles product and plugin components consume. */
@@ -267,6 +273,12 @@
   --chart-series-4: var(--category-orange);
   --chart-series-5: var(--category-teal);
   --chart-series-6: var(--category-lime);
+  --chart-series-7: var(--category-amber);
+  --chart-series-8: var(--category-cyan);
+  --chart-series-9: var(--series-indigo-9);
+  --chart-series-10: var(--series-magenta-9);
+  --chart-series-11: var(--series-mint-9);
+  --chart-series-12: var(--series-sand-9);
   --chart-series-self: var(--success);
   --chart-series-muted: var(--text-subtle);
 
@@ -365,6 +377,11 @@
   --category-lime: oklch(84% 0.1 145);
   --category-lime-text: var(--category-lime);
 
+  --chart-series-9: oklch(74% 0.12 278);
+  --chart-series-10: oklch(76% 0.13 322);
+  --chart-series-11: oklch(80% 0.09 162);
+  --chart-series-12: oklch(74% 0.06 60);
+
   --focus-ring: var(--text);
   --overlay: oklch(6% 0.001 270 / 78%);
 }
@@ -462,6 +479,12 @@
   --color-chart-series-4: var(--chart-series-4);
   --color-chart-series-5: var(--chart-series-5);
   --color-chart-series-6: var(--chart-series-6);
+  --color-chart-series-7: var(--chart-series-7);
+  --color-chart-series-8: var(--chart-series-8);
+  --color-chart-series-9: var(--chart-series-9);
+  --color-chart-series-10: var(--chart-series-10);
+  --color-chart-series-11: var(--chart-series-11);
+  --color-chart-series-12: var(--chart-series-12);
   --color-chart-series-self: var(--chart-series-self);
   --color-chart-series-muted: var(--chart-series-muted);
   --color-focus-ring: var(--focus-ring);

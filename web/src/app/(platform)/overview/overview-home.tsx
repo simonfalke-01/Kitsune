@@ -159,10 +159,9 @@ function AroundYourRank({ eventStart }: { eventStart: string | null | undefined 
   const nearby = standingsWindow(rows, selfId);
   const series = useMemo(() => {
     const nearbyIds = new Set(nearby.map((row) => row.competitor_id));
-    return buildScoreHistorySeries(
-      history?.series ?? [],
-      selfId ? new Set([selfId]) : new Set()
-    ).filter((entry) => nearbyIds.has(entry.id));
+    return buildScoreHistorySeries(history?.series ?? [], selfId ? new Set([selfId]) : new Set())
+      .filter((entry) => nearbyIds.has(entry.id))
+      .map((entry, index) => ({ ...entry, tone: index }));
   }, [history?.series, nearby, selfId]);
   const startedAt = eventStart ? Date.parse(eventStart) : Number.NaN;
 

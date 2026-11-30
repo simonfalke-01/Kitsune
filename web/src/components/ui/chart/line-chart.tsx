@@ -1,5 +1,6 @@
 'use client';
 
+import { chartSeriesStroke } from './series-tones';
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -33,25 +34,11 @@ const lineChartAppearances = {
   framed: 'relative overflow-hidden rounded-lg border border-border-subtle bg-surface-raised'
 } as const;
 
-const lineToneClasses = [
-  'stroke-chart-series-1',
-  'stroke-chart-series-2',
-  'stroke-chart-series-3',
-  'stroke-chart-series-4',
-  'stroke-chart-series-5',
-  'stroke-chart-series-6'
-] as const;
-
-const lineDashPatterns = {
-  dashed: '10 6',
-  dotted: '2 6',
-  solid: undefined
-} as const;
 const chartTooltipHeight = 80;
 const chartTooltipWidth = 224;
 
-function toneClass(tone: number): (typeof lineToneClasses)[number] {
-  return lineToneClasses[tone % lineToneClasses.length] ?? lineToneClasses[0];
+function toneClass(tone: number): string {
+  return chartSeriesStroke(tone);
 }
 
 const chartMonths = [
@@ -330,7 +317,6 @@ export function LineChart<Metadata>({
           <svg aria-hidden className="h-2 w-6 shrink-0" viewBox="0 0 24 8">
             <line
               className={toneClass(entry.tone)}
-              strokeDasharray={lineDashPatterns[entry.lineStyle ?? 'solid']}
               strokeLinecap="round"
               strokeWidth={3}
               x1={1}
@@ -461,7 +447,6 @@ export function LineChart<Metadata>({
                 }
                 key={entry.id}
                 opacity={isMuted ? 0.25 : 1}
-                strokeDasharray={lineDashPatterns[entry.lineStyle ?? 'solid']}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeWidth={entry.isEmphasized ? 4 : 2.5}

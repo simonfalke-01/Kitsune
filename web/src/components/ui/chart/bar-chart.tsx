@@ -3,22 +3,14 @@
 import type { CSSProperties } from 'react';
 
 import { EmptyState } from '../empty-state';
-
-const barToneClasses = [
-  'bg-chart-series-1',
-  'bg-chart-series-2',
-  'bg-chart-series-3',
-  'bg-chart-series-4',
-  'bg-chart-series-5',
-  'bg-chart-series-6'
-] as const;
+import { chartSeriesFill } from './series-tones';
 
 interface BarStyle extends CSSProperties {
   '--chart-bar-width'?: string;
 }
 
-function toneClass(tone: number): (typeof barToneClasses)[number] {
-  return barToneClasses[tone % barToneClasses.length] ?? barToneClasses[0];
+function toneClass(tone: number): string {
+  return chartSeriesFill(tone);
 }
 
 export interface BarChartRow {
