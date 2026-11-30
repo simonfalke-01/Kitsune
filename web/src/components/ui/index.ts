@@ -51,3 +51,4 @@ export * from './text-field';
 export * from './toast';
 export * from './tooltip';
 export * from './weighted-segment-bar';
+export * from './segmented-control';
