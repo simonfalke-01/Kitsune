@@ -147,7 +147,7 @@ pub(crate) async fn list_oidc_providers(
     State(state): State<AppState>,
     actor: Actor,
 ) -> ApiResult<Json<Vec<OidcProviderResponse>>> {
-    require_provider_management(&state, &actor, None)?;
+    require_provider_management(&actor, None)?;
     let records = OidcRepository::new(state.db.pool().clone())
         .list_providers(actor.session.account.organization_id)
         .await
@@ -174,7 +174,7 @@ pub(crate) async fn create_oidc_provider(
     headers: HeaderMap,
     Json(request): Json<CreateOidcProviderRequest>,
 ) -> ApiResult<(StatusCode, Json<OidcProviderResponse>)> {
-    require_provider_management(&state, &actor, Some(&headers))?;
+    require_provider_management(&actor, Some(&headers))?;
     validate_provider_input(
         &request.key,
         &request.display_name,
@@ -241,7 +241,7 @@ pub(crate) async fn update_oidc_provider(
     Path(provider_id): Path<Uuid>,
     Json(request): Json<UpdateOidcProviderRequest>,
 ) -> ApiResult<Json<OidcProviderResponse>> {
-    require_provider_management(&state, &actor, Some(&headers))?;
+    require_provider_management(&actor, Some(&headers))?;
     validate_provider_input(
         "provider-key",
         &request.display_name,
@@ -497,12 +497,9 @@ async fn complete_callback(
     Ok((jar, Redirect::to(&flow.return_path)))
 }
 
-fn require_provider_management(
-    state: &AppState,
-    actor: &Actor,
-    headers: Option<&HeaderMap>,
-) -> ApiResult<()> {
-    require_external_auth(state)?;
+/// Provider management is gated by identity_manage alone; the external-auth
+/// runtime flag only gates the login flows and public listings.
+fn require_provider_management(actor: &Actor, headers: Option<&HeaderMap>) -> ApiResult<()> {
     actor.require("identity_manage")?;
     actor.require_interactive_session()?;
     if let Some(headers) = headers {
