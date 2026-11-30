@@ -59,7 +59,7 @@ export function Select({
         </Text>
       ) : null}
       <FieldError className={fieldError}>{errorMessage}</FieldError>
-      <Popover className="w-full">
+      <Popover className="min-w-trigger">
         <ListBox
           className="grid gap-1 outline-none"
           items={options}

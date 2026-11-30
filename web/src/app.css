@@ -387,6 +387,9 @@
 }
 
 @theme inline {
+  /* React Aria sets --trigger-width on popovers; inline so it resolves on the popover itself. */
+  --spacing-trigger: var(--trigger-width);
+
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
   --color-surface-sunken: var(--surface-sunken);
