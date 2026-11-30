@@ -4226,6 +4226,13 @@ mod tests {
         assert_eq!(board["rows"][0]["name"], "Player");
         assert_eq!(board["rows"][0]["score"], 1340);
         assert_eq!(board["rows"][0]["solves"], 4);
+        assert_eq!(
+            board["rows"][0]["solved_challenge_ids"]
+                .as_array()
+                .expect("solved challenge ids")
+                .len(),
+            4
+        );
 
         let competitor_profile = Request::builder()
             .uri(format!(

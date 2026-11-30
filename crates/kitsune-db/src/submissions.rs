@@ -198,6 +198,8 @@ pub struct ScoreboardRowRecord {
     pub score: i64,
     /// Number of accepted challenge solves.
     pub solves: i64,
+    /// Challenges solved under the same concealment rules as the score.
+    pub solved_challenge_ids: Vec<Uuid>,
     /// Tie-break instant.
     pub reached_at: DateTime<Utc>,
 }
@@ -575,6 +577,11 @@ impl SubmissionRepository {
                 COALESCE(t.name, u.display_name) AS "name!",
                 SUM(se.points)::bigint AS "score!",
                 COUNT(*) FILTER (WHERE se.reason ? 'solve')::bigint AS "solves!",
+                COALESCE(
+                    ARRAY_AGG(DISTINCT (se.reason->'solve'->>'challenge_id')::uuid)
+                        FILTER (WHERE se.reason ? 'solve'),
+                    '{}'
+                ) AS "solved_challenge_ids!",
                 MAX(se.occurred_at) AS "reached_at!"
             FROM score_entries se
             LEFT JOIN teams t ON t.id = se.team_id

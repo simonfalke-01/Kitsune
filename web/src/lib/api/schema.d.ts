@@ -2592,6 +2592,8 @@ export interface components {
              * @description Visible score total.
              */
             score: number;
+            /** @description Challenges this competitor has solved, under the scoreboard's concealment rules. */
+            solved_challenge_ids: string[];
             /**
              * Format: int64
              * @description Accepted challenge solve count.

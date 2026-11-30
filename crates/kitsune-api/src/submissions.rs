@@ -90,6 +90,8 @@ pub struct ScoreboardRowResponse {
     pub score: i64,
     /// Accepted challenge solve count.
     pub solves: i64,
+    /// Challenges this competitor has solved, under the scoreboard's concealment rules.
+    pub solved_challenge_ids: Vec<Uuid>,
     /// Earliest-to-reach tie-break timestamp.
     pub reached_at: DateTime<Utc>,
 }
@@ -743,6 +745,7 @@ impl ScoreboardRowResponse {
             name: row.name,
             score: row.score,
             solves: row.solves,
+            solved_challenge_ids: row.solved_challenge_ids,
             reached_at: row.reached_at,
         }
     }
