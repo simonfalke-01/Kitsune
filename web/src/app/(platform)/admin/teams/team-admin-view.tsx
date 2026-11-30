@@ -8,7 +8,6 @@ import { useSession } from '../../../session-context';
 import {
   Alert,
   AlertDialog,
-  Badge,
   Button,
   ButtonLink,
   Dialog,
@@ -27,6 +26,7 @@ import {
   showToast
 } from '@/components/ui';
 import { api, errorMessage, type TeamSummary } from '@/lib/api/client';
+import { PageHeader } from '@/components/layout/page-header';
 import { competitorProfileHref } from '@/lib/competitors';
 
 interface TeamAdminViewProps {
@@ -298,7 +298,7 @@ function MergeTeamAction({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button isDisabled={targetTeams.length === 0} size="small" tone="danger">
+      <Button isDisabled={targetTeams.length === 0} size="small" tone="quiet-danger">
         Merge
       </Button>
       <AlertDialog
@@ -385,7 +385,7 @@ export function TeamAdminView({ initialError, initialTeams }: TeamAdminViewProps
   }
 
   return (
-    <div aria-busy={isLoading} className="grid gap-6">
+    <div aria-busy={isLoading} className="grid gap-8">
       {error ? (
         <Alert
           actions={
@@ -405,28 +405,36 @@ export function TeamAdminView({ initialError, initialTeams }: TeamAdminViewProps
         />
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Badge>
-          {filteredTeams.length} of {teams.length} teams
-        </Badge>
-        <Button
-          isLoading={isLoading}
-          onPress={() => {
-            void refresh();
-          }}
-          size="small"
-          tone="secondary"
-        >
-          Refresh
-        </Button>
-      </div>
-
-      <SearchField
-        className="max-w-auth"
-        label="Find team"
-        onChange={setQuery}
-        placeholder="Team or member"
-        value={query}
+      <PageHeader
+        actions={
+          <>
+            <SearchField
+              className="w-full sm:w-64"
+              label="Find team"
+              labelHidden
+              onChange={setQuery}
+              placeholder="Team or member"
+              value={query}
+            />
+            <Button
+              isLoading={isLoading}
+              onPress={() => {
+                void refresh();
+              }}
+              tone="quiet"
+            >
+              Refresh
+            </Button>
+          </>
+        }
+        meta={
+          <span className="tabular-nums">
+            {filteredTeams.length === teams.length
+              ? `${teams.length} ${teams.length === 1 ? 'team' : 'teams'}`
+              : `${filteredTeams.length} of ${teams.length}`}
+          </span>
+        }
+        title="Teams"
       />
 
       {teams.length === 0 ? (
@@ -455,34 +463,38 @@ export function TeamAdminView({ initialError, initialTeams }: TeamAdminViewProps
           <TableHeader>
             <TableColumn isRowHeader>Team</TableColumn>
             <TableColumn>Captain</TableColumn>
-            <TableColumn>Members</TableColumn>
-            <TableColumn>Created</TableColumn>
-            <TableColumn>Actions</TableColumn>
+            <TableColumn className="text-right">Members</TableColumn>
+            <TableColumn className="text-right">Created</TableColumn>
+            <TableColumn className="w-0">
+              <span className="sr-only">Actions</span>
+            </TableColumn>
           </TableHeader>
-          <TableBody emptyState="No teams.">
+          <TableBody emptyState="No teams yet">
             {filteredTeams.map((team) => {
               const captain = team.members.find((member) => member.captain);
 
               return (
-                <TableRow id={team.id} key={team.id}>
+                <TableRow appearance="static" id={team.id} key={team.id}>
                   <TableCell>
-                    <Link href={competitorProfileHref('team', team.id)} tone="current">
+                    <Link href={competitorProfileHref('team', team.id)} tone="plain">
                       {team.name}
                     </Link>
                   </TableCell>
                   <TableCell>
                     {captain ? (
-                      <Link href={competitorProfileHref('user', captain.user_id)} tone="current">
+                      <Link href={competitorProfileHref('user', captain.user_id)} tone="plain">
                         {captain.display_name}
                       </Link>
                     ) : (
-                      'No captain'
+                      <span className="text-text-muted">No captain</span>
                     )}
                   </TableCell>
-                  <TableCell>{team.members.length}</TableCell>
-                  <TableCell>{formatDate(team.created_at)}</TableCell>
+                  <TableCell className="text-right">{team.members.length}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-text-muted">
+                    {formatDate(team.created_at)}
+                  </TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex justify-end gap-1 whitespace-nowrap">
                       <ButtonLink
                         href={`/admin/submissions?kind=team&search=${encodeURIComponent(team.id)}`}
                         size="small"
@@ -490,33 +502,31 @@ export function TeamAdminView({ initialError, initialTeams }: TeamAdminViewProps
                       >
                         Submissions
                       </ButtonLink>
-                      <DialogTrigger
-                        isOpen={transferTeamId === team.id}
-                        onOpenChange={(open) => {
-                          setTransferTeamId(open ? team.id : null);
-                        }}
-                      >
-                        <Button
-                          isDisabled={team.members.length === 0 || teams.length < 2}
-                          size="small"
-                          tone="secondary"
+                      {team.members.length > 0 && teams.length > 1 ? (
+                        <DialogTrigger
+                          isOpen={transferTeamId === team.id}
+                          onOpenChange={(open) => {
+                            setTransferTeamId(open ? team.id : null);
+                          }}
                         >
-                          Transfer
-                        </Button>
-                        <Dialog
-                          description={`Move one member out of ${team.name}.`}
-                          title="Transfer team member"
-                        >
-                          <TransferMemberForm
-                            onDone={() => {
-                              setTransferTeamId(null);
-                            }}
-                            onRefresh={refresh}
-                            sourceTeam={team}
-                            teams={teams}
-                          />
-                        </Dialog>
-                      </DialogTrigger>
+                          <Button size="small" tone="quiet">
+                            Transfer
+                          </Button>
+                          <Dialog
+                            description={`Move one member out of ${team.name}.`}
+                            title="Transfer team member"
+                          >
+                            <TransferMemberForm
+                              onDone={() => {
+                                setTransferTeamId(null);
+                              }}
+                              onRefresh={refresh}
+                              sourceTeam={team}
+                              teams={teams}
+                            />
+                          </Dialog>
+                        </DialogTrigger>
+                      ) : null}
                       <MergeTeamAction onRefresh={refresh} sourceTeam={team} teams={teams} />
                     </div>
                   </TableCell>

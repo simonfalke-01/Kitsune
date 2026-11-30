@@ -86,7 +86,7 @@ describe('TeamAdminView', () => {
   it('lists teams with profile links and a live count', () => {
     renderView();
 
-    expect(screen.getByText('2 of 2 teams')).toBeVisible();
+    expect(screen.getByText('2 teams')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Foxden' })).toHaveAttribute(
       'href',
       '/competitors/team/team-1'
@@ -105,13 +105,13 @@ describe('TeamAdminView', () => {
       target: { value: 'kagerou' }
     });
 
-    expect(screen.getByText('1 of 2 teams')).toBeVisible();
+    expect(screen.getByText('1 of 2')).toBeVisible();
 
     fireEvent.change(screen.getByLabelText('Find team'), {
       target: { value: 'visual kit' }
     });
 
-    expect(screen.getByText('1 of 2 teams')).toBeVisible();
+    expect(screen.getByText('1 of 2')).toBeVisible();
     expect(screen.getByRole('row', { name: /Foxden/ })).toBeVisible();
   });
 
@@ -124,11 +124,12 @@ describe('TeamAdminView', () => {
     expect(link).toHaveAttribute('href', '/admin/submissions?kind=team&search=team-1');
   });
 
-  it('gates the transfer dialog on a populated roster', () => {
+  it('offers transfer only for a populated roster', () => {
     renderView();
 
     const emptyRow = screen.getByRole('row', { name: /Kagerou/ });
-    expect(within(emptyRow).getByRole('button', { name: 'Transfer' })).toBeDisabled();
+    // An empty roster has nobody to move, so the action is absent rather than disabled.
+    expect(within(emptyRow).queryByRole('button', { name: 'Transfer' })).toBeNull();
 
     const foxdenRow = screen.getByRole('row', { name: /Foxden/ });
     fireEvent.click(within(foxdenRow).getByRole('button', { name: 'Transfer' }));
