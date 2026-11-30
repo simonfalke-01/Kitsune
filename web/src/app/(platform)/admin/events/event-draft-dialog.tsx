@@ -3,7 +3,6 @@
 import { useState } from 'react';
 
 import {
-  Alert,
   Button,
   Checkbox,
   Dialog,
@@ -82,7 +81,6 @@ export function EventDraftDialog({ event }: EventDraftDialogProps) {
   function save() {
     window.localStorage.setItem(`kitsune.event-draft.${event.id}`, JSON.stringify(draft));
     showToast({
-      description: 'The event update API can consume this draft in the backend phase.',
       title: 'Event draft saved',
       tone: 'success'
     });
@@ -100,22 +98,22 @@ export function EventDraftDialog({ event }: EventDraftDialogProps) {
         }
       }}
     >
-      <Button tone="secondary">Edit event</Button>
+      <Button size="small" tone="quiet">
+        Edit event
+      </Button>
       <Dialog
         actions={
           <>
             <Button slot="close" tone="quiet">
               Cancel
             </Button>
-            <Button onPress={save}>Save browser draft</Button>
+            <Button onPress={save}>Save draft</Button>
           </>
         }
-        description="Prepare the event update before the mutation API is connected."
         size="wide"
         title={`Edit ${event.name}`}
       >
         <div className="grid gap-6">
-          <Alert title="Frontend preview" tone="info" />
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
               label="Event name"

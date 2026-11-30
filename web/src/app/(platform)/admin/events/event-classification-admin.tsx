@@ -250,7 +250,7 @@ function DivisionEditor({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size="small" tone={division ? 'secondary' : 'primary'}>
+      <Button size="small" tone={division ? 'quiet' : 'primary'}>
         {division ? 'Edit' : 'Create division'}
       </Button>
       <Dialog
@@ -330,7 +330,7 @@ function DeleteDivision({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size="small" tone="danger">
+      <Button size="small" tone="quiet-danger">
         Delete
       </Button>
       <AlertDialog
@@ -514,7 +514,7 @@ function BracketEditor({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size="small" tone={bracket ? 'secondary' : 'primary'}>
+      <Button size="small" tone={bracket ? 'quiet' : 'primary'}>
         {bracket ? 'Edit' : 'Create bracket'}
       </Button>
       <Dialog
@@ -594,7 +594,7 @@ function DeleteBracket({
 
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={setIsOpen}>
-      <Button size="small" tone="danger">
+      <Button size="small" tone="quiet-danger">
         Delete
       </Button>
       <AlertDialog
@@ -644,50 +644,32 @@ function DivisionCollection({
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <span className="text-sm text-text-muted">{divisions.length} divisions</span>
+      <div className="flex flex-wrap items-center gap-2">
         <DivisionEditor eventId={eventId} onSaved={onRefresh} />
       </div>
-      <div className="grid gap-3 md:hidden">
-        {divisions.map((division) => (
-          <article
-            className="grid gap-3 rounded-lg border border-border-subtle bg-surface-raised p-4"
-            key={division.id}
-          >
-            <div>
-              <strong className="text-sm font-semibold text-text">{division.name}</strong>
-              <p className="m-0 text-sm text-text-muted">Position {division.position}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <DivisionEditor division={division} eventId={eventId} onSaved={onRefresh} />
-              <DeleteDivision division={division} eventId={eventId} onDeleted={onRefresh} />
-            </div>
-          </article>
-        ))}
-      </div>
-      <div className="hidden md:block">
-        <Table aria-label="Event divisions">
-          <TableHeader>
-            <TableColumn isRowHeader>Division</TableColumn>
-            <TableColumn>Position</TableColumn>
-            <TableColumn>Actions</TableColumn>
-          </TableHeader>
-          <TableBody emptyState="No divisions.">
-            {divisions.map((division) => (
-              <TableRow id={division.id} key={division.id}>
-                <TableCell>{division.name}</TableCell>
-                <TableCell>{division.position}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-2">
-                    <DivisionEditor division={division} eventId={eventId} onSaved={onRefresh} />
-                    <DeleteDivision division={division} eventId={eventId} onDeleted={onRefresh} />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <Table aria-label="Event divisions">
+        <TableHeader>
+          <TableColumn isRowHeader>Division</TableColumn>
+          <TableColumn className="text-right tabular-nums">Position</TableColumn>
+          <TableColumn className="w-0">
+            <span className="sr-only">Actions</span>
+          </TableColumn>
+        </TableHeader>
+        <TableBody emptyState="No divisions.">
+          {divisions.map((division) => (
+            <TableRow appearance="static" id={division.id} key={division.id}>
+              <TableCell>{division.name}</TableCell>
+              <TableCell className="text-right tabular-nums">{division.position}</TableCell>
+              <TableCell>
+                <div className="flex justify-end gap-1 whitespace-nowrap">
+                  <DivisionEditor division={division} eventId={eventId} onSaved={onRefresh} />
+                  <DeleteDivision division={division} eventId={eventId} onDeleted={onRefresh} />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -713,52 +695,32 @@ function BracketCollection({
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <span className="text-sm text-text-muted">{brackets.length} brackets</span>
+      <div className="flex flex-wrap items-center gap-2">
         <BracketEditor eventId={eventId} onSaved={onRefresh} />
       </div>
-      <div className="grid gap-3 md:hidden">
-        {brackets.map((bracket) => (
-          <article
-            className="grid gap-3 rounded-lg border border-border-subtle bg-surface-raised p-4"
-            key={bracket.id}
-          >
-            <div>
-              <strong className="text-sm font-semibold text-text">{bracket.name}</strong>
-              <p className="m-0 text-sm text-text-muted">
-                {bracket.advancement_slots} advancement slots
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <BracketEditor bracket={bracket} eventId={eventId} onSaved={onRefresh} />
-              <DeleteBracket bracket={bracket} eventId={eventId} onDeleted={onRefresh} />
-            </div>
-          </article>
-        ))}
-      </div>
-      <div className="hidden md:block">
-        <Table aria-label="Event brackets">
-          <TableHeader>
-            <TableColumn isRowHeader>Bracket</TableColumn>
-            <TableColumn>Advancement slots</TableColumn>
-            <TableColumn>Actions</TableColumn>
-          </TableHeader>
-          <TableBody emptyState="No brackets.">
-            {brackets.map((bracket) => (
-              <TableRow id={bracket.id} key={bracket.id}>
-                <TableCell>{bracket.name}</TableCell>
-                <TableCell>{bracket.advancement_slots}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-2">
-                    <BracketEditor bracket={bracket} eventId={eventId} onSaved={onRefresh} />
-                    <DeleteBracket bracket={bracket} eventId={eventId} onDeleted={onRefresh} />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <Table aria-label="Event brackets">
+        <TableHeader>
+          <TableColumn isRowHeader>Bracket</TableColumn>
+          <TableColumn className="text-right tabular-nums">Advancement slots</TableColumn>
+          <TableColumn className="w-0">
+            <span className="sr-only">Actions</span>
+          </TableColumn>
+        </TableHeader>
+        <TableBody emptyState="No brackets.">
+          {brackets.map((bracket) => (
+            <TableRow appearance="static" id={bracket.id} key={bracket.id}>
+              <TableCell>{bracket.name}</TableCell>
+              <TableCell className="text-right tabular-nums">{bracket.advancement_slots}</TableCell>
+              <TableCell>
+                <div className="flex justify-end gap-1 whitespace-nowrap">
+                  <BracketEditor bracket={bracket} eventId={eventId} onSaved={onRefresh} />
+                  <DeleteBracket bracket={bracket} eventId={eventId} onDeleted={onRefresh} />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -822,7 +784,7 @@ export function EventClassificationAdmin({ event }: { event: EventSummary }) {
     <section aria-busy={isLoading} aria-labelledby="event-groups-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2
-          className="m-0 font-display text-xl font-semibold tracking-tight text-text"
+          className="m-0 font-display text-lg font-semibold tracking-tight text-text"
           id="event-groups-title"
         >
           Entrant groups
@@ -833,7 +795,7 @@ export function EventClassificationAdmin({ event }: { event: EventSummary }) {
             void load();
           }}
           size="small"
-          tone="secondary"
+          tone="quiet"
         >
           Refresh
         </Button>

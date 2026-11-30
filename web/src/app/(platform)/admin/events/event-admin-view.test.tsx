@@ -139,12 +139,12 @@ describe('EventAdminView', () => {
 
     render(<EventAdminView />);
 
-    expect(screen.getByRole('heading', { name: 'Foxden Invitational' })).toBeVisible();
+    expect(screen.getAllByText('Foxden Invitational').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Scheduled')).not.toHaveLength(0);
     expect(screen.getByText('Frozen')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit event' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Delete event' })).toBeDisabled();
-    expect(screen.getByText('Delete API pending')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete event' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Delete API pending')).not.toBeInTheDocument();
     expect(await screen.findAllByText('Open')).not.toHaveLength(0);
     expect(mocks.get).toHaveBeenCalledWith('/api/v1/events/{event_id}/divisions', {
       params: {
