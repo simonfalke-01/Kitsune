@@ -1,14 +1,24 @@
 # Kitsune
 
-Kitsune is a streamlined, fast, and user-centric CTF (Capture The Flag) competition
-platform for Jeopardy, King of the Hill, Attack/Defense, workshops, and custom game modes.
+Kitsune is a real-time Capture the Flag competition platform. Run a Jeopardy
+event with the web app and API. King of the Hill, Attack/Defense, and workshops
+have core engines and are in development as hosted competition modes.
+[Feature availability](docs/REFERENCE.md#feature-availability)
 
-> Kitsune is under active construction.
+Start with a local Jeopardy event. Create an organizer account, publish a
+challenge, and submit a flag from a separate player account. [Quick start](docs/QUICKSTART.md)
 
-See [Deploy and run a Kitsune competition](docs/DEPLOYMENT.md) to install the
-stack, prepare an event, operate it, and rehearse recovery.
-See [Validate a challenge release](docs/CHALLENGE_RELEASES.md) to check declarative
-challenge sources at a Git revision.
+## Documentation
+
+| Guide                                                      | What you can do                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Play an event](docs/PLAYERS.md)                           | Join a team, register, solve challenges, read standings, and secure your account |
+| [Organize an event](docs/ORGANIZERS.md)                    | Set up divisions and brackets, run a competition, review work, and manage access |
+| [Author challenges](docs/CHALLENGES.md)                    | Configure answers, scoring, visibility, hints, and post-solve activities         |
+| [Validate a challenge release](docs/CHALLENGE_RELEASES.md) | Check Git-versioned manifests and compare release revisions                      |
+| [Use the API](docs/API.md)                                 | Authenticate integrations, read live scores, and consume realtime events         |
+| [Deploy and run Kitsune](docs/DEPLOYMENT.md)               | Install, configure, scale, back up, and recover the platform                     |
+| [Runtime and developer reference](docs/REFERENCE.md)       | Check feature availability, run the CLI, and work with the source                |
 
 ## Licensing FAQ
 

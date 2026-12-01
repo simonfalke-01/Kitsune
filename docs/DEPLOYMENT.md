@@ -1,9 +1,9 @@
 # Deploy and run a Kitsune competition
 
-Start with the [Compose deployment](#1-start-the-stack). It includes PostgreSQL,
-the Kitsune API, and the Next.js web server. Add Caddy for public HTTPS. A single
-API node uses its built-in cache and event bus. Add Redis and NATS JetStream
-when running multiple API nodes.
+The Compose deployment includes PostgreSQL, the Kitsune API, and the Next.js
+web server. Add Caddy for public HTTPS. A single API node uses its built-in
+cache and event bus. Add Redis and NATS JetStream when running multiple API
+nodes. For a first practice event, follow the [Quick start](QUICKSTART.md).
 
 ```text
 Players and organizers
@@ -359,8 +359,9 @@ hostname.
    is still under implementation. Use working links to controlled file hosting
    and test them with a player account if the event needs downloads.
 4. In **Team**, rehearse creating and joining a roster using an invite code.
-   The captain registers the team for the event. For individual participation,
-   test the registration panel with a player who has no team.
+   Have the captain register the team so the roster can agree on its
+   placement. For individual participation, test the registration panel
+   with a player who has no team. [Player guide](PLAYERS.md#join-a-roster-and-register)
 5. Prepare the competition rules and support channel. Include the registration
    deadline, time zone, team limits, flag format, hint costs, scoring rules,
    and instructions for contacting organizers. Use **Admin → Announcements**
