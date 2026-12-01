@@ -2,6 +2,7 @@
 
 mod audit;
 mod auth;
+pub mod challenge_source;
 mod engagement;
 mod error;
 mod identity_admin;
@@ -22,6 +23,7 @@ mod teams;
 mod tokens;
 
 use std::{
+    collections::BTreeMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -48,6 +50,7 @@ use tower_http::{
 };
 use utoipa::{OpenApi, ToSchema};
 use utoipa_swagger_ui::SwaggerUi;
+use uuid::Uuid;
 
 pub use auth::{Actor, AuthService, SessionIdentity};
 pub use error::{ApiError, ApiResult, ErrorBody};
@@ -90,6 +93,8 @@ pub struct AppState {
     pub external_auth_enabled: bool,
     /// Canonical browser-facing origin used for authentication callbacks.
     pub public_origin: url::Url,
+    challenge_sources: Arc<BTreeMap<Uuid, challenge_source::GitChallengeLoader>>,
+    challenge_source_reads: Arc<tokio::sync::Semaphore>,
     started_at: Instant,
 }
 
@@ -132,6 +137,8 @@ impl AppState {
             external_auth_enabled: false,
             public_origin: url::Url::parse("http://localhost:3000")
                 .expect("static public origin is valid"),
+            challenge_sources: Arc::default(),
+            challenge_source_reads: Arc::new(tokio::sync::Semaphore::new(1)),
             started_at: Instant::now(),
         }
     }
@@ -171,6 +178,16 @@ impl AppState {
     #[must_use]
     pub fn with_notifier(mut self, notifier: Arc<dyn Notifier>) -> Self {
         self.notifier = Some(notifier);
+        self
+    }
+
+    /// Links an operator-configured Git source to each event that can import challenges.
+    #[must_use]
+    pub fn with_challenge_sources(
+        mut self,
+        sources: BTreeMap<Uuid, challenge_source::GitChallengeLoader>,
+    ) -> Self {
+        self.challenge_sources = Arc::new(sources);
         self
     }
 }
@@ -284,6 +301,8 @@ pub struct ReadinessResponse {
         resources::delete_bracket,
         resources::list_challenges,
         resources::create_challenge,
+        challenge_source::preview_git_challenges,
+        challenge_source::import_git_challenges,
         engagement::get_writeup,
         engagement::save_writeup,
         engagement::list_writeups,
@@ -363,6 +382,11 @@ pub struct ReadinessResponse {
         resources::SurveyInput,
         resources::CreateChallengeRequest,
         resources::ChallengeResponse,
+        challenge_source::GitChallengeStatus,
+        challenge_source::GitChallengePreview,
+        challenge_source::GitChallengeSourcePreview,
+        challenge_source::ImportGitChallengesRequest,
+        challenge_source::ImportGitChallengesResponse,
         engagement::SaveWriteupRequest,
         engagement::WriteupReviewStateInput,
         engagement::ReviewWriteupRequest,
@@ -678,6 +702,11 @@ pub fn router(state: AppState) -> Router {
             get(resources::list_challenges).post(resources::create_challenge),
         )
         .route(
+            "/api/v1/events/{event_id}/challenge-import",
+            get(challenge_source::preview_git_challenges)
+                .post(challenge_source::import_git_challenges),
+        )
+        .route(
             "/api/v1/teams",
             get(teams::list_teams).post(teams::create_team),
         )
@@ -925,6 +954,110 @@ mod tests {
             openapi_json()["paths"]["/api/v1/auth/oidc/{organization}/{provider_key}/callback"]
                 .is_object()
         );
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn git_import_checks_revision_and_deduplicates_source_ids(pool: PgPool) {
+        use crate::challenge_source::{
+            GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification,
+        };
+        use kitsune_core::scoring::ScoringRule;
+
+        let state = test_state(pool);
+        let app = router(state.clone());
+        let admin = setup_test_admin(
+            &app,
+            "Git import",
+            "git-import",
+            "Organizer",
+            "organizer@git.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Practice", "practice").await;
+        let event_id = event["id"].as_str().unwrap();
+        let player = register_test_player(&app, "git-import", "Player", "player@git.test").await;
+        let commit = "1".repeat(40);
+        let loader: GitChallengeLoader = Arc::new({
+            let commit = commit.clone();
+            move || {
+                Ok(GitChallengeSource {
+                    branch: "release".into(),
+                    commit: commit.clone(),
+                    challenges: BTreeMap::from([(
+                        "paper-trail".into(),
+                        GitChallenge {
+                            manifest: "paper-trail/challenge.yaml".into(),
+                            name: "Paper Trail".into(),
+                            category: "Warmup".into(),
+                            description: "Find the repeated word.".into(),
+                            delivery: "content".into(),
+                            provider: None,
+                            attachment_count: 0,
+                            opens_at: None,
+                            retires_at: None,
+                            connection: None,
+                            verification: GitVerification::Exact("paper-example-answer".into()),
+                            hints: Vec::new(),
+                            scoring: ScoringRule::Static { points: 100 },
+                        },
+                    )]),
+                })
+            }
+        });
+        let app = router(
+            state.with_challenge_sources(BTreeMap::from([(event_id.parse().unwrap(), loader)])),
+        );
+        let path = format!("/api/v1/events/{event_id}/challenge-import");
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&path)
+                    .header(header::COOKIE, &player.cookies)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+        let preview = authorized_json_request(&app, "GET", &path, &admin, None).await;
+        assert_eq!(preview["challenges"][0]["status"], "new");
+        assert!(!preview.to_string().contains("paper-example-answer"));
+        let stale = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&path)
+                    .header(header::COOKIE, &admin.cookies)
+                    .header("x-csrf-token", &admin.csrf)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"commit": "0".repeat(40)}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let body = serde_json::json!({"commit": commit});
+        let first = authorized_json_request(&app, "POST", &path, &admin, Some(body.clone())).await;
+        assert_eq!(first["imported"], 1);
+        let repeated = authorized_json_request(&app, "POST", &path, &admin, Some(body)).await;
+        assert_eq!(repeated["imported"], 0);
+        assert_eq!(repeated["skipped"], 1);
+        let after = authorized_json_request(&app, "GET", &path, &admin, None).await;
+        assert_eq!(after["challenges"][0]["status"], "imported");
+        let catalog = authorized_json_request(
+            &app,
+            "GET",
+            &format!("/api/v1/events/{event_id}/challenges"),
+            &admin,
+            None,
+        )
+        .await;
+        assert_eq!(catalog.as_array().unwrap().len(), 1);
+        assert_eq!(catalog[0]["state"], "draft");
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

@@ -778,6 +778,22 @@ export interface paths {
         patch: operations["update_bracket"];
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenge-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_git_challenges"];
+        put?: never;
+        post: operations["import_git_challenges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenge-presence": {
         parameters: {
             query?: never;
@@ -1971,6 +1987,28 @@ export interface components {
             /** @description JSON-encoded WebAuthn PublicKeyCredential. */
             credential: components["schemas"]["PasskeyBrowserCredential"];
         };
+        GitChallengePreview: {
+            attachment_count: number;
+            category: string;
+            delivery: string;
+            manifest: string;
+            name: string;
+            /** Format: date-time */
+            opens_at?: string | null;
+            problem?: string | null;
+            provider?: string | null;
+            /** Format: date-time */
+            retires_at?: string | null;
+            source_id: string;
+            status: components["schemas"]["GitChallengeStatus"];
+        };
+        GitChallengeSourcePreview: {
+            branch: string;
+            challenges: components["schemas"]["GitChallengePreview"][];
+            commit: string;
+        };
+        /** @enum {string} */
+        GitChallengeStatus: "new" | "imported" | "blocked";
         /** @description Health document. */
         HealthResponse: {
             /** @description Stable status. */
@@ -2026,6 +2064,17 @@ export interface components {
             hint: components["schemas"]["HintResponse"];
             /** @description True when no second charge was applied. */
             replayed: boolean;
+        };
+        ImportGitChallengesRequest: {
+            /** @description Full Git commit from the preview. A changed branch tip requires a new preview. */
+            commit: string;
+            /** @description Publish new content and external challenges on import. Managed challenges stay drafts. */
+            publish?: boolean;
+        };
+        ImportGitChallengesResponse: {
+            commit: string;
+            imported: number;
+            skipped: number;
         };
         /** @description Join-code input. */
         JoinTeamRequest: {
@@ -5756,6 +5805,140 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_git_challenges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitChallengeSourcePreview"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    import_git_challenges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportGitChallengesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportGitChallengesResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

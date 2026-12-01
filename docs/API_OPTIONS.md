@@ -131,6 +131,34 @@ post-solve rating. Set `state` to `draft` when preparing content.
 Git uses its own YAML manifest fields and tagged objects. For example, a
 Git exact answer uses `verification.kind: secret`. [Git manifest fields](CHALLENGE_RELEASES.md#challenge-manifest-fields)
 
+## Import challenges from Git
+
+`GET /events/{event_id}/challenge-import` returns the configured `branch`,
+full `commit`, and `challenges`. Entries report `source_id`, `manifest`,
+name, category, delivery and provider, attachment count, effective opening
+and retirement times, and `status` (`new`, `imported`, or `blocked`).
+Inspect `problem` on blocked entries. The preview omits answer values.
+
+`POST` to the same path with `commit` from that response. Both calls
+require `challenge_manage`; send `X-CSRF-Token` for a cookie-authenticated
+`POST`.
+
+```json
+{
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "publish": false
+}
+```
+
+`publish` is an optional Boolean and defaults to `false`. When true,
+new content and external challenges use `published`, except for challenges
+with plugin scoring. Managed entries use `draft` for either value. The
+response contains `commit`, `imported`, and `skipped`. `skipped` counts
+source IDs already present in that event. A missing linked source returns
+`404`. If the branch tip changed, `409` tells you to refresh the preview.
+Invalid declarations and blocked new entries return `422`.
+[Configure the event's Git source](CHALLENGE_RELEASES.md#configure-a-git-source)
+
 ## Teams, submissions, and participant work
 
 | Request                                                         | Fields and options                                                                                                                                    |

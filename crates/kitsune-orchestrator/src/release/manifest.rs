@@ -66,9 +66,9 @@ pub(super) struct ChallengeManifest {
     pub delivery: Delivery,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Verification {
+pub enum Verification {
     Secret { secret: String },
     InstanceFlag {},
     Manual {},

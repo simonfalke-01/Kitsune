@@ -1562,6 +1562,98 @@
         ],
         "type": "object"
       },
+      "GitChallengePreview": {
+        "properties": {
+          "attachment_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "manifest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "opens_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GitChallengeStatus"
+          }
+        },
+        "required": [
+          "source_id",
+          "manifest",
+          "name",
+          "category",
+          "delivery",
+          "attachment_count",
+          "status"
+        ],
+        "type": "object"
+      },
+      "GitChallengeSourcePreview": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "challenges": {
+            "items": {
+              "$ref": "#/components/schemas/GitChallengePreview"
+            },
+            "type": "array"
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch",
+          "commit",
+          "challenges"
+        ],
+        "type": "object"
+      },
+      "GitChallengeStatus": {
+        "enum": [
+          "new",
+          "imported",
+          "blocked"
+        ],
+        "type": "string"
+      },
       "HealthResponse": {
         "description": "Health document.",
         "properties": {
@@ -1667,6 +1759,45 @@
           "hint",
           "charged",
           "replayed"
+        ],
+        "type": "object"
+      },
+      "ImportGitChallengesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "Full Git commit from the preview. A changed branch tip requires a new preview.",
+            "pattern": "^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$",
+            "type": "string"
+          },
+          "publish": {
+            "description": "Publish new content and external challenges on import. Managed challenges stay drafts.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit"
+        ],
+        "type": "object"
+      },
+      "ImportGitChallengesResponse": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "imported": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commit",
+          "imported",
+          "skipped"
         ],
         "type": "object"
       },
@@ -7353,6 +7484,173 @@
         },
         "tags": [
           "brackets"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenge-import": {
+      "get": {
+        "operationId": "preview_git_challenges",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitChallengeSourcePreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
+        ]
+      },
+      "post": {
+        "operationId": "import_git_challenges",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportGitChallengesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportGitChallengesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
         ]
       }
     },

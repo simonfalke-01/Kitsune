@@ -3,7 +3,8 @@
 The API reads built-in defaults, `kit.toml`, an optional `config.*`, and
 exported environment variables in that order. Put API configuration files
 in the API process's working directory. Later sources override earlier
-values. Use TOML for stable settings and a protected service environment
+values. The optional `config.*` layer supports `.toml`, `.json`, `.yaml`,
+`.yml`, `.ini`, `.ron`, and `.json5`. Use TOML for stable settings and a protected service environment
 for credentials. Restart the corresponding process when its configuration changes.
 
 ## Environment files
@@ -29,24 +30,25 @@ For example, `KITSUNE__SMTP__PORT=587` sets `smtp.port`. Use lowercase
 `true` or `false` in Boolean environment values. Set trusted-origin lists
 as arrays in TOML.
 
-| TOML key                   | Environment key                     | Accepted values and default                                                                                                    |
-| -------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `profile`                  | `KITSUNE__PROFILE`                  | `lean` (default) or `full`                                                                                                     |
-| `database_url`             | `KITSUNE__DATABASE_URL`             | PostgreSQL URL. Default `postgres://kitsune:kitsune@127.0.0.1:5432/kitsune`. Percent-encode reserved characters in credentials |
-| `database_max_connections` | `KITSUNE__DATABASE_MAX_CONNECTIONS` | Positive pool size per API process. Default `20`                                                                               |
-| `listen`                   | `KITSUNE__LISTEN`                   | Numeric IP and port, such as `127.0.0.1:3001` or `[::1]:3001`. Default `0.0.0.0:3000`                                          |
-| `data_dir`                 | `KITSUNE__DATA_DIR`                 | Writable directory for installation secrets. Default `data`, relative to the API working directory                             |
-| `auto_migrate`             | `KITSUNE__AUTO_MIGRATE`             | Boolean. Default `true`                                                                                                        |
-| `public_origin`            | `KITSUNE__PUBLIC_ORIGIN`            | Browser-facing HTTP(S) scheme, host and optional port or trailing slash. Default `http://localhost:3000`                       |
-| `secure_cookies`           | `KITSUNE__SECURE_COOKIES`           | Boolean. Default `false`. `true` requires an HTTPS `public_origin`                                                             |
-| `redis_url`                | `KITSUNE__REDIS_URL`                | Redis connection URL. Omit for the built-in cache                                                                              |
-| `redis_namespace`          | `KITSUNE__REDIS_NAMESPACE`          | Default `kitsune`. 1–80 ASCII letters, digits, hyphens, underscores, or colons                                                 |
-| `nats_url`                 | `KITSUNE__NATS_URL`                 | NATS URL for a JetStream-enabled cluster. Omit for the local event bus                                                         |
-| `nats_namespace`           | `KITSUNE__NATS_NAMESPACE`           | Default `kitsune`. 1–48 lowercase ASCII letters, digits, hyphens, or underscores                                               |
-| `oidc_trusted_origins`     | Set in TOML                         | Array of exact HTTPS origins that may resolve to private addresses for OIDC. Default `[]`                                      |
-| `saml_trusted_origins`     | Set in TOML                         | Array of exact HTTPS origins that may resolve to private addresses for SAML. Default `[]`                                      |
-| `features.<name>`          | `KITSUNE__FEATURES__<NAME>`         | Boolean override for one feature                                                                                               |
-| `smtp`                     | `KITSUNE__SMTP__<FIELD>`            | Optional relay settings. See the table below                                                                                   |
+| TOML key                         | Environment key                     | Accepted values and default                                                                                                                          |
+| -------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profile`                        | `KITSUNE__PROFILE`                  | `lean` (default) or `full`                                                                                                                           |
+| `database_url`                   | `KITSUNE__DATABASE_URL`             | PostgreSQL URL. Default `postgres://kitsune:kitsune@127.0.0.1:5432/kitsune`. Percent-encode reserved characters in credentials                       |
+| `database_max_connections`       | `KITSUNE__DATABASE_MAX_CONNECTIONS` | Positive pool size per API process. Default `20`                                                                                                     |
+| `listen`                         | `KITSUNE__LISTEN`                   | Numeric IP and port, such as `127.0.0.1:3001` or `[::1]:3001`. Default `0.0.0.0:3000`                                                                |
+| `data_dir`                       | `KITSUNE__DATA_DIR`                 | Writable directory for installation secrets. Default `data`, relative to the API working directory                                                   |
+| `auto_migrate`                   | `KITSUNE__AUTO_MIGRATE`             | Boolean. Default `true`                                                                                                                              |
+| `public_origin`                  | `KITSUNE__PUBLIC_ORIGIN`            | Browser-facing HTTP(S) scheme, host and optional port or trailing slash. Default `http://localhost:3000`                                             |
+| `secure_cookies`                 | `KITSUNE__SECURE_COOKIES`           | Boolean. Default `false`. `true` requires an HTTPS `public_origin`                                                                                   |
+| `redis_url`                      | `KITSUNE__REDIS_URL`                | Redis connection URL. Omit for the built-in cache                                                                                                    |
+| `redis_namespace`                | `KITSUNE__REDIS_NAMESPACE`          | Default `kitsune`. 1–80 ASCII letters, digits, hyphens, underscores, or colons                                                                       |
+| `nats_url`                       | `KITSUNE__NATS_URL`                 | NATS URL for a JetStream-enabled cluster. Omit for the local event bus                                                                               |
+| `nats_namespace`                 | `KITSUNE__NATS_NAMESPACE`           | Default `kitsune`. 1–48 lowercase ASCII letters, digits, hyphens, or underscores                                                                     |
+| `oidc_trusted_origins`           | Set in TOML                         | Array of exact HTTPS origins that may resolve to private addresses for OIDC. Default `[]`                                                            |
+| `saml_trusted_origins`           | Set in TOML                         | Array of exact HTTPS origins that may resolve to private addresses for SAML. Default `[]`                                                            |
+| `features.<name>`                | `KITSUNE__FEATURES__<NAME>`         | Boolean override for one feature                                                                                                                     |
+| `challenge_sources.<event-uuid>` | Set in TOML                         | Optional map keyed by destination event UUID. Each source requires a local Git `repository` path and a local `branch` name. See the Git source guide |
+| `smtp`                           | `KITSUNE__SMTP__<FIELD>`            | Optional relay settings. See the table below                                                                                                         |
 
 `RUST_LOG` controls log filtering separately. Use a level such as `info`
 (the default), `debug`, or `warn`. For example, `info,kitsune_api=debug`
@@ -99,6 +101,8 @@ authenticated relay or omit both for an unauthenticated relay.
 `plain_local` accepts `localhost`, `127.0.0.1`, `::1`, or `[::1]`.
 Choose a TLS option for a relay in a separate container on the network.
 [SMTP setup examples](DEPLOYMENT.md#email-verification-and-recovery)
+
+[Git source configuration](CHALLENGE_RELEASES.md#configure-a-git-source)
 
 ## Web and Compose settings
 

@@ -1,5 +1,7 @@
 //! Tenant-scoped event and challenge persistence.
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
@@ -8,7 +10,7 @@ use kitsune_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 /// Persisted event projection.
@@ -212,6 +214,13 @@ pub struct NewChallenge<'a> {
     pub hints: &'a [(i32, String, i64)],
     /// Timestamp.
     pub now: DateTime<Utc>,
+}
+
+/// A validated challenge tied to a stable ID in an event's Git source.
+pub struct NewGitChallenge<'a> {
+    pub source_id: &'a str,
+    pub manifest_path: &'a str,
+    pub challenge: NewChallenge<'a>,
 }
 
 /// PostgreSQL event/challenge repository.
@@ -752,17 +761,91 @@ impl ResourceRepository {
         challenge: NewChallenge<'_>,
     ) -> DomainResult<(ChallengeRecord, EventEnvelope)> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let owns = sqlx::query_scalar!(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE id = $1 AND organization_id = $2) AS \"exists!\"",
-            challenge.event_id.0,
-            organization_id.0,
+        lock_owned_event(&mut tx, organization_id, challenge.event_id).await?;
+        let created = Self::insert_challenge(&mut tx, organization_id, challenge).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(created)
+    }
+
+    /// Lists already imported source IDs after verifying event ownership.
+    pub async fn imported_source_ids(
+        &self,
+        organization_id: OrganizationId,
+        event_id: EventId,
+    ) -> DomainResult<BTreeSet<String>> {
+        if !self.owns_event(organization_id, event_id).await? {
+            return Err(DomainError::NotFound);
+        }
+        let ids = sqlx::query_scalar::<_, String>(
+            "SELECT source_id FROM challenge_git_imports WHERE event_id = $1",
         )
+        .bind(event_id.0)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(ids.into_iter().collect())
+    }
+
+    /// Imports new source IDs atomically. The event lock serializes concurrent imports.
+    pub async fn import_challenges(
+        &self,
+        organization_id: OrganizationId,
+        event_id: EventId,
+        source_commit: &str,
+        challenges: Vec<NewGitChallenge<'_>>,
+    ) -> DomainResult<Vec<EventEnvelope>> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        lock_owned_event(&mut tx, organization_id, event_id).await?;
+        let mut position = sqlx::query_scalar::<_, i32>(
+            "SELECT COALESCE(MAX(position), -1) FROM challenges WHERE event_id = $1",
+        )
+        .bind(event_id.0)
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
-        if !owns {
-            return Err(DomainError::NotFound);
+        let mut events = Vec::new();
+        for entry in challenges {
+            let exists = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM challenge_git_imports WHERE event_id = $1 AND source_id = $2)",
+            )
+            .bind(event_id.0)
+            .bind(entry.source_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            if exists {
+                continue;
+            }
+            let mut challenge = entry.challenge;
+            challenge.event_id = event_id;
+            position = position
+                .checked_add(1)
+                .ok_or_else(|| DomainError::LimitExceeded("challenge position".into()))?;
+            challenge.position = position;
+            let (row, envelope) =
+                Self::insert_challenge(&mut tx, organization_id, challenge).await?;
+            sqlx::query(
+                "INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(event_id.0)
+            .bind(entry.source_id)
+            .bind(row.id)
+            .bind(source_commit)
+            .bind(entry.manifest_path)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+            events.push(envelope);
         }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(events)
+    }
+
+    async fn insert_challenge(
+        tx: &mut Transaction<'_, Postgres>,
+        organization_id: OrganizationId,
+        challenge: NewChallenge<'_>,
+    ) -> DomainResult<(ChallengeRecord, EventEnvelope)> {
         let row = sqlx::query_as!(
             ChallengeRecord,
             r#"
@@ -791,7 +874,7 @@ impl ResourceRepository {
             challenge.now,
             challenge.survey,
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(conflict_or_unavailable)?;
         for (position, rule) in challenge.answers.iter().enumerate() {
@@ -804,7 +887,7 @@ impl ResourceRepository {
                 rule,
                 position,
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(unavailable)?;
         }
@@ -816,7 +899,7 @@ impl ResourceRepository {
                 content,
                 cost,
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(unavailable)?;
         }
@@ -831,14 +914,13 @@ impl ResourceRepository {
             },
         );
         persist_audit_event(
-            &mut tx,
+            tx,
             &envelope,
             "challenge.create",
             "challenge",
             &challenge.id.to_string(),
         )
         .await?;
-        tx.commit().await.map_err(unavailable)?;
         Ok((row, envelope))
     }
 

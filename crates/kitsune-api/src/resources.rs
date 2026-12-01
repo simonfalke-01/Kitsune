@@ -1029,6 +1029,72 @@ pub(crate) async fn create_challenge(
 ) -> ApiResult<(StatusCode, Json<ChallengeResponse>)> {
     actor.require("challenge_manage")?;
     actor.require_csrf(&headers)?;
+    let prepared = prepare_challenge(EventId(event_id), request)?;
+    let (row, envelope) = ResourceRepository::new(state.db.pool().clone())
+        .create_challenge(
+            actor.session.account.organization_id,
+            prepared.new_record(actor.session.account.user_id, Utc::now()),
+        )
+        .await
+        .map_err(ApiError::from)?;
+    state
+        .event_bus
+        .publish(envelope)
+        .await
+        .map_err(ApiError::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ChallengeResponse::from_record(row, false)),
+    ))
+}
+
+pub(crate) struct PreparedChallenge {
+    challenge: Challenge,
+    state: ChallengeStateInput,
+    position: i32,
+    kind: Value,
+    scoring: Value,
+    visibility: Value,
+    survey: Value,
+    answers: Vec<Value>,
+    hints: Vec<(i32, String, i64)>,
+    tags: Vec<String>,
+    max_attempts: Option<i32>,
+}
+
+impl PreparedChallenge {
+    pub(crate) fn new_record(
+        &self,
+        actor: kitsune_core::identity::UserId,
+        now: DateTime<Utc>,
+    ) -> NewChallenge<'_> {
+        NewChallenge {
+            id: self.challenge.id,
+            event_id: self.challenge.event_id,
+            created_by: actor,
+            name: &self.challenge.name,
+            category: &self.challenge.category,
+            description: &self.challenge.description,
+            kind: &self.kind,
+            state: challenge_state_key(self.state),
+            scoring: &self.scoring,
+            visibility: &self.visibility,
+            tags: &self.tags,
+            max_attempts: self.max_attempts,
+            writeups_enabled: self.challenge.writeups_enabled,
+            position: self.position,
+            survey: &self.survey,
+            answers: &self.answers,
+            hints: &self.hints,
+            now,
+        }
+    }
+}
+
+pub(crate) fn prepare_challenge(
+    event_id: EventId,
+    request: CreateChallengeRequest,
+) -> ApiResult<PreparedChallenge> {
     if request.description.len() > 200_000 || request.answers.len() > 32 || request.hints.len() > 64
     {
         return Err(ApiError::from(DomainError::LimitExceeded(
@@ -1061,7 +1127,7 @@ pub(crate) async fn create_challenge(
         .collect::<Vec<_>>();
     let challenge = Challenge {
         id,
-        event_id: EventId(event_id),
+        event_id,
         name: request.name.trim().to_owned(),
         category: request.category.trim().to_owned(),
         description: request.description.trim().to_owned(),
@@ -1104,54 +1170,34 @@ pub(crate) async fn create_challenge(
         .hints
         .iter()
         .map(|hint| {
-            (
-                i32::try_from(hint.id).unwrap_or(i32::MAX),
+            Ok((
+                i32::try_from(hint.id).map_err(|_| {
+                    ApiError::from(DomainError::Validation("hint ID is too large".into()))
+                })?,
                 hint.content.clone(),
                 hint.cost,
-            )
+            ))
         })
-        .collect::<Vec<_>>();
+        .collect::<ApiResult<Vec<_>>>()?;
     let tags = challenge.tags.iter().cloned().collect::<Vec<_>>();
     let max_attempts = challenge
         .max_attempts
         .map(i32::try_from)
         .transpose()
         .map_err(|_| ApiError::from(DomainError::Validation("max attempts is too large".into())))?;
-    let (row, envelope) = ResourceRepository::new(state.db.pool().clone())
-        .create_challenge(
-            actor.session.account.organization_id,
-            NewChallenge {
-                id: challenge.id,
-                event_id: challenge.event_id,
-                created_by: actor.session.account.user_id,
-                name: &challenge.name,
-                category: &challenge.category,
-                description: &challenge.description,
-                kind: &kind_json,
-                state: challenge_state_key(request.state),
-                scoring: &scoring_json,
-                visibility: &visibility_json,
-                tags: &tags,
-                max_attempts,
-                writeups_enabled: challenge.writeups_enabled,
-                position: request.position,
-                survey: &survey_json,
-                answers: &answers_json,
-                hints: &hint_rows,
-                now: Utc::now(),
-            },
-        )
-        .await
-        .map_err(ApiError::from)?;
-    state
-        .event_bus
-        .publish(envelope)
-        .await
-        .map_err(ApiError::from)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(ChallengeResponse::from_record(row, false)),
-    ))
+    Ok(PreparedChallenge {
+        challenge,
+        state: request.state,
+        position: request.position,
+        kind: kind_json,
+        scoring: scoring_json,
+        visibility: visibility_json,
+        survey: survey_json,
+        answers: answers_json,
+        hints: hint_rows,
+        tags,
+        max_attempts,
+    })
 }
 
 impl From<EventRecord> for EventResponse {

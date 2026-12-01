@@ -17,17 +17,15 @@ use thiserror::Error;
 
 use self::{
     git::GitRevision,
-    manifest::{
-        ChallengeManifest, Delivery, EventManifest, Managed, Membership, Pool, Readiness,
-        Verification,
-    },
+    manifest::{ChallengeManifest, Delivery, EventManifest, Managed, Membership, Pool, Readiness},
 };
 
-pub use self::manifest::Provider;
+pub use self::manifest::{Provider, Verification};
 
 const EVENT_MANIFEST: &str = "event.yml";
 const MAX_MANIFEST_BYTES: usize = 128 * 1024;
 const MAX_WORKLOAD_BYTES: usize = 1024 * 1024;
+const MAX_RELEASE_CHALLENGES: usize = 256;
 
 #[derive(Debug, Error)]
 pub enum ReleaseError {
@@ -76,6 +74,21 @@ pub struct ChallengeSource {
     inputs: BTreeMap<String, String>,
     #[serde(skip)]
     pool_policy: Vec<Pool>,
+    /// Validated content from the same pinned manifest as the release inputs.
+    #[serde(skip)]
+    pub content: ChallengeContent,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ChallengeContent {
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub attachments: Vec<String>,
+    pub hints: Vec<kitsune_core::challenge::Hint>,
+    pub scoring: kitsune_core::scoring::ScoringRule,
+    pub verification: Verification,
+    pub connection: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -107,11 +120,12 @@ impl ReleaseSource {
         let mut challenges = BTreeMap::new();
         for (index, membership) in event.challenges.iter().enumerate() {
             let path = &membership.manifest;
-            if !relative_path(path) || basename(path) != "challenge.yml" {
+            if !relative_path(path) || !matches!(basename(path), "challenge.yml" | "challenge.yaml")
+            {
                 return Err(ReleaseError::at(
                     EVENT_MANIFEST,
                     &format!("challenges[{index}].manifest"),
-                    "expected a repository-relative path to challenge.yml",
+                    "expected a repository-relative path to challenge.yml or challenge.yaml",
                 ));
             }
             let (document, blob) = revision.read_text(path, MAX_MANIFEST_BYTES)?;
@@ -161,6 +175,13 @@ impl ReleaseSource {
 fn validate_event(event: &EventManifest) -> Result<(), ReleaseError> {
     version(EVENT_MANIFEST, event.version)?;
     validate_window("", event.opens_at, event.retires_at)?;
+    if event.challenges.len() > MAX_RELEASE_CHALLENGES {
+        return Err(ReleaseError::at(
+            EVENT_MANIFEST,
+            "challenges",
+            format!("expected at most {MAX_RELEASE_CHALLENGES} challenges"),
+        ));
+    }
     let mut ids = BTreeSet::new();
     for (index, pool) in event.pools.iter().enumerate() {
         let field = |name: &str| format!("pools[{index}].{name}");
@@ -321,6 +342,19 @@ fn challenge_source(
         retires_at,
         inputs,
         pool_policy,
+        content: ChallengeContent {
+            name: challenge.name.clone(),
+            category: challenge.category.clone(),
+            description: challenge.description.clone(),
+            attachments: challenge.attachments.clone(),
+            hints: challenge.hints.clone(),
+            scoring: challenge.scoring.clone(),
+            verification: challenge.verification.clone(),
+            connection: match &challenge.delivery {
+                Delivery::External { connection } => Some(connection.clone()),
+                _ => None,
+            },
+        },
     })
 }
 
@@ -353,7 +387,7 @@ fn validate_managed(
         return Err(ReleaseError::at(
             path,
             "delivery.workload",
-            "workload must be separate from challenge.yml",
+            "workload must be separate from the challenge manifest",
         ));
     }
     let (document, blob) = revision

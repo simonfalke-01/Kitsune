@@ -219,6 +219,24 @@ fn validates_mixed_providers_from_commit_objects_and_detects_release_inputs() {
 }
 
 #[test]
+fn reads_yaml_extension_and_keeps_content_out_of_cli_projection() {
+    let repository = Repository::new();
+    repository.write(
+        "event.yml",
+        &EVENT.replace("relay/challenge.yml", "relay/challenge.yaml"),
+    );
+    repository.write("relay/challenge.yaml", RELAY);
+    let source = repository.validate(&repository.commit());
+    assert_eq!(
+        source.challenges["relay"].content.attachments,
+        ["relay.txt"]
+    );
+    assert_eq!(source.challenges["relay"].content.name, "Relay");
+    let report = serde_json::to_value(&source).expect("serialize report");
+    assert!(report["challenges"]["relay"].get("content").is_none());
+}
+
+#[test]
 fn resolves_only_the_named_local_branch_in_a_bare_repository() {
     let repository = Repository::new();
     let first = repository.commit();

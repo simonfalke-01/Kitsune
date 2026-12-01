@@ -30,10 +30,10 @@ external challenges.
 ```yaml
 version: 1
 challenges:
-  - manifest: paper-trail/challenge.yml
+  - manifest: paper-trail/challenge.yaml
 ```
 
-Put this declaration in `paper-trail/challenge.yml` and create
+Put this declaration in `paper-trail/challenge.yaml` and create
 `paper-trail/dispatch.txt` with the fictional dispatch that players read.
 This example names a secret as its verification input. The validator
 reads the name from Git and checks its syntax.
@@ -54,7 +54,7 @@ Commit the three files and run the validator from the source repository.
 Then revise the dispatch, commit that change, and compare the two commits.
 
 ```sh
-git add event.yml paper-trail/challenge.yml paper-trail/dispatch.txt
+git add event.yml paper-trail/challenge.yaml paper-trail/dispatch.txt
 git commit -m 'Add Paper Trail challenge'
 previous_commit=$(git rev-parse HEAD)
 kit challenge validate --commit "$previous_commit"
@@ -65,21 +65,106 @@ git commit -m 'Revise the Paper Trail dispatch'
 kit challenge validate --commit "$(git rev-parse HEAD)" --previous-commit "$previous_commit"
 ```
 
+## Configure a Git source
+
+Create the destination event in Kitsune and copy its UUID from
+`GET /api/v1/events`. Keep a local checkout or bare mirror of the same
+repository you pass to `kit challenge validate`. The API service account
+needs read access to its Git objects and refs, plus a Git version with
+`--no-lazy-fetch`. Configure a local branch name such as `release` or
+`release/stable` in the API's `kit.toml`.
+
+```toml
+[challenge_sources."018f42ca-7e30-7fc1-a67d-abcd12345678"]
+repository = "/srv/kitsune/challenges.git"
+branch = "release"
+```
+
+Use the **event UUID** as the quoted key. `repository` is a
+filesystem path to the Git root as seen by the API process. Prefer an
+absolute path. `branch` accepts local names under `refs/heads/`. For a remote repository,
+configure the path to its checkout or mirror. Update the mirror or checkout
+through your Git tooling before previewing a new release. For example, a
+bare mirror maintained by its operator can receive `git remote update`.
+The import reads committed objects and validates the same declarations as
+the CLI.
+
+### Supply exact answers to the API
+
+For `verification: { kind: secret, secret: PAPER_TRAIL_FLAG }`, set the
+following variable in the **API process** environment. Replace the answer
+with the private answer for your event.
+
+```dotenv
+KITSUNE_IMPORT_018F42CA7E307FC1A67DABCD12345678_PAPER_TRAIL_FLAG=replace-with-the-private-answer
+```
+
+The variable is `KITSUNE_IMPORT_` plus the event UUID in uppercase without
+hyphens, an underscore, and the exact secret name from YAML. The value must
+contain non-whitespace text and fit in 4096 bytes. Kitsune checks it as a
+case-sensitive exact answer, trims leading and trailing whitespace, and
+stores its digest. The preview reports an unconfigured answer by its
+reference name. `manual` and `instance_flag` need no exact answer variable.
+`delivery.secrets` lists workload requirements and is separate from answer
+configuration.
+
+### Mount a source in Compose
+
+Set `repository = "/challenge-source"` in the mounted `kit.toml`. The
+following override shows where to mount the file and the server-visible Git
+mirror, and how to pass the protected answer variables. Set the host paths
+to match your installation.
+
+```yaml
+services:
+  api:
+    working_dir: /data
+    env_file:
+      - /etc/kitsune/import.env
+    volumes:
+      - /etc/kitsune/kit.toml:/data/kit.toml:ro
+      - /srv/kitsune/challenges.git:/challenge-source:ro
+```
+
+The API image uses service UID `10001`. Give it read access to the mirror
+and have Git trust that exact path. For example, prepare a mirror owned by
+that UID, or set `safe.directory=/challenge-source` in the container's
+system Git configuration for a mirror you control. Apply the override with
+your existing deployment configuration. [Compose deployment](DEPLOYMENT.md#single-host-with-docker-compose)
+
+### Import through the API
+
+Use `GET /api/v1/events/{event_id}/challenge-import` to preview the branch
+and its exact commit. Send that commit to `POST` on the same path. Both
+operations require `challenge_manage`. A changed branch returns `409`
+and requires a new preview. Already imported source IDs are skipped.
+Import creates all new records in one transaction. Correct blocked entries
+before trying again. [Git import request fields](API_OPTIONS.md#import-challenges-from-git)
+
+Imported records default to draft. You can request publication for new
+content and external challenges. Managed workloads and plugin scoring
+always import as drafts. The import records the pinned commit and manifest
+path. Attachment files remain in Git, so link any player downloads from
+organizer-controlled hosting. Import preserves existing records on retry
+or when a newer commit has a previously imported ID. It leaves changes,
+retirement, workload deployment, and attachment delivery to their release
+workflows.
+
 ## Event manifest fields
 
-Put `event.yml` at the repository root. Each member points to a `challenge.yml`
-in the repository. A member can narrow the event's opening and retirement
+Put `event.yml` at the repository root. Each member points to a `challenge.yml` or
+`challenge.yaml` in the repository. A member can narrow the event's opening and retirement
 window by setting its own `opens_at` or `retires_at`. Runtime pools declare the
 provider they serve. Each managed challenge must have at least one enabled
 pool with a matching provider. Times are RFC 3339 strings with an offset, such
 as `2026-12-05T10:00:00Z`. When both times are set, retirement follows opening.
 
-| `event.yml` field        | Required | Accepted value                                                                                                                                                                                                            |
-| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`                | Yes      | Integer `1`                                                                                                                                                                                                               |
-| `opens_at`, `retires_at` | No       | Timestamp or `null`. Omit to leave that bound unset                                                                                                                                                                       |
-| `challenges`             | Yes      | Array of membership objects. Each has a required `manifest` path from the Git root and optional `opens_at` and `retires_at`. Omitted member dates inherit the event bounds. An override must stay inside the event window |
-| `pools`                  | No       | Array of runtime pool objects. Defaults to `[]`                                                                                                                                                                           |
+| `event.yml` field        | Required | Accepted value                                                                                                                                                                                                                      |
+| ------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                | Yes      | Integer `1`                                                                                                                                                                                                                         |
+| `opens_at`, `retires_at` | No       | Timestamp or `null`. Omit to leave that bound unset                                                                                                                                                                                 |
+| `challenges`             | Yes      | Array of up to 256 membership objects. Each has a required `manifest` path from the Git root and optional `opens_at` and `retires_at`. Omitted member dates inherit the event bounds. An override must stay inside the event window |
+| `pools`                  | No       | Array of runtime pool objects. Defaults to `[]`                                                                                                                                                                                     |
 
 Each pool requires a unique `id`, a `provider` (`docker`, `podman`,
 `kubernetes`, or `nomad`), an `enabled` Boolean, and nonnegative integer
@@ -105,8 +190,8 @@ challenges:
 
 ## Challenge manifest fields
 
-Put each challenge in its own directory and list its manifest under
-`challenges` in `event.yml`. Both manifests use a single UTF-8 YAML mapping
+Put each challenge in its own directory and list its `challenge.yml` or
+`challenge.yaml` under `challenges` in `event.yml`. Both manifests use a single UTF-8 YAML mapping
 up to 128 KiB. The validator rejects unknown manifest-level keys, YAML aliases,
 anchors, and explicit tags. Keep application settings such as `state`,
 `tags`, `answers`, and `max_attempts` in the web editor or API.
@@ -193,8 +278,8 @@ delivery:
   secrets: [RELAY_KEY]
 ```
 
-Workload and attachment paths are relative to `challenge.yml`. The build
-context is relative to `challenge.yml` and a context of `.` uses the challenge
+Workload and attachment paths are relative to the challenge manifest. The build
+context is relative to the challenge manifest and a context of `.` uses the challenge
 directory. The Dockerfile path is relative to that context. Use protected
 secret names such as `RELAY_KEY`. A fixed answer can reference a protected
 secret with `verification: { kind: secret, secret: RELAY_FLAG }`.

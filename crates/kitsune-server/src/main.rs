@@ -1,5 +1,7 @@
 //! Kitsune dependency composition and server process.
 
+mod challenge_source;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
@@ -48,6 +50,7 @@ struct ServerConfig {
     nats_url: Option<SecretString>,
     nats_namespace: String,
     smtp: Option<SmtpConfig>,
+    challenge_sources: BTreeMap<uuid::Uuid, challenge_source::GitSourceConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -86,6 +89,7 @@ impl Default for ServerConfig {
             nats_url: None,
             nats_namespace: "kitsune".into(),
             smtp: None,
+            challenge_sources: BTreeMap::new(),
         }
     }
 }
@@ -209,7 +213,8 @@ async fn main() -> Result<()> {
     )
     .with_oidc(oidc, features.external_auth, public_origin)
     .with_passkeys(passkeys)
-    .with_saml(saml);
+    .with_saml(saml)
+    .with_challenge_sources(challenge_source::loaders(config.challenge_sources));
     if features.plugins {
         let plugins = PluginHost::new(PluginTrustStore::default(), PluginBudgets::default())
             .context("initialize Component Model plugin host")?;
