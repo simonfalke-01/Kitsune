@@ -2,14 +2,17 @@
 
 import { useState } from 'react';
 
-import { useEvent } from '../../../event-context';
-import { useSession } from '../../../session-context';
-import { ChallengeEditor } from './challenge-editor';
+import { PageHeader } from '@/components/layout/page-header';
 import {
   Alert,
+  AuthoredContent,
   Button,
   ButtonLink,
   EmptyState,
+  SearchField,
+  Select,
+  Skeleton,
+  StatusIndicator,
   Table,
   TableBody,
   TableCell,
@@ -17,31 +20,80 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui';
-import { PageHeader } from '@/components/layout/page-header';
-import { scoreLabel } from '@/lib/admin-challenges';
+import { eventStateLabel } from '@/lib/admin-events';
+import {
+  challengeKindLabels,
+  challengeStateLabel,
+  challengeStateLabels,
+  challengeStateValues,
+  scoreLabel
+} from '@/lib/admin-challenges';
+import type { ChallengeSummary } from '@/lib/api/client';
+
+import { useEvent } from '../../../event-context';
+import { useSession } from '../../../session-context';
+import { ChallengeEditor } from './challenge-editor';
+import { ChallengeImportDialog } from './challenge-import-dialog';
+
+const stateOptions = [
+  { id: 'all', label: 'All states' },
+  ...challengeStateValues.map((id) => ({ id, label: challengeStateLabels[id] }))
+];
+
+function ChallengeDetails({ challenge }: { challenge: ChallengeSummary }) {
+  return (
+    <section
+      aria-labelledby="challenge-detail-heading"
+      className="grid min-w-0 content-start gap-6"
+    >
+      <div className="grid gap-3">
+        <p className="m-0 text-sm text-text-muted">{challenge.category}</p>
+        <h2
+          className="m-0 font-display text-xl font-semibold tracking-tight wrap-anywhere"
+          id="challenge-detail-heading"
+        >
+          {challenge.name}
+        </h2>
+        <div>
+          <ButtonLink
+            href={`/challenges?challenge=${encodeURIComponent(challenge.id)}`}
+            size="small"
+            tone="secondary"
+          >
+            Player preview
+          </ButtonLink>
+        </div>
+      </div>
+      {challenge.description ? (
+        <AuthoredContent className="min-w-0 wrap-anywhere" content={challenge.description} />
+      ) : null}
+      <dl className="m-0 flex flex-wrap gap-x-6 gap-y-3 border-t border-border-subtle pt-4 text-sm">
+        <div className="min-w-0">
+          <dt className="text-text-muted">Verification</dt>
+          <dd className="m-0">{challengeKindLabels[challenge.kind.type]}</dd>
+        </div>
+        <div>
+          <dt className="text-text-muted">Attempt limit</dt>
+          <dd className="m-0 tabular-nums">{challenge.max_attempts ?? 'Unlimited'}</dd>
+        </div>
+        <div>
+          <dt className="text-text-muted">Position</dt>
+          <dd className="m-0 tabular-nums">{challenge.position}</dd>
+        </div>
+        {challenge.tags.length > 0 ? (
+          <div className="w-full min-w-0">
+            <dt className="text-text-muted">Tags</dt>
+            <dd className="m-0 wrap-anywhere">{challenge.tags.join(', ')}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </section>
+  );
+}
 
 export function ChallengeAdminView() {
-  const { challenges, error, isLoading, refreshChallenges, selectedEvent } = useEvent();
+  const { selectedEvent } = useEvent();
   const { can } = useSession();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [discardRequested, setDiscardRequested] = useState(false);
-  const [editorDirty, setEditorDirty] = useState(false);
-  const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(
-    challenges[0]?.id ?? null
-  );
-  const selectedChallenge =
-    challenges.find((challenge) => challenge.id === selectedChallengeId) ?? challenges[0] ?? null;
-  const nextPosition =
-    challenges.reduce((maximum, challenge) => Math.max(maximum, challenge.position), -1) + 1;
-
-  const requestEditorClose = () => {
-    if (editorDirty) {
-      setDiscardRequested(true);
-      return;
-    }
-
-    setCreateOpen(false);
-  };
 
   if (!can('challenge_manage')) {
     return (
@@ -51,208 +103,204 @@ export function ChallengeAdminView() {
 
   if (!selectedEvent) {
     return (
-      <EmptyState
-        description="Choose an event from the event switcher before authoring challenges."
-        title="No event selected"
-      />
+      <EmptyState description="Choose an event from the navigation." title="No event selected" />
     );
   }
 
+  return <EventChallengeCatalog eventId={selectedEvent.id} key={selectedEvent.id} />;
+}
+
+function EventChallengeCatalog({ eventId }: { eventId: string }) {
+  const { challenges, error, isLoading, refreshChallenges, selectedEvent } = useEvent();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [restoreCreateFocus, setRestoreCreateFocus] = useState(false);
+  const [discardRequested, setDiscardRequested] = useState(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [state, setState] = useState('all');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const busy = isLoading || isRefreshing;
+  const search = query.trim().toLocaleLowerCase();
+  const filtered = challenges.filter(
+    (challenge) =>
+      (state === 'all' || challenge.state === state) &&
+      [challenge.name, challenge.category, ...challenge.tags].some((value) =>
+        value.toLocaleLowerCase().includes(search)
+      )
+  );
+  const selected = filtered.find((challenge) => challenge.id === selectedId) ?? filtered[0];
+  const nextPosition =
+    challenges.reduce((maximum, challenge) => Math.max(maximum, challenge.position), -1) + 1;
+
+  async function refreshCatalog() {
+    setIsRefreshing(true);
+    try {
+      await refreshChallenges();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }
+
+  function closeEditor() {
+    setDiscardRequested(false);
+    setEditorDirty(false);
+    setRestoreCreateFocus(true);
+    setCreateOpen(false);
+  }
+
+  function requestEditorClose() {
+    if (editorDirty) {
+      setDiscardRequested(true);
+      return;
+    }
+    closeEditor();
+  }
+
   return (
-    <div aria-busy={isLoading} className="grid gap-8">
+    <div className="grid min-w-0 gap-8">
       <PageHeader
         actions={
-          <>
+          createOpen ? undefined : (
+            <>
+              <ChallengeImportDialog eventId={eventId} onImported={refreshCatalog} />
+              <Button
+                autoFocus={restoreCreateFocus}
+                onPress={() => {
+                  setRestoreCreateFocus(false);
+                  setCreateOpen(true);
+                }}
+              >
+                Create challenge
+              </Button>
+            </>
+          )
+        }
+        meta={
+          selectedEvent ? (
+            <>
+              <span className="wrap-anywhere">{selectedEvent.name}</span>
+              <StatusIndicator
+                label={eventStateLabel(selectedEvent.state)}
+                tone={selectedEvent.state === 'live' ? 'success' : 'neutral'}
+              />
+            </>
+          ) : null
+        }
+        title={createOpen ? 'Create challenge' : 'Challenges'}
+      />
+
+      {createOpen ? (
+        <section aria-label="Challenge editor" className="min-w-0 max-w-detail">
+          <ChallengeEditor
+            challenges={challenges}
+            discardRequested={discardRequested}
+            nextPosition={nextPosition}
+            onDiscard={closeEditor}
+            onDone={closeEditor}
+            onDirtyChange={setEditorDirty}
+            onKeepEditing={() => setDiscardRequested(false)}
+            onRequestClose={requestEditorClose}
+          />
+        </section>
+      ) : (
+        <div aria-busy={busy} className="grid min-w-0 gap-6">
+          <div className="flex flex-wrap items-end gap-3">
+            <SearchField
+              className="min-w-0 flex-1"
+              label="Find challenges"
+              labelHidden
+              onChange={setQuery}
+              placeholder="Name, category, or tag"
+              value={query}
+            />
+            <Select
+              label="Challenge state"
+              labelVisibility="hidden"
+              onSelectionChange={(key) => setState(String(key))}
+              options={stateOptions}
+              selectedKey={state}
+            />
             <Button
-              isLoading={isLoading}
+              isLoading={busy}
               onPress={() => {
-                void refreshChallenges();
+                void refreshCatalog();
               }}
               tone="quiet"
             >
               Refresh
             </Button>
-            <Button
-              onPress={() => {
-                if (createOpen) {
-                  requestEditorClose();
-                  return;
-                }
-
-                setDiscardRequested(false);
-                setEditorDirty(false);
-                setCreateOpen(true);
-              }}
-              tone={createOpen ? 'secondary' : 'primary'}
-            >
-              {createOpen ? 'Return to inventory' : 'Create challenge'}
-            </Button>
-          </>
-        }
-        meta={
-          <>
-            <span>{selectedEvent.name}</span>
-            <span className="tabular-nums">
-              {challenges.length} {challenges.length === 1 ? 'challenge' : 'challenges'}
-            </span>
-          </>
-        }
-        title="Challenges"
-      />
-
-      {createOpen ? (
-        <section aria-labelledby="create-challenge-heading" className="grid gap-6">
-          <h2
-            className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-            id="create-challenge-heading"
-          >
-            Create challenge
-          </h2>
-          <ChallengeEditor
-            challenges={challenges}
-            discardRequested={discardRequested}
-            nextPosition={nextPosition}
-            onDiscard={() => {
-              setDiscardRequested(false);
-              setEditorDirty(false);
-              setCreateOpen(false);
-            }}
-            onDone={() => {
-              setDiscardRequested(false);
-              setEditorDirty(false);
-              setCreateOpen(false);
-            }}
-            onDirtyChange={setEditorDirty}
-            onKeepEditing={() => {
-              setDiscardRequested(false);
-            }}
-            onRequestClose={requestEditorClose}
-          />
-        </section>
-      ) : isLoading ? (
-        <Alert title="Refreshing challenge inventory." tone="info" />
-      ) : error ? (
-        <Alert
-          actions={
-            <Button
-              isLoading={isLoading}
-              onPress={() => {
-                void refreshChallenges();
-              }}
-              size="small"
-              tone="secondary"
-            >
-              Retry
-            </Button>
-          }
-          title={error}
-          tone="danger"
-        />
-      ) : challenges.length === 0 ? (
-        <EmptyState
-          description="Create the first challenge for this event."
-          title="No challenges"
-        />
-      ) : (
-        <div className="grid gap-8">
-          <Table
-            aria-label="Challenges"
-            disallowEmptySelection
-            onSelectionChange={(keys) => {
-              if (keys === 'all') {
-                return;
-              }
-
-              const [id] = keys;
-
-              if (typeof id === 'string') {
-                setSelectedChallengeId(id);
-              }
-            }}
-            selectedKeys={selectedChallenge ? [selectedChallenge.id] : []}
-            selectionBehavior="replace"
-            selectionMode="single"
-          >
-            <TableHeader>
-              <TableColumn isRowHeader>Name</TableColumn>
-              <TableColumn>Category</TableColumn>
-              <TableColumn className="text-right">Points</TableColumn>
-              <TableColumn>State</TableColumn>
-              <TableColumn className="w-0">
-                <span className="sr-only">Actions</span>
-              </TableColumn>
-            </TableHeader>
-            <TableBody emptyState="No challenges yet">
-              {challenges.map((challenge) => (
-                <TableRow id={challenge.id} key={challenge.id}>
-                  <TableCell>{challenge.name}</TableCell>
-                  <TableCell className="text-text-muted">{challenge.category}</TableCell>
-                  <TableCell className="text-right">{scoreLabel(challenge)}</TableCell>
-                  <TableCell className="text-text-muted">{challenge.state}</TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1 whitespace-nowrap">
-                      <ButtonLink
-                        href={`/challenges?challenge=${encodeURIComponent(challenge.id)}`}
-                        size="small"
-                        tone="quiet"
-                      >
-                        Player preview
-                      </ButtonLink>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-
-          {selectedChallenge ? (
-            <section
-              aria-labelledby="challenge-detail-heading"
-              className="grid content-start gap-6"
-            >
-              <div className="grid gap-2">
-                <h2
-                  className="m-0 font-display text-xl font-semibold tracking-tight text-text"
-                  id="challenge-detail-heading"
+          </div>
+          {error ? <Alert title={error} tone="danger" /> : null}
+          {busy && challenges.length === 0 ? (
+            <div aria-label="Loading challenges" className="grid gap-3" role="status">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : challenges.length === 0 ? (
+            error ? null : (
+              <EmptyState
+                title="No challenges"
+                description="Create a challenge or import one from Git."
+              />
+            )
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              action={
+                <Button
+                  onPress={() => {
+                    setQuery('');
+                    setState('all');
+                  }}
+                  tone="secondary"
                 >
-                  {selectedChallenge.name}
-                </h2>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-muted">
-                  <span>{selectedChallenge.category}</span>
-                  <span className="tabular-nums">{scoreLabel(selectedChallenge)}</span>
-                </div>
-              </div>
-
-              <p className="m-0 max-w-prose whitespace-pre-line text-base text-text-muted">
-                {selectedChallenge.description}
-              </p>
-
-              <dl className="m-0 grid gap-4 sm:grid-cols-3">
-                <div className="grid gap-1">
-                  <dt className="text-xs font-semibold text-text-muted">Kind</dt>
-                  <dd className="m-0 text-sm tabular-nums text-text-muted">
-                    {selectedChallenge.kind.type}
-                  </dd>
-                </div>
-                <div className="grid gap-1">
-                  <dt className="text-xs font-semibold text-text-muted">Position</dt>
-                  <dd className="m-0 text-sm tabular-nums text-text-muted">
-                    {selectedChallenge.position}
-                  </dd>
-                </div>
-                <div className="grid gap-1">
-                  <dt className="text-xs font-semibold text-text-muted">Attempts</dt>
-                  <dd className="m-0 text-sm tabular-nums text-text-muted">
-                    {selectedChallenge.max_attempts ?? 'Unlimited'}
-                  </dd>
-                </div>
-              </dl>
-
-              {selectedChallenge.tags.length > 0 ? (
-                <p className="m-0 text-sm text-text-muted">{selectedChallenge.tags.join(', ')}</p>
-              ) : null}
-            </section>
-          ) : null}
+                  Clear filters
+                </Button>
+              }
+              title="No matching challenges"
+            />
+          ) : (
+            <div className="grid min-w-0 items-start gap-8 xl:grid-cols-2 xl:gap-12">
+              <Table
+                aria-label="Challenge catalog"
+                className="table-fixed"
+                disallowEmptySelection
+                onSelectionChange={(keys) => {
+                  if (keys === 'all') return;
+                  const [id] = keys;
+                  if (typeof id === 'string') setSelectedId(id);
+                }}
+                selectedKeys={selected ? [selected.id] : []}
+                selectionBehavior="replace"
+                selectionMode="single"
+                wrapperClassName="max-h-challenge-catalog overflow-y-auto"
+                wrapperLabel="Scroll challenge catalog"
+              >
+                <TableHeader className="sticky top-0 z-sticky">
+                  <TableColumn isRowHeader>Challenge</TableColumn>
+                  <TableColumn className="w-24 text-right">Points</TableColumn>
+                  <TableColumn className="w-24">State</TableColumn>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((challenge) => (
+                    <TableRow id={challenge.id} key={challenge.id} textValue={challenge.name}>
+                      <TableCell className="wrap-anywhere">
+                        <span className="block font-medium">{challenge.name}</span>
+                        <span className="block text-xs text-text-muted">{challenge.category}</span>
+                      </TableCell>
+                      <TableCell className="text-right text-text-muted wrap-anywhere">
+                        {scoreLabel(challenge)}
+                      </TableCell>
+                      <TableCell className="text-xs text-text-muted">
+                        {challengeStateLabel(challenge.state)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {selected ? <ChallengeDetails challenge={selected} /> : null}
+            </div>
+          )}
         </div>
       )}
     </div>

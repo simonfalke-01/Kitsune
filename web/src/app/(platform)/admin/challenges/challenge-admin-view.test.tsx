@@ -6,6 +6,7 @@ import type { ChallengeSummary } from '@/lib/api/client';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
+  post: vi.fn(),
   refreshChallenges: vi.fn(),
   state: {
     challenges: [] as ChallengeSummary[],
@@ -22,7 +23,8 @@ vi.mock('../../../event-context', () => ({
     refreshChallenges: mocks.refreshChallenges,
     selectedEvent: {
       id: 'event-a',
-      name: 'Finals'
+      name: 'Finals',
+      state: 'live'
     }
   })
 }));
@@ -39,7 +41,7 @@ vi.mock('../../../session-context', () => ({
 vi.mock('@/lib/api/client', () => ({
   api: {
     GET: mocks.get,
-    POST: vi.fn()
+    POST: mocks.post
   },
   errorMessage: (_error: unknown, fallback: string) => fallback
 }));
@@ -85,6 +87,7 @@ const uploadRiddle = challengeFixture({
 describe('ChallengeAdminView', () => {
   beforeEach(() => {
     mocks.get.mockReset();
+    mocks.post.mockReset();
     mocks.refreshChallenges.mockReset();
     mocks.get.mockResolvedValue({ data: [] });
     mocks.state.challenges = [];
@@ -92,13 +95,14 @@ describe('ChallengeAdminView', () => {
     mocks.state.isLoading = false;
   });
 
-  it('renders the rail-titled header with event facts and no pending-action chrome', () => {
+  it('shows the event phase and authoring actions', () => {
     mocks.state.challenges = [headerMaze, uploadRiddle];
     render(<ChallengeAdminView />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Challenges' })).toBeVisible();
     expect(screen.getByText('Finals')).toBeVisible();
-    expect(screen.getByText('2 challenges')).toBeVisible();
+    expect(screen.getByText('Live')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Import from Git' })).toBeVisible();
     expect(screen.queryByText('Edit API pending')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
@@ -110,17 +114,20 @@ describe('ChallengeAdminView', () => {
 
     const rows = screen.getAllByRole('row');
     expect(rows).toHaveLength(3);
-    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Challenge' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Points' })).toBeVisible();
-    expect(screen.getAllByRole('link', { name: 'Player preview' })).toHaveLength(2);
-    expect(screen.getAllByText('100 points')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Player preview' })).toHaveAttribute(
+      'href',
+      '/challenges?challenge=challenge-1'
+    );
+    expect(screen.getByText('100')).toBeVisible();
     expect(screen.getByText('500 to 100')).toBeVisible();
-    expect(screen.getByText('published')).toBeVisible();
-    expect(screen.getByText('draft')).toBeVisible();
+    expect(screen.getByText('Published')).toBeVisible();
+    expect(screen.getByText('Draft')).toBeVisible();
 
     expect(screen.getByRole('heading', { name: 'Header maze' })).toBeVisible();
     expect(screen.getByText('Inspect the proxy chain.')).toBeVisible();
-    expect(screen.getByText('static_flag')).toBeVisible();
+    expect(screen.getByText('Static flag')).toBeVisible();
     expect(screen.getByText('web, proxy')).toBeVisible();
 
     const selectedRow = rows[2];
@@ -133,7 +140,7 @@ describe('ChallengeAdminView', () => {
       expect(screen.getByRole('heading', { name: 'Upload riddle' })).toBeVisible();
     });
     expect(screen.getByText('Pwn the service.')).toBeVisible();
-    expect(screen.getByText('remote_service')).toBeVisible();
+    expect(screen.getByText('Remote service')).toBeVisible();
     expect(screen.getByText('5')).toBeVisible();
   });
 
@@ -142,8 +149,51 @@ describe('ChallengeAdminView', () => {
     render(<ChallengeAdminView />);
 
     expect(screen.getByText('Challenges could not be loaded.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(mocks.refreshChallenges).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters the catalog and keeps the active preview aligned with the results', () => {
+    mocks.state.challenges = [headerMaze, uploadRiddle];
+    render(<ChallengeAdminView />);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find challenges' }), {
+      target: { value: 'proxy' }
+    });
+    expect(screen.queryByText('Upload riddle')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Header maze' })).toBeVisible();
+  });
+
+  it('imports the reviewed commit and refreshes the catalog', async () => {
+    const commit = '1234567890abcdef1234567890abcdef12345678';
+    mocks.get.mockResolvedValue({
+      data: {
+        branch: 'release',
+        commit,
+        challenges: [
+          {
+            source_id: 'first-flag',
+            name: 'First flag',
+            manifest: 'warmup/challenge.yaml',
+            status: 'new',
+            delivery: 'content',
+            attachment_count: 0
+          }
+        ]
+      }
+    });
+    mocks.post.mockResolvedValue({ data: { imported: 1, skipped: 0, commit } });
+    render(<ChallengeAdminView />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Git' }));
+    const importButton = await screen.findByRole('button', { name: 'Import 1 challenge' });
+    expect(screen.getByText('warmup/challenge.yaml')).toBeVisible();
+    fireEvent.click(importButton);
+    await waitFor(() => expect(mocks.refreshChallenges).toHaveBeenCalledTimes(1));
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/events/{event_id}/challenge-import',
+      expect.objectContaining({ body: { commit, publish: false } })
+    );
   });
 
   it('protects a dirty create draft before returning to inventory', async () => {

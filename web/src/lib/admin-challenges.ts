@@ -23,6 +23,30 @@ export const challengeStateValues = [
   'archived'
 ] as const;
 
+export const challengeStateLabels: Record<(typeof challengeStateValues)[number], string> = {
+  draft: 'Draft',
+  testing: 'Testing',
+  scheduled: 'Scheduled',
+  published: 'Published',
+  hidden: 'Hidden',
+  archived: 'Archived'
+};
+
+export const challengeKindLabels: Record<(typeof challengeKindValues)[number], string> = {
+  static_flag: 'Static flag',
+  multiple_choice: 'Multiple choice',
+  dynamic_instance: 'Dynamic instance',
+  file_backed: 'File backed',
+  remote_service: 'Remote service',
+  manual_verification: 'Manual verification',
+  plugin: 'Plugin'
+};
+
+export function challengeStateLabel(state: string): string {
+  const known = challengeStateValues.find((value) => value === state);
+  return known ? challengeStateLabels[known] : 'Unknown';
+}
+
 export type ChallengeEditorSection =
   'basics' | 'behavior' | 'scoring' | 'extras' | 'visibility' | 'review';
 
@@ -497,12 +521,12 @@ export function toCreateChallengeInput(values: ChallengeEditorValues): CreateCha
 
 export function scoreLabel(challenge: ChallengeSummary): string {
   if (challenge.scoring.kind === 'static') {
-    return `${challenge.scoring.points} points`;
+    return String(challenge.scoring.points);
   }
 
   if (challenge.scoring.kind === 'dynamic') {
     return `${challenge.scoring.initial} to ${challenge.scoring.minimum}`;
   }
 
-  return challenge.scoring.strategy;
+  return 'Plugin';
 }

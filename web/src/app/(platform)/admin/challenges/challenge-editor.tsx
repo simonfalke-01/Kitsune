@@ -26,6 +26,9 @@ import {
 } from '@/components/ui';
 import {
   challengeEditorSchema,
+  challengeKindLabels,
+  challengeStateLabels,
+  challengeStateValues,
   defaultChallengeEditorValues,
   toCreateChallengeInput,
   validateChallengeEditor,
@@ -44,49 +47,42 @@ const sectionLabels: Record<ChallengeEditorSection, string> = {
   review: 'Review'
 };
 
-const stateOptions = [
-  { id: 'draft', label: 'Draft' },
-  { id: 'testing', label: 'Testing' },
-  { id: 'scheduled', label: 'Scheduled' },
-  { id: 'published', label: 'Published' },
-  { id: 'hidden', label: 'Hidden' },
-  { id: 'archived', label: 'Archived' }
-] as const;
+const stateOptions = challengeStateValues.map((id) => ({ id, label: challengeStateLabels[id] }));
 
 const kindOptions = [
   {
     description: 'Text or regular-expression answers.',
-    label: 'Static flag',
+    label: challengeKindLabels.static_flag,
     value: 'static_flag'
   },
   {
     description: 'Declared choices with one or more accepted selections.',
-    label: 'Multiple choice',
+    label: challengeKindLabels.multiple_choice,
     value: 'multiple_choice'
   },
   {
     description: 'Identity-specific service issued from a template.',
-    label: 'Dynamic instance',
+    label: challengeKindLabels.dynamic_instance,
     value: 'dynamic_instance'
   },
   {
     description: 'A downloadable artifact with text or regular-expression answers.',
-    label: 'File backed',
+    label: challengeKindLabels.file_backed,
     value: 'file_backed'
   },
   {
     description: 'An organizer-managed TCP or HTTP service.',
-    label: 'Remote service',
+    label: challengeKindLabels.remote_service,
     value: 'remote_service'
   },
   {
     description: 'Evidence enters the organizer review queue.',
-    label: 'Manual verification',
+    label: challengeKindLabels.manual_verification,
     value: 'manual_verification'
   },
   {
     description: 'Behavior and verification supplied by a registered plugin.',
-    label: 'Plugin',
+    label: challengeKindLabels.plugin,
     value: 'plugin'
   }
 ] as const;
@@ -453,10 +449,6 @@ export function ChallengeEditor({
 
         <TabsPanel id="basics">
           <div className="grid gap-6">
-            <SectionHeading
-              description="Identity, board placement, lifecycle and player submission limits."
-              title="Basics"
-            />
             <Controller
               control={control}
               name="name"
@@ -589,10 +581,6 @@ export function ChallengeEditor({
 
         <TabsPanel id="behavior">
           <div className="grid gap-6">
-            <SectionHeading
-              description="Challenge delivery and the verifier contract used for submissions."
-              title="Behavior and answers"
-            />
             <Controller
               control={control}
               name="kind"
@@ -943,10 +931,6 @@ export function ChallengeEditor({
 
         <TabsPanel id="scoring">
           <div className="grid gap-6">
-            <SectionHeading
-              description="Choose a built-in solve value or a registered scoring strategy."
-              title="Scoring"
-            />
             <Controller
               control={control}
               name="scoring_kind"
@@ -1459,16 +1443,8 @@ export function ChallengeEditor({
 
         <TabsPanel id="review">
           <div className="grid gap-6">
-            <SectionHeading
-              description="Resolve validation findings, then inspect the exact create request."
-              title="Review"
-            />
             {issues.length === 0 ? (
-              <Alert
-                description="The create request is ready to submit."
-                title="Validation passed"
-                tone="success"
-              />
+              <Alert title="Validation passed" tone="success" />
             ) : (
               <Alert
                 actions={

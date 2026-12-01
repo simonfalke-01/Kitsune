@@ -121,7 +121,18 @@ answer rules. Use it privately. After **Create challenge**, test
 the prompt and intended answer, one incorrect answer, any hint charge,
 and the scoreboard from a separate participant account.
 
-For challenges authored in Git, validate the exact release commit and
-inspect its difference from the last release. The CLI checks content,
-external connections, and declarations for managed delivery.
-[Validate a challenge release](CHALLENGE_RELEASES.md)
+## Import challenges in the admin catalog
+
+Open **Admin → Challenges** for the destination event and choose
+**Import from Git**. The dialog shows the configured branch, the commit
+being reviewed, and which challenge IDs are new, already imported, or
+blocked. Click **Refresh preview** after updating the configured branch
+or fixing a blocked entry. [Configure the Git source](CHALLENGE_RELEASES.md#configure-a-git-source)
+
+Click **Import challenges** to add the new IDs as drafts. To make eligible
+content and external challenges player-visible on their manifest schedule,
+select **Publish eligible challenges on import** before confirming. Managed
+workloads and plugin-scored challenges stay drafts. Import preserves
+existing records, including drafts. To check the result, search the catalog
+by name, category, or tag and filter by lifecycle state. Select a row to
+inspect its Markdown prompt or open **Player preview**.

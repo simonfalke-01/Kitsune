@@ -573,6 +573,8 @@
   --spacing-chart: 20rem;
   --spacing-chart-compact: 11rem;
   --spacing-challenge-list-header: calc(var(--spacing) * 12 + var(--spacing) * 16);
+  /* Keep the inspector close to the catalog when the two regions stack. */
+  --spacing-challenge-catalog: 50dvh;
   --spacing-collapsed-rail: 4rem;
   --spacing-effect-frame: calc(var(--spacing) + var(--spacing-rail));
   --spacing-optical: 0.0625rem;
