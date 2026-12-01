@@ -244,7 +244,8 @@ notification/page content.
 
 - [improve] Native Jeopardy, KotH, A&D, and workshop modes behind `GameMode`.
 - [improve] Per-player/team instances and A&D vulnboxes through Kubernetes,
-  Docker/Podman, and Nomad adapters.
+  Docker/Podman, and Nomad, with Git-versioned provider selection and native
+  Kubernetes YAML, Compose YAML, or `nomad.hcl` workload definitions.
 - [improve] Automatic tick flags, checker/SLA execution, attack validation, and
   live three-part A&D scores.
 - [improve] Native visual typed automation DAG with safe actions, dry-run,

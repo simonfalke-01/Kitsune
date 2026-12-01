@@ -4,8 +4,8 @@
 
 Kitsune is a Cargo and pnpm monorepo. `kitsune-server` composes stateless Axum
 API nodes. PostgreSQL is the authoritative store. Lean mode uses bounded local
-adapters for cache, events, files, sessions, and notifications; full mode can
-select Redis, NATS JetStream, S3, SMTP, and an orchestrator independently.
+adapters for cache, events, files, sessions, and notifications. Full mode can
+select Redis, NATS JetStream, S3, SMTP, and challenge orchestration independently.
 
 Domain code in `kitsune-core` owns invariants and deterministic engines. It has
 no dependency on HTTP, SQL, or a container runtime. Every accepted state change
@@ -20,8 +20,9 @@ couple to command handlers.
 - `kitsune-db`: SQLx PostgreSQL implementation and embedded migrations.
 - `kitsune-automation`: local/NATS event buses, typed DAG executor, signed and
   retried webhooks, and SSRF policy.
-- `kitsune-orchestrator`: Kubernetes, Docker/Podman, and Nomad adapters behind
-  the resource- and network-aware `Orchestrator` contract.
+- `kitsune-orchestrator`: Kitsune's challenge lifecycle worker with Kubernetes,
+  Docker/Podman, and Nomad adapters. Kitsune owns lease state and admission.
+  The selected adapter runs the workload from its validated native definition.
 - `kitsune-plugins`: Wasmtime Component Model host, capability grants, resource
   budgets, manifests, registry, and theme packs.
 - `kitsune-integrations`: CTFd/ctfcli interchange, Discord, S3, SMTP, and
@@ -122,14 +123,23 @@ review projection decrypts in memory. Acceptance locks the challenge and pending
 submission in the same order as automatic solves, then reuses the deterministic
 solve, first-blood, score-ledger, audit, and outbox path.
 
+Managed challenges declare delivery, provider, native workload file, and build
+inputs in `challenge.yml`. A challenge can use Compose YAML with Docker/Podman,
+Kubernetes workload YAML with Kubernetes, or `nomad.hcl` with Nomad. The event
+supplies compatible runtime pools. The release pipeline validates the chosen
+definition against pool policy and pins the source revision, provider, workload
+definition, and image digests. Kitsune previews the release on its target
+provider and uses the tested release for event-shared stacks and on-demand
+leases. Each lease records its assigned pool for retries and cleanup.
+
 Dynamic challenge instances bind to exactly one event competitor with a
 null-safe active-lease uniqueness constraint. Issued high-entropy flags are
 represented in PostgreSQL only by fixed-length SHA-256 digests and a monotonic
 generation. Submission resolves the authoritative user/team competitor and
 constant-time verifies against its unexpired ready or unhealthy lease inside
 the same challenge transaction used for solve and score writes. Provisioning
-and rotation remain orchestrator operations, so no database lock is held while
-calling Kubernetes, Docker/Podman, or Nomad.
+and rotation remain orchestrator operations, so Kitsune releases database locks
+before calling the selected provider.
 The provider-ready commit validates the authored template and tenant owner,
 enforces a bounded TTL and one active lease, rejects secret-bearing connection
 metadata, and is idempotent on the provisioning operation key. Rotation uses a

@@ -262,14 +262,17 @@ or scaffolding alone.
 
 ## Milestone 06 orchestration detail
 
+- [ ] Build, preview, and release managed challenges from pinned Git revisions
+      with per-challenge provider selection in `challenge.yml` and native
+      Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the
+      [implementation contract](../design/INTERFACE_CONTRACT.md#declarative-challenge-delivery-milestones).
 - [ ] Provision isolated per-team or per-player Jeopardy instances on demand and
       per-team A&D vulnboxes before their required rounds.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
-      backpressure across Kubernetes, Docker/Podman, and Nomad adapters.
-- [ ] Implement Kubernetes-native demand and capacity signals suitable for HPA/
-      KEDA deployment, while keeping instance ownership and lifecycle decisions in
-      Kitsune's orchestrator service.
+      backpressure across Kubernetes, Docker/Podman, and Nomad pools.
+- [ ] Expose demand and capacity signals for Kubernetes HPA/KEDA and Nomad
+      Autoscaler. Keep ownership, admission, and lifecycle decisions in Kitsune.
 - [ ] Reap expired or abandoned instances, rotate flags without cross-team
       exposure, and report lifecycle/capacity state in realtime to players and
       organizers.

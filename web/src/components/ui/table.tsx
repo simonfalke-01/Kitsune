@@ -80,13 +80,24 @@ export function TableHeader<T extends object>({ className, ...props }: TableHead
   );
 }
 
-export function TableColumn({ className, ...props }: ColumnProps) {
+const columnInsets = {
+  default: 'kitsune-optical-py-2 px-3',
+  /** The column draws its own geometry edge to edge, such as a slanted matrix header. */
+  none: ''
+} as const;
+
+export interface TableColumnProps extends ColumnProps {
+  inset?: keyof typeof columnInsets;
+}
+
+export function TableColumn({ className, inset = 'default', ...props }: TableColumnProps) {
   return (
     <ReactAriaColumn
       {...props}
       className={composeRenderProps(className, (resolvedClassName) =>
         cx(
-          'kitsune-optical-py-2 px-3 text-xs font-semibold tracking-wide text-text-muted',
+          columnInsets[inset],
+          'text-xs font-semibold tracking-wide text-text-muted',
           'outline-none',
           focusRing,
           resolvedClassName
@@ -162,16 +173,22 @@ export function TableRow<T extends object>({
   );
 }
 
-export function TableCell({ className, ...props }: CellProps) {
+const cellInsets = {
+  default: 'kitsune-optical-py-3 px-3',
+  /** Keeps row rhythm but lets the column own its width, such as a matrix mark. */
+  block: 'kitsune-optical-py-3'
+} as const;
+
+export interface TableCellProps extends CellProps {
+  inset?: keyof typeof cellInsets;
+}
+
+export function TableCell({ className, inset = 'default', ...props }: TableCellProps) {
   return (
     <ReactAriaCell
       {...props}
       className={composeRenderProps(className, (resolvedClassName) =>
-        cx(
-          'kitsune-optical-py-3 px-3 text-text tabular-nums outline-none',
-          focusRing,
-          resolvedClassName
-        )
+        cx(cellInsets[inset], 'text-text tabular-nums outline-none', focusRing, resolvedClassName)
       )}
     />
   );

@@ -630,6 +630,127 @@ search` before its first action. It programmatically focuses the excluded
 - Import and synchronization actions state their true direction and conflict
   semantics.
 
+### Declarative challenge delivery milestones
+
+These are the exit criteria for challenge deployment in
+[Milestone 06](../plan/MILESTONES.md#06-declarative-challenge-deployment).
+Authors merge a change in the linked challenge repository to release it. Git
+defines the desired release. Kitsune owns builds, previews, publication, and the
+runtime lifecycle. The admin UI reports the desired and observed state and lets
+operators recover runtime failures.
+
+#### 06.1 Git source and delivery modes
+
+- [ ] Link an event to a challenge repository and a release branch. Resolve
+  each sync to an exact commit and identify the changed challenges. An
+  authenticated Git webhook queues the sync. Repeated delivery of the same
+  commit is safe. Expose the commit and validation results to authorized
+  authors and operators.
+- [ ] Define `challenge.yml` for challenge content, attachments, hints,
+  scoring, verification, and an explicit delivery mode. A managed challenge
+  also declares its provider, workload file, player-facing service and port,
+  readiness check, and any custom image build inputs. The author chooses the
+  provider that fits the workload. The event manifest supplies challenge
+  membership, opening schedule, compatible runtime pools, capacity policy,
+  and retirement. One event can run challenges on different providers.
+- [ ] Validate delivery-specific fields and show errors against the source
+  file and field. Accept `docker` and `podman` with Compose YAML (`compose.yml`
+  or `compose.yaml`), `kubernetes` with Kubernetes workload YAML, and `nomad`
+  with `nomad.hcl`. Require the declared format and an enabled event pool for
+  that provider. Content-only and external challenges create no workloads.
+  Reference protected secrets by name and resolve them only in the environment
+  that needs them.
+
+| Delivery mode | Kitsune behavior | Player experience |
+| --- | --- | --- |
+| `content` | Publish challenge content and files. | Read, download files when present, and submit an answer. |
+| `shared` | Start and monitor one managed stack for the challenge in the event. | Connect to the event's shared endpoint when ready. |
+| `on_demand` | Start an isolated stack for a team or individual on request. | Start an instance, then see its connection and expiry. |
+| `external` | Publish a connection supplied by the organizer. | Connect to the organizer-hosted service. |
+
+#### 06.2 Build, preview, and publish
+
+- [ ] Produce pull-request checks that show the proposed release changes and
+  validation outcome. Build custom images in an isolated builder, resolve all
+  images to digests, and run a disposable preview through its declared
+  player-facing route on the selected provider under the target pool policy.
+  Preview uses separate data and verification with zero effect on competition
+  scores.
+- [ ] On the configured release branch, automatically publish or schedule an
+  immutable release after the exact merged revision passes its checks. Pin the
+  source commit, selected provider, validated workload definition, and image
+  digests. Reuse the tested artifacts when starting stacks. Keep the last
+  published release available when validation, build, or preview fails. An
+  older job finishing late cannot supersede a newer release. Changing the
+  provider goes through the same preview and release checks.
+- [ ] Apply Git-declared rollback, retirement, and live cutovers. Existing
+  on-demand instances retain their pinned release until stopped or expired.
+  Promote a replacement shared stack after it passes readiness and the declared
+  cutover allows traffic. Cover a failed release, out-of-order builds, and a
+  rollback in the release checks.
+
+#### 06.3 Kitsune-managed runtime lifecycle
+
+- [ ] Kitsune dispatches to the adapter named by the challenge and selects a
+  compatible event runtime pool. Adapters validate the native workload
+  definition under pool policy and receive Kitsune-controlled workload
+  identity, placement constraints, routing, and secret references. Reject
+  unsupported or isolation-breaking settings before publication.
+- [ ] Use Caddy, Next.js, Postgres, and Redis as the multi-service acceptance
+  challenge. Verify it with Docker Compose first, then run the same acceptance
+  checks on every supported provider. Verify one isolated workload per
+  on-demand lease and route only Caddy through the gateway. Verify private
+  service discovery, database initialization, per-instance network and data
+  isolation, and readiness through the player-facing route. Document and test
+  state retention after a task restarts or the provider replaces the workload.
+- [ ] Start shared stacks ahead of opening and clean them up when the event
+  ends. Admit on-demand starts under the event's participation and capacity
+  policies, with one active stack per challenge and scoring identity. Persist
+  requests, reservations, and the assigned pool before contacting the provider.
+  Use that assignment for retries and cleanup. Kitsune's worker owns admission,
+  readiness, recovery policy, routing, expiry, and teardown. The selected
+  provider runs the workload. Build once per release and start each stack from
+  the pinned artifacts.
+- [ ] Resume safely after worker or provider failure. Verify that concurrent
+  teammate starts and retries converge on one stack, and that another
+  competitor cannot reach its endpoint, data, or flag. Show readiness only
+  after the declared route passes and any instance flag is registered. Revoke
+  access on stop or expiry and release capacity after workload resources and
+  instance data are removed. Keep failed cleanup visible and retryable.
+
+#### 06.4 Author, operator, and player workflows
+
+- [ ] The challenge admin view shows the linked source, commit, build and
+  preview results, and published release. Surface failures alongside the last
+  successful release and link authors to Git to change the definition. Show
+  persisted jobs immediately and give each stage a meaningful status.
+- [ ] Live Ops shows a scoped instance ledger with challenge, owner, release,
+  status, expiry, and the next recovery action. Distinguish pool availability,
+  workload readiness, and capacity. The event trail reports an actionable
+  exception when one needs attention. Audit operator actions and restrict
+  diagnostics to authorized operators.
+- [ ] The challenge detail renders the appropriate controls for each delivery
+  mode. For on-demand stacks, show **Start instance**, **Waiting for capacity**
+  or **Starting**, then the connection and expiry when ready. Keep the flag
+  draft through instance updates and reconnects. Verify owner-scoped updates,
+  empty/loading/error/stale states, keyboard and focus behavior, reduced
+  motion, and light and dark layouts from 360px against the route audit.
+
+#### 06.5 Provider integration and capacity
+
+- [ ] Verify shared and on-demand deployment from the same Git release flow
+  on Kubernetes, Docker/Podman, and Nomad. Include an event that deploys
+  different challenges to different providers. Exercise isolation, quota
+  enforcement, health-based readiness, expiry reaping, flag rotation, and
+  worker restart recovery. Kitsune owns flag generation and verification,
+  lease ownership, admission, and audit across providers.
+- [ ] Drive provisioning from persisted demand. Support configurable warm
+  capacity, a bounded queue, and admission backpressure when a pool reaches
+  its limits. Expose demand and capacity signals for Kubernetes HPA/KEDA and
+  Nomad Autoscaler. Enforce configured capacity limits on Docker/Podman pools
+  and verify autoscaled pools stay within their caps. Kitsune decides which
+  requests can use the available capacity.
+
 ## 11. Navigation and branding
 
 - Product name, page title, mark, and icon come from approved brand assets and

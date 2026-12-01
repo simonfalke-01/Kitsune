@@ -33,15 +33,15 @@ export const categoryTextClasses: Record<ChallengeCategoryTone, string> = {
   violet: 'text-category-violet-text'
 };
 
-export const categoryRailClasses: Record<ChallengeCategoryTone, string> = {
-  amber: 'border-category-amber',
-  blue: 'border-category-blue',
-  cyan: 'border-category-cyan',
-  lime: 'border-category-lime',
-  orange: 'border-category-orange',
-  pink: 'border-category-pink',
-  teal: 'border-category-teal',
-  violet: 'border-category-violet'
+export const categorySurfaceClasses: Record<ChallengeCategoryTone, string> = {
+  amber: 'bg-category-amber-subtle',
+  blue: 'bg-category-blue-subtle',
+  cyan: 'bg-category-cyan-subtle',
+  lime: 'bg-category-lime-subtle',
+  orange: 'bg-category-orange-subtle',
+  pink: 'bg-category-pink-subtle',
+  teal: 'bg-category-teal-subtle',
+  violet: 'bg-category-violet-subtle'
 };
 
 interface ChallengeCategoryDefinition {

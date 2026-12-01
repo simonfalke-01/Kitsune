@@ -589,9 +589,8 @@
      leaves room for the points and category lines inside the shorter phone header. */
   --spacing-slanted-label: 9rem;
   --spacing-slanted-label-compact: 6rem;
-  /* Scoreboard category labels span their category's columns; a challenge column
-     is min-w-16 (4rem), so span N is N columns wide. Capped at 8 columns. */
-  --spacing-scoreboard-span-1: calc(var(--spacing) * 16);
+  /* Caps a scoreboard category label at its run's minimum width: a challenge
+     column is min-w-16 (4rem), so span N is N columns. A lone column uses max-w-24. */
   --spacing-scoreboard-span-2: calc(var(--spacing) * 32);
   --spacing-scoreboard-span-3: calc(var(--spacing) * 48);
   --spacing-scoreboard-span-4: calc(var(--spacing) * 64);

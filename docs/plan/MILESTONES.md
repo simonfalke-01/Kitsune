@@ -12,9 +12,12 @@ Each exit criterion requires passing focused tests and ledger evidence.
 - [ ] 05 — Discord, import/export, S3, SMTP, Prometheus, and OTel adapters work
   and default off; Grafana can consume the shipped telemetry through documented,
   provisionable data-source definitions and maintained dashboards.
-- [ ] 06 — Kubernetes, Docker/Podman, and Nomad orchestration plus dynamic
-  instances work with isolation, quota, rotation, health, reaping, demand-aware
-  provisioning, configurable warm capacity, and safe autoscaling backpressure.
+- [ ] 06 — The [declarative Kitsune orchestration workflow](#06-declarative-challenge-deployment)
+  deploys managed challenges through Kubernetes, Docker/Podman, or Nomad as
+  declared in `challenge.yml` with a native workload file.
+  Dynamic instances support isolation, quotas, flag rotation, health, reaping,
+  demand-aware provisioning, configurable warm capacity, and safe autoscaling
+  backpressure.
 - [ ] 07 — KotH ticks, claims, defense, scoring, and realtime UX work.
 - [ ] 08 — A&D rounds, vulnboxes, flags, submissions, checkers, SLA, anti-abuse,
   and score breakdown work.
@@ -26,8 +29,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
 - [ ] 12 — All player/admin/auth surfaces, including a polished live-ops and
   system/instance-health workspace, design library, theming, i18n, responsive
   behavior, and WCAG AA pass with neutral mascot slots.
-- [ ] 13 — Compose, OCI/Podman, Helm, Terraform, raw Kubernetes, and every CLI
-  command work and are documented.
+- [ ] 13 — Kitsune platform deployment with Compose, OCI/Podman, Helm,
+  Terraform, and raw Kubernetes works and is documented. Every CLI command
+  works and is documented.
 - [ ] 14 — Unit, integration, contract, component, and 10k load tests
   meet gates; CI, scans, coverage, and performance budgets pass.
 - [ ] 15 — Starlight documentation and generated API reference are accurate and
@@ -36,3 +40,11 @@ Each exit criterion requires passing focused tests and ledger evidence.
   tone/de-brand/white-label behavior, and lore polish are complete.
 - [ ] 17 — Every §14 box is independently audited green; no forbidden placeholder
   logic or skipped tests exist; final smoke and full suites pass.
+
+## 06. Declarative challenge deployment
+
+- [ ] 06.1 — [Git source and delivery modes](../design/INTERFACE_CONTRACT.md#061-git-source-and-delivery-modes)
+- [ ] 06.2 — [Build, preview, and publish](../design/INTERFACE_CONTRACT.md#062-build-preview-and-publish)
+- [ ] 06.3 — [Kitsune-managed runtime lifecycle](../design/INTERFACE_CONTRACT.md#063-kitsune-managed-runtime-lifecycle)
+- [ ] 06.4 — [Author, operator, and player workflows](../design/INTERFACE_CONTRACT.md#064-author-operator-and-player-workflows)
+- [ ] 06.5 — [Provider integration and capacity](../design/INTERFACE_CONTRACT.md#065-provider-integration-and-capacity)

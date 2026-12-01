@@ -347,9 +347,10 @@ areas explicitly recorded there are:
 - Implement Prometheus metrics, OpenTelemetry, Grafana-ready direct data
   sources/provisioning/dashboards, and a calm organizer live-ops observability
   surface.
-- Implement demand-aware per-team/per-player instance provisioning, quotas,
-  warm capacity, readiness, lifecycle reaping, K8s/Docker/Podman/Nomad adapters,
-  HPA/KEDA-compatible capacity signals, and visible instance state.
+- Implement Git-backed challenge releases with per-challenge provider selection
+  and native Compose YAML, Kubernetes YAML, or `nomad.hcl`. Deliver demand-aware
+  per-team/per-player provisioning, quotas, warm capacity, readiness, reaping,
+  autoscaling signals, and visible instance state.
 - Finish automation, signed webhooks, plugin Component Model host/WIT SDK,
   marketplace seam, declarative themes, and example extensions.
 - Finish lean/full bootstrap, CLI coverage, compose/Podman/Helm/Terraform
@@ -376,10 +377,11 @@ At handoff their unchecked work falls into the following explicit groups:
 3. **Observability:** bounded Prometheus metrics; configurable OTel logs/traces;
    Grafana data source/provisioning/dashboard artifacts; useful organizer
    event/submission/instance/automation/system-health explanations.
-4. **Instance orchestration:** isolated per-team/per-player Jeopardy and A&D
-   instances; idempotent health-aware provisioning, warm capacity, quotas,
-   resource caps, and backpressure; Kubernetes HPA/KEDA-capable signals; lease
-   reaping and cross-team-safe flag rotation with live state.
+4. **Instance orchestration.** Kubernetes, Docker/Podman, or Nomad runs each
+   challenge according to its manifest. Kitsune owns isolated Jeopardy and A&D
+   instance lifecycles, health-aware provisioning, warm capacity, quotas,
+   resource caps, backpressure, HPA/KEDA and Nomad Autoscaler demand signals,
+   lease reaping, and cross-team-safe flag rotation with live state.
 5. **Remaining audited milestone exit criteria:** the ledger deliberately still
    leaves Milestones 01–17 unchecked until each full acceptance criterion is
    independently evidenced. The required end-state includes integrations,

@@ -481,3 +481,13 @@ Format: `YYYY-MM-DD — decision — rationale`.
 - 2026-10-14 — Keep no browser-driven test suite — owner decision. Coverage
   comes from typecheck, lint, Vitest unit and component tests, and Rust tests.
   Do not add one without an explicit owner request.
+- 2026-12-01 — Use Nomad as the sole challenge scheduler and `nomad.hcl` as
+  the Git-authored job template. This supersedes the Kubernetes scaling and
+  multi-provider challenge plan. Kitsune owns Git releases, admission, and
+  lease lifecycle. Nomad places workloads and Nomad Autoscaler scales client
+  capacity within configured bounds.
+- 2026-12-01 — Restore Kubernetes, Docker/Podman, and Nomad as challenge
+  providers. This supersedes the earlier Nomad-only decision. Authors choose
+  a provider in `challenge.yml` and supply native Kubernetes YAML, Compose
+  YAML, or `nomad.hcl`. An event can use several providers. Kitsune owns Git
+  releases, admission, and instance lifecycle under one workflow.
