@@ -6,7 +6,7 @@ frontend proxies API, OAuth, health, and readiness routes to the API server.
 Open `/api/docs` on your installation for interactive Swagger UI or fetch
 `/api/openapi.json` for OpenAPI 3.1. The checked-in schema includes request
 bodies, response types, parameters, and status codes.
-[OpenAPI schema](../web/openapi.json)
+[Request fields and accepted values](API_OPTIONS.md) · [OpenAPI schema](../web/openapi.json)
 
 ## Authenticate a script
 

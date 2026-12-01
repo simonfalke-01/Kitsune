@@ -238,6 +238,9 @@ server {
 
 ## 2. Configure the platform
 
+See the accepted keys, value types, and defaults in the
+[Configuration reference](CONFIGURATION.md).
+
 Kitsune reads built-in defaults, `kit.toml`, any supported `config.*` in the
 working directory, and then environment variables. API environment keys use
 the `KITSUNE__` prefix and `__` between nested fields.

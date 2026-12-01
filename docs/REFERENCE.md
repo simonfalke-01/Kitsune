@@ -27,40 +27,8 @@ and acceptance gates. The CTFd matrix records product requirements.
 
 ## Configure the runtime
 
-The API reads defaults, `kit.toml`, an optional `config.*` file, and
-environment overrides in that order. Nested environment keys use
-double underscores. For example, `KITSUNE__FEATURES__SMTP=true` overrides
-the SMTP default without changing any other flag. Read the deployment
-guide for database, origin, cookies, scale, relay, and secret settings.
-[Platform configuration](DEPLOYMENT.md#2-configure-the-platform)
-
-| Profile | Feature defaults                                                                                                                                   |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lean`  | Enables Jeopardy. The server uses its in-process cache and event bus unless Redis and NATS are configured                                          |
-| `full`  | Turns on all profile feature flags. Supply settings for external services and use the availability table to check the corresponding implementation |
-
-Recognized keys under `[features]` are `jeopardy`, `koth`,
-`attack_defense`, `workshop`, `orchestration`, `automation`,
-`external_auth`, `marketplace`, `plugins`, `discord`, `smtp`, and
-`s3`. In the current server, feature switches directly control
-external authentication, SMTP configuration, and initialization of the
-plugin host. PostgreSQL remains the system of record in both profiles.
-
-```toml
-profile = "lean"
-listen = "127.0.0.1:3001"
-public_origin = "http://localhost:3000"
-
-[features]
-external_auth = true
-```
-
-This example keeps the base profile while allowing the operator to add
-providers. Persist the API data directory for installation keys.
-Set the frontend's `KITSUNE_API_ORIGIN` to the API address at build
-and runtime. Set `KITSUNE_PUBLIC_DEMO=true` on the web server to allow
-the public preview with example data. Leave the default for installations
-that should require sign-in.
+Look up the keys, types, defaults, and environment equivalents.
+[Configuration reference](CONFIGURATION.md)
 
 ## Use the operator CLI
 
@@ -95,9 +63,9 @@ when you want to submit new solves and exercise live gameplay.
 Install PostgreSQL 17 or later, the pinned Rust toolchain, Node.js 26 or
 later, and pnpm 10.13.1. The host build guide lists native build
 dependencies. Create a dedicated local database and fill in the URLs
-in the root `.env` using `.env.example`. The example uses port 54329.
-Set the port to match your own database. If you use `just`, it loads that
-file for its recipes. [Host-based deployment](DEPLOYMENT.md#host-based-deployment)
+in the optional root `.env` using `.env.example`. The example uses port 54329.
+Set the port to match your database. `just` loads that file for its recipes.
+[Environment files](CONFIGURATION.md#environment-files)
 
 ```sh
 pnpm install --frozen-lockfile
@@ -108,7 +76,7 @@ Start the web app in a second terminal and point it at the API port
 from `KITSUNE__LISTEN`. Open the web app on localhost port 3000.
 
 ```sh
-KITSUNE_API_ORIGIN=http://127.0.0.1:3001 just dev
+just dev
 ```
 
 Use `/_kitchen` in development to inspect the React Aria component

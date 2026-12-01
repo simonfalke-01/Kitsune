@@ -17,6 +17,7 @@ challenge, and submit a flag from a separate player account. [Quick start](docs/
 | [Author challenges](docs/CHALLENGES.md)                    | Configure answers, scoring, visibility, hints, and post-solve activities         |
 | [Validate a challenge release](docs/CHALLENGE_RELEASES.md) | Check Git-versioned manifests and compare release revisions                      |
 | [Use the API](docs/API.md)                                 | Authenticate integrations, read live scores, and consume realtime events         |
+| [Configure Kitsune](docs/CONFIGURATION.md)                 | Look up server, web, Compose, and development settings and defaults              |
 | [Deploy and run Kitsune](docs/DEPLOYMENT.md)               | Install, configure, scale, back up, and recover the platform                     |
 | [Runtime and developer reference](docs/REFERENCE.md)       | Check feature availability, run the CLI, and work with the source                |
 
