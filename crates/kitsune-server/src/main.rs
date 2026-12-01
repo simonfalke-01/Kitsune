@@ -1,6 +1,11 @@
 //! Kitsune dependency composition and server process.
 
-use std::{collections::BTreeSet, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+};
 
 use anyhow::{Context, Result};
 use axum_extra::extract::cookie::Key;
@@ -28,7 +33,7 @@ use tracing_subscriber::EnvFilter;
 #[serde(default)]
 struct ServerConfig {
     profile: RuntimeProfile,
-    features: Option<FeatureFlags>,
+    features: BTreeMap<Feature, bool>,
     database_url: String,
     listen: SocketAddr,
     database_max_connections: u32,
@@ -45,11 +50,28 @@ struct ServerConfig {
     smtp: Option<SmtpConfig>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Feature {
+    Jeopardy,
+    Koth,
+    AttackDefense,
+    Workshop,
+    Orchestration,
+    Automation,
+    ExternalAuth,
+    Marketplace,
+    Plugins,
+    Discord,
+    Smtp,
+    S3,
+}
+
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             profile: RuntimeProfile::Lean,
-            features: None,
+            features: BTreeMap::new(),
             database_url: "postgres://kitsune:kitsune@127.0.0.1:5432/kitsune".into(),
             listen: "0.0.0.0:3000".parse().expect("static listen address"),
             database_max_connections: 20,
@@ -100,9 +122,25 @@ impl ServerConfig {
     }
 
     fn effective_features(&self) -> FeatureFlags {
-        self.features
-            .clone()
-            .unwrap_or_else(|| FeatureFlags::for_profile(self.profile))
+        let mut flags = FeatureFlags::for_profile(self.profile);
+        for (&feature, &enabled) in &self.features {
+            let flag = match feature {
+                Feature::Jeopardy => &mut flags.jeopardy,
+                Feature::Koth => &mut flags.koth,
+                Feature::AttackDefense => &mut flags.attack_defense,
+                Feature::Workshop => &mut flags.workshop,
+                Feature::Orchestration => &mut flags.orchestration,
+                Feature::Automation => &mut flags.automation,
+                Feature::ExternalAuth => &mut flags.external_auth,
+                Feature::Marketplace => &mut flags.marketplace,
+                Feature::Plugins => &mut flags.plugins,
+                Feature::Discord => &mut flags.discord,
+                Feature::Smtp => &mut flags.smtp,
+                Feature::S3 => &mut flags.s3,
+            };
+            *flag = enabled;
+        }
+        flags
     }
 }
 
@@ -357,6 +395,36 @@ mod tests {
         assert!(config.oidc_trusted_origins.is_empty());
         assert!(config.redis_url.is_none());
         assert!(config.nats_url.is_none());
+    }
+
+    #[test]
+    fn full_profile_retains_defaults_when_features_are_overridden() {
+        let config: ServerConfig = config::Config::builder()
+            .add_source(config::File::from_str(
+                "profile = 'full'\n[features]\nsmtp = false\ns3 = false\n",
+                config::FileFormat::Toml,
+            ))
+            .add_source(
+                config::Environment::with_prefix("KITSUNE")
+                    .prefix_separator("__")
+                    .separator("__")
+                    .try_parsing(true)
+                    .source(Some(std::collections::HashMap::from([
+                        ("KITSUNE__FEATURES__EXTERNAL_AUTH".into(), "false".into()),
+                        ("KITSUNE__FEATURES__SMTP".into(), "true".into()),
+                    ]))),
+            )
+            .build()
+            .unwrap()
+            .try_deserialize()
+            .unwrap();
+        let features = config.effective_features();
+        assert!(features.jeopardy);
+        assert!(features.orchestration);
+        assert!(features.koth);
+        assert!(features.smtp);
+        assert!(!features.external_auth);
+        assert!(!features.s3);
     }
 
     #[test]

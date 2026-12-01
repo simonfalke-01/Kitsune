@@ -2,9 +2,9 @@
 
 Each exit criterion requires passing focused tests and ledger evidence.
 
-- [ ] 01 — Workspace, CI, ledger, KCL/CLA/NOTICE, and exhaustive CTFd parity
+- [x] 01 — Workspace, CI, ledger, KCL/CLA/NOTICE, and exhaustive CTFd parity
   inventory exist; base format/lint checks pass.
-- [ ] 02 — Core domain, scoring, typed events, adapters, four modes, migrations,
+- [x] 02 — Core domain, scoring, typed events, adapters, four modes, migrations,
   and PostgreSQL store pass unit/integration tests.
 - [ ] 03 — Secured REST/WS/SSE API, full auth/RBAC/audit, and OpenAPI contracts
   pass integration tests.

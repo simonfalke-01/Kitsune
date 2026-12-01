@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use kitsune_orchestrator::release::ReleaseSource;
 
 #[derive(Debug, Parser)]
 #[command(name = "kit", version, about = "Operate a Kitsune CTF platform")]
@@ -32,6 +33,30 @@ enum Command {
     /// detected and updated in place, and the seed event's solve ledger is
     /// replayed only when it no longer matches the deterministic solve plan.
     Seed,
+    /// Work with declarative challenge sources.
+    Challenge {
+        #[command(subcommand)]
+        command: ChallengeCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ChallengeCommand {
+    /// Validate the event and challenge declarations at an exact Git commit.
+    Validate {
+        /// Local Git checkout or bare repository.
+        #[arg(long, default_value = ".")]
+        repository: PathBuf,
+        /// Full Git commit object ID.
+        #[arg(long, required_unless_present = "branch", conflicts_with = "branch")]
+        commit: Option<String>,
+        /// Local branch to resolve once to its full commit object ID.
+        #[arg(long)]
+        branch: Option<String>,
+        /// Previously validated commit to compare with this revision.
+        #[arg(long)]
+        previous_commit: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -50,6 +75,31 @@ async fn main() -> Result<()> {
             println!("wrote {}", output.display());
         }
         Command::Seed => seed::run().await?,
+        Command::Challenge { command } => match command {
+            ChallengeCommand::Validate {
+                repository,
+                commit,
+                branch,
+                previous_commit,
+            } => {
+                let source = if let Some(commit) = commit {
+                    ReleaseSource::validate(&repository, &commit)?
+                } else {
+                    ReleaseSource::validate_branch(
+                        &repository,
+                        &branch.context("release branch is required")?,
+                    )?
+                };
+                let previous = previous_commit
+                    .map(|commit| ReleaseSource::validate(&repository, &commit))
+                    .transpose()?;
+                let changes = previous
+                    .as_ref()
+                    .map(|previous| source.changes_since(previous));
+                let result = serde_json::json!({ "source": source, "changes": changes });
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+        },
     }
     Ok(())
 }
@@ -74,5 +124,24 @@ mod tests {
     fn seed_subcommand_parses() {
         let cli = Cli::try_parse_from(["kit", "seed"]).expect("parse command");
         assert!(matches!(cli.command, Command::Seed));
+    }
+
+    #[test]
+    fn challenge_validate_requires_one_revision_selector() {
+        assert!(Cli::try_parse_from(["kit", "challenge", "validate"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "kit",
+                "challenge",
+                "validate",
+                "--commit",
+                "abc",
+                "--branch",
+                "main"
+            ])
+            .is_err()
+        );
+        assert!(Cli::try_parse_from(["kit", "challenge", "validate", "--branch", "main"]).is_ok());
+        assert!(Cli::try_parse_from(["kit", "challenge", "validate", "--commit", "abc"]).is_ok());
     }
 }

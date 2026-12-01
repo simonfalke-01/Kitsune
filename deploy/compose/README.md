@@ -1,73 +1,84 @@
-# Example Compose deployment
+# Kitsune on Docker Compose
 
-A runnable single-host deployment of Kitsune: PostgreSQL, the Rust API server,
-and the Next.js frontend, with an optional Caddy profile for automatic TLS.
-This is an example topology; `docs/DEPLOYMENT.md` covers hardening, backups,
-scaling, and upgrades for real deployments.
+This example runs PostgreSQL, the Kitsune API, and the Next.js web server on
+one host. Caddy, Redis, and NATS JetStream are available through profiles.
+The competition runbook covers host installs, event preparation, public
+rehearsals, and recovery. [Deployment guide](../../docs/DEPLOYMENT.md)
 
-## Quickstart
+## Start locally
 
-```sh
-cd deploy/compose
-cp .env.example .env        # fill in POSTGRES_PASSWORD and the public origin
-docker compose up -d --build
-```
-
-Then open `http://localhost:3000` and complete first-run setup at `/setup`
-(organization, admin email, password). The API applies database migrations on
-boot; the web container proxies `/api`, `/oauth`, `/health`, and `/ready` to
-the API, so only port 3000 is exposed.
-
-## With TLS
-
-Set `PUBLIC_HOSTNAME=ctf.example.org`, `KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org`,
-and `KITSUNE__SECURE_COOKIES=true` in `.env`, point DNS at the host, then:
+From `deploy/compose` on a fresh checkout:
 
 ```sh
-docker compose --profile tls up -d --build
+umask 077
+cp -n .env.example .env
 ```
 
-Caddy terminates TLS on 80/443 and proxies to the web service. Web and
-database ports stay bound to loopback.
+Set `POSTGRES_PASSWORD` in `.env` to a generated hex password from
+`openssl rand -hex 32`. Then build and start the services:
 
-## Layout
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+curl --fail --silent --show-error http://localhost:3000/ready
+```
 
-| File | Purpose |
-|---|---|
-| `docker-compose.yml` | db, api, web services; `tls` profile adds Caddy; `scale` profile adds Redis and NATS |
-| `Dockerfile.api` | multi-stage Rust build (`SQLX_OFFLINE=true`, committed `.sqlx` cache), slim runtime |
-| `Dockerfile.web` | pnpm install + `next build` with `KITSUNE_API_ORIGIN` as a build arg, then `next start` |
-| `Caddyfile` | automatic-HTTPS reverse proxy for the `tls` profile |
-| `.env.example` | secrets and public-origin template; copy to `.env` |
+Open [setup](http://localhost:3000/setup) to create the organization and first
+administrator. The API applies database migrations during startup. The web
+and database host ports bind to loopback. Application traffic reaches the API
+over the Compose network.
+
+## Open the public site
+
+Complete first-run setup before exposing the installation. Point DNS at the
+host and allow inbound TCP 80 and 443. Set these values in `.env`:
+
+```dotenv
+PUBLIC_HOSTNAME=ctf.example.org
+KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org
+KITSUNE__SECURE_COOKIES=true
+```
+
+```sh
+docker compose --profile tls up -d --build --wait
+curl --fail --silent --show-error https://ctf.example.org/ready
+```
+
+Caddy obtains the certificate and forwards HTTPS to the web server. Share
+the HTTPS origin with players. Use the configured hostname for login,
+passkeys, WebSocket connections, and email links.
 
 ## Operations
 
 ```sh
-docker compose ps                          # health of all services
-docker compose logs -f api                 # API logs (RUST_LOG controls verbosity)
-docker compose exec api kitsune-server --help 2>/dev/null || true
-docker compose exec db pg_isready -U "$POSTGRES_USER"
-docker compose down                        # stop
-docker compose down -v                     # stop and delete all data (destructive)
+docker compose ps
+docker compose logs -f db api web
+docker compose exec -T db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+docker compose down
 ```
 
-- **Backups:** `docker compose exec db pg_dump -U kitsune kitsune > backup.sql`.
-  Also back up the `api-data` volume, which holds the cookie master key in
-  `/data`; losing it invalidates all sessions.
-- **Upgrades:** rebuild and recreate — `docker compose pull && docker compose up -d --build`.
-  Migrations are forward-only and apply on API boot; test against a database
-  copy first (see `docs/DEPLOYMENT.md` 7.8).
-- **Seeding a demo instance:** `docker compose exec api kit seed` if you build
-  the CLI into the image, or run `just seed` from a checkout pointed at the
-  same database. Seed credentials are for local development only.
-- **Scaling out:** enable the `scale` profile and set `KITSUNE__REDIS_URL` and
-  `KITSUNE__NATS_URL` on the api service, then run multiple `api` replicas
-  behind a load balancer (`docker compose up -d --scale api=3`).
+- Preserve `db-data` for PostgreSQL, `api-data` for installation secrets, and
+  `caddy-data` for active certificate state. Back up the database and API
+  secrets as a pair. [Backup and restoration](../../docs/DEPLOYMENT.md#backups-and-restoration)
+- The `scale` profile starts Redis and NATS JetStream. Apply the API
+  environment override to use them. [Scale API and web nodes](../../docs/DEPLOYMENT.md#scale-api-and-web-nodes)
+- Install SMTP or identity providers when the competition needs them.
+  [Platform configuration](../../docs/DEPLOYMENT.md#2-configure-the-platform)
+- Run `kit seed` from a checkout pointed at a separate practice database.
+  [Practice deployment](../../docs/DEPLOYMENT.md#rehearse-on-a-separate-database)
+- Rehearse new revisions on a database copy before upgrading the event.
+  [Updates and rollback](../../docs/DEPLOYMENT.md#updates-and-rollback)
 
-## Notes
+## Files
 
-- `KITSUNE_API_ORIGIN` is compiled into the web image's rewrite table as
-  `http://api:3001` (container-to-container). Keep the runtime env in sync.
-- The example images are not hardened or size-optimized; production images
-  should use a standalone Next.js output and a distroless runtime. The
-  topology, env contract, and healthchecks are the part meant to carry over.
+| File                 | Purpose                                                         |
+| -------------------- | --------------------------------------------------------------- |
+| `docker-compose.yml` | Database, API, and web baseline with `tls` and `scale` profiles |
+| `Dockerfile.api`     | Offline SQLx compilation and non-root API runtime               |
+| `Dockerfile.web`     | Pinned pnpm build and non-root Next.js runtime                  |
+| `Caddyfile`          | Public HTTPS reverse proxy                                      |
+| `.env.example`       | Database credentials and public origin template                 |
+
+Keep `KITSUNE_API_ORIGIN` aligned between the web image build and runtime.
+The default is `http://api:3001` inside the Compose network.

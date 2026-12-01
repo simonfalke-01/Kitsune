@@ -953,6 +953,79 @@ mod tests {
     }
 
     #[test]
+    fn koth_scores_the_current_holder_and_keeps_claim_proofs_private() {
+        let event_id = EventId::new();
+        let objective_id = ObjectiveId::new();
+        let first_team = TeamId::new();
+        let next_team = TeamId::new();
+        let claimed_at = Utc::now();
+        let defended_at = claimed_at + chrono::Duration::seconds(5);
+        let transferred_at = defended_at + chrono::Duration::seconds(5);
+        let objective = KothObjective {
+            id: objective_id,
+            name: "Hill".into(),
+            points_per_tick: 25,
+            claim_digest: Sha256::digest(b"claim-proof").to_vec(),
+        };
+        let mut state = KothState {
+            objectives: BTreeMap::from([(objective_id, objective)]),
+            ..KothState::default()
+        };
+
+        assert!(matches!(
+            state.claim(objective_id, first_team, "wrong", claimed_at),
+            Err(DomainError::Forbidden)
+        ));
+        assert!(state.holds.is_empty());
+        assert!(
+            state
+                .claim(objective_id, first_team, "claim-proof", claimed_at)
+                .unwrap()
+        );
+        assert!(
+            !state
+                .claim(objective_id, first_team, "claim-proof", defended_at)
+                .unwrap()
+        );
+        assert_eq!(state.holds[&objective_id].claimed_at, claimed_at);
+        assert_eq!(state.holds[&objective_id].defended_at, defended_at);
+        let scores = state.tick(event_id, 10, defended_at);
+        assert_eq!(scores.len(), 1);
+        assert_eq!(scores[0].competitor, CompetitorId::Team(first_team));
+        assert_eq!(scores[0].points, 25);
+
+        assert!(
+            state
+                .claim(objective_id, next_team, "claim-proof", transferred_at)
+                .unwrap()
+        );
+        let transition = KothMode
+            .apply(
+                event_id,
+                &serde_json::to_value(&state).unwrap(),
+                ModeCommand {
+                    kind: "tick".into(),
+                    payload: serde_json::json!({ "score_sequence": 11 }),
+                    now: transferred_at,
+                },
+            )
+            .unwrap();
+        assert_eq!(transition.scores.len(), 1);
+        assert_eq!(
+            transition.scores[0].competitor,
+            CompetitorId::Team(next_team)
+        );
+        assert_eq!(transition.scores[0].sequence, 11);
+        assert_eq!(transition.response["tick"], 2);
+        let public = KothMode.public_state(&transition.state).unwrap();
+        assert_eq!(
+            public["objectives"][0]["holder"]["team_id"],
+            serde_json::to_value(next_team).unwrap()
+        );
+        assert!(public["objectives"][0].get("claim_digest").is_none());
+    }
+
+    #[test]
     fn workshop_completes_without_score_entries() {
         let mode = WorkshopMode;
         let user = UserId::new();

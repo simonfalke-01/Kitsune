@@ -56,17 +56,20 @@ describe('PlatformLayout access', () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
-  it('preserves the login gate when public demo mode is disabled', async () => {
-    vi.stubEnv('KITSUNE_PUBLIC_DEMO', 'false');
-    serverMocks.getServerSession.mockResolvedValue(null);
-    redirectMock.mockImplementation(() => {
-      throw new Error('NEXT_REDIRECT');
-    });
-    const { default: PlatformLayout } = await import('./layout');
+  it.each([undefined, 'false'])(
+    'requires a login when KITSUNE_PUBLIC_DEMO is %s',
+    async (value) => {
+      vi.stubEnv('KITSUNE_PUBLIC_DEMO', value);
+      serverMocks.getServerSession.mockResolvedValue(null);
+      redirectMock.mockImplementation(() => {
+        throw new Error('NEXT_REDIRECT');
+      });
+      const { default: PlatformLayout } = await import('./layout');
 
-    await expect(PlatformLayout({ children: <span>Private</span> })).rejects.toThrow(
-      'NEXT_REDIRECT'
-    );
-    expect(redirectMock).toHaveBeenCalledWith('/login');
-  });
+      await expect(PlatformLayout({ children: <span>Private</span> })).rejects.toThrow(
+        'NEXT_REDIRECT'
+      );
+      expect(redirectMock).toHaveBeenCalledWith('/login');
+    }
+  );
 });

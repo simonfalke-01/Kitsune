@@ -1,227 +1,166 @@
-# Deployment
+# Deploy and run a Kitsune competition
 
-This guide covers a single-host Kitsune deployment: PostgreSQL, the Rust API
-server, and the Next.js web frontend behind a TLS-terminating reverse proxy.
-A runnable containerized variant of the same topology ships as an example in
-[`deploy/compose/`](../deploy/compose/README.md) (`docker compose up --build`
-with PostgreSQL, API, web, and an optional TLS profile). Helm, Nomad, and
-Terraform targets are tracked as milestone 13 work and are not shipped yet.
+Start with the [Compose deployment](#1-start-the-stack). It includes PostgreSQL,
+the Kitsune API, and the Next.js web server. Add Caddy for public HTTPS. A single
+API node uses its built-in cache and event bus. Add Redis and NATS JetStream
+when running multiple API nodes.
 
-## Requirements
-
-| Component | Version |
-|---|---|
-| PostgreSQL | 17 or newer |
-| Node.js | 26 or newer (pinned by `engines.node`) |
-| pnpm | 10.13.1 (pinned by `packageManager`) |
-| Rust | Stable toolchain pinned by `rust-toolchain.toml` |
-
-Redis and NATS are optional. A lean-profile deployment boots without them and
-uses in-process defaults; add them only when you scale past one API node.
-
-## 0. Containerized single host (example)
-
-If you prefer containers over bare processes, `deploy/compose/` ships a
-runnable example of this same topology: PostgreSQL, the API, and the web
-frontend, with a `tls` profile that adds Caddy for automatic HTTPS and a
-`scale` profile that adds Redis and NATS. Start from
-[`deploy/compose/README.md`](../deploy/compose/README.md):
-
-```sh
-cd deploy/compose && cp .env.example .env
-docker compose up -d --build          # add --profile tls for HTTPS
+```text
+Players and organizers
+        |
+  Caddy or another HTTPS proxy
+        |
+  Next.js web server
+        |
+  Kitsune API
+        +-- PostgreSQL
+        +-- Redis and NATS JetStream for multiple API nodes
+        +-- Optional SMTP and identity providers
 ```
 
-The sections below remain the reference for hardening, backups, scaling, and
-upgrades; the compose file only automates the single-host baseline.
+| Capability                                                                               | Deployment status                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jeopardy                                                                                 | Available through the player and organizer web app. Start here for a live competition                                                                                            |
+| Local accounts, passkeys, and TOTP                                                       | Available on the main stack. Use the real browser origin when configuring them                                                                                                   |
+| Email verification and recovery                                                          | Configure SMTP and test both flows before opening registration                                                                                                                   |
+| OIDC and signed SAML sign-in                                                             | Enable external auth and configure providers in Settings                                                                                                                         |
+| Git-authored challenge sources                                                           | Validate with `kit challenge validate`. Managed build, preview, publication, and runtime provisioning are under implementation. [Challenge release guide](CHALLENGE_RELEASES.md) |
+| King of the Hill, Attack/Defense, and workshops                                          | Core mode support exists. Event operation beyond the Jeopardy workflow is under implementation                                                                                   |
+| File uploads, S3, Discord, migration, automation execution, plugin installs, and Grafana | Track availability in the [milestone ledger](plan/MILESTONES.md) before making these dependencies for an event                                                                   |
+| Rootless Podman, Helm, Terraform, and raw Kubernetes platform deployment                 | The repository currently ships Compose recipes and a host-based setup. The other platform targets are tracked in milestone 13. [Milestones](plan/MILESTONES.md)                  |
 
-## 1. Database
+## 1. Start the stack
 
-Provision a PostgreSQL instance and an empty database. The server applies all
-embedded migrations on boot (`auto_migrate` defaults to true), so the database
-must start empty or at a known Kitsune schema version.
+### Single host with Docker Compose
+
+Use a host with Docker Engine, BuildKit, and the Docker Compose plugin. Allow
+outbound registry access for the first build. Keep TCP 5432, 3000, and 3001
+private. PostgreSQL and web ports in the example bind to loopback. The API
+is reachable inside the Compose network.
+
+From the repository root, create the Compose environment file on a fresh checkout:
 
 ```sh
-docker run -d --name kitsune-pg \
-  -e POSTGRES_USER=kitsune -e POSTGRES_PASSWORD=<password> -e POSTGRES_DB=kitsune \
-  -p 127.0.0.1:5432:5432 postgres:17-alpine
+cd deploy/compose
+umask 077
+cp -n .env.example .env
 ```
 
-Point the server at it with `database_url` (see configuration below).
-
-## 2. API server
-
-Build and run the server binary.
+Generate a password with `openssl rand -hex 32` and save it as
+`POSTGRES_PASSWORD` in `.env`. Hex characters work directly in the PostgreSQL
+connection URL assembled by Compose. The database volume retains the password
+from its initialization. Change the PostgreSQL role password as part of any
+later credential rotation.
 
 ```sh
-cargo build --release -p kitsune-server
-KITSUNE__DATABASE_URL=postgres://kitsune:<password>@127.0.0.1:5432/kitsune \
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+curl --fail --silent --show-error http://localhost:3000/ready
+```
+
+Open [first-run setup](http://localhost:3000/setup) using `localhost` so the
+browser origin matches the example configuration. Watch startup logs with
+`docker compose logs -f db api web`. A cold image build takes longer than
+starting prebuilt images.
+
+### Public hostname and TLS
+
+Point the public hostname at the host and allow inbound TCP 80 and 443 for
+Caddy and certificate issuance. Configure these values in `deploy/compose/.env`
+before the first public launch:
+
+```dotenv
+PUBLIC_HOSTNAME=ctf.example.org
+KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org
+KITSUNE__SECURE_COOKIES=true
+```
+
+Complete first-run setup on loopback before enabling public ingress, or
+restrict access to `/setup` at your edge until your organizer account exists.
+Sign in again at the public hostname after changing origin and cookie policy.
+
+```sh
+docker compose --profile tls up -d --build --wait
+docker compose --profile tls ps
+curl --fail --silent --show-error https://ctf.example.org/ready
+```
+
+Use the HTTPS address for setup, login, and submissions. The Caddy example
+provisions TLS and retains certificate state in `caddy-data`. It disables
+automatic HTTP redirects. Publish HTTPS links in player communications.
+Set up redirect handling at your proxy if you also publish HTTP links.
+
+### Host-based deployment
+
+Install PostgreSQL 17 or later, Node.js 26 or later, pnpm 10.13.1, and the Rust
+toolchain pinned in `rust-toolchain.toml`. The API build also needs a native
+linker, `pkg-config`, and OpenSSL development headers. On Debian-family hosts,
+install `build-essential`, `pkg-config`, `libssl-dev`, and `ca-certificates`.
+
+Create an empty PostgreSQL database and a dedicated role that can run
+migrations. On a host with a local PostgreSQL service:
+
+```sh
+sudo -u postgres createuser --pwprompt kitsune
+sudo -u postgres createdb --owner=kitsune kitsune
+```
+
+Set `KITSUNE__DATABASE_URL` to the resulting connection URL. Percent-encode
+credentials if they include URL delimiters. For a remote database, use
+verified TLS and keep the database on a private network.
+
+Build from the repository root:
+
+```sh
+SQLX_OFFLINE=true cargo build --release --locked -p kitsune-server -p kitsune-cli
+pnpm install --frozen-lockfile
+KITSUNE_API_ORIGIN=http://127.0.0.1:3001 pnpm --dir web build
+```
+
+Run the API and web processes separately. Supply `KITSUNE__DATABASE_URL` through
+a protected environment file before starting the API.
+
+```sh
 KITSUNE__LISTEN=127.0.0.1:3001 \
+KITSUNE__DATA_DIR=/var/lib/kitsune \
 KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org \
 KITSUNE__SECURE_COOKIES=true \
   ./target/release/kitsune-server
 ```
 
-### Configuration
-
-Configuration layers, later sources winning: built-in defaults, `kit.toml` or
-`config.*` in the working directory, then environment variables. Environment
-keys use the `KITSUNE__` prefix with a double underscore separator, for example
-`KITSUNE__DATABASE_URL`.
-
-| Key | Default | Purpose |
-|---|---|---|
-| `profile` | `lean` | `lean` boots with no external services; `full` enables every subsystem |
-| `features` | profile default | Per-feature overrides when present |
-| `database_url` | `postgres://kitsune:kitsune@127.0.0.1:5432/kitsune` | PostgreSQL connection string |
-| `listen` | `0.0.0.0:3000` | API bind address |
-| `database_max_connections` | `20` | Pool size |
-| `data_dir` | `data` | Stores the generated cookie master key; back it up and keep it private |
-| `secure_cookies` | `false` | Set `true` when serving over HTTPS |
-| `auto_migrate` | `true` | Applies embedded migrations on boot |
-| `public_origin` | `http://localhost:3000` | External origin used in emails, OAuth, and SAML |
-| `oidc_trusted_origins` | empty | Trusted OIDC redirect origins |
-| `saml_trusted_origins` | empty | Trusted SAML assertion origins |
-| `redis_url` | absent | Enables the scaled Redis cache adapter |
-| `redis_namespace` | `kitsune` | Key namespace for multi-tenant Redis |
-| `nats_url` | absent | Enables JetStream cross-node realtime fanout |
-| `nats_namespace` | `kitsune` | JetStream subject namespace |
-| `smtp` | absent | Outbound email; the platform degrades with an explicit warning instead of blocking boot when it is missing |
-
-The cookie master key is generated into `data_dir` on first boot. Losing it
-invalidates every session, passkey challenge, and API token derived from it.
-
-## 3. Web frontend
-
-The frontend is a standalone Next.js server that proxies API traffic to the
-API server. `KITSUNE_API_ORIGIN` must be set consistently at build time (it is
-compiled into the rewrite table) and at runtime (it drives server-side
-fetches).
-
 ```sh
-pnpm install --frozen-lockfile
-KITSUNE_API_ORIGIN=http://127.0.0.1:3001 pnpm --dir web build
-KITSUNE_PUBLIC_DEMO=false KITSUNE_API_ORIGIN=http://127.0.0.1:3001 pnpm --dir web start
+KITSUNE_API_ORIGIN=http://127.0.0.1:3001 \
+  pnpm --dir web start --hostname 127.0.0.1 --port 3000
 ```
 
-`KITSUNE_PUBLIC_DEMO` defaults to enabled, which serves the platform shell to
-unauthenticated visitors. Set it to `false` in every real deployment so the
-login gate and server-side session bootstrapping take effect.
+Use the same `KITSUNE_API_ORIGIN` at build time and runtime. The generated
+Next.js rewrite table uses the build value for browser traffic. Server-side
+fetches use the runtime value. They must both reach the API.
 
-## 4. Reverse proxy
-
-Terminate TLS in front of both processes. A typical topology routes one public
-host through the Next.js server and lets its rewrites forward `/api`, `/oauth`,
-`/health`, and `/ready` to the API. WebSocket and SSE upgrade headers must
-pass through for realtime updates.
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name ctf.example.org;
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
-}
-```
-
-Set `KITSUNE__SECURE_COOKIES=true` and `KITSUNE__PUBLIC_ORIGIN` to the public
-HTTPS origin. Use the `/health` and `/ready` endpoints for load-balancer
-probes.
-
-## 5. First-run setup
-
-With the stack running, complete setup once through `https://<host>/setup` or
-`POST /api/v1/setup` with an organization name, slug, administrator email, and
-a 12 to 128 character password. That account owns the organization and can
-create events, challenges, and further organizers. No external services are
-required to reach this point.
-
-## 6. Verification
-
-The same gates CI runs should pass on the deployment candidate.
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features        # needs a reachable PostgreSQL
-cargo run -p kitsune-cli -- openapi --output web/openapi.json
-pnpm lint
-pnpm check
-pnpm test
-pnpm build
-```
-
-## Operational notes
-
-- **Backups:** PostgreSQL is the source of truth. Back up the database and the
-  `data_dir` cookie key together.
-- **Upgrades:** migrations are forward-only and apply automatically on boot;
-  run the new binary against a copy of the database first. Generated API
-  artifacts (`web/openapi.json`, `web/src/lib/api/schema.d.ts`) must match the
-  shipped server, which the CI diff check enforces.
-- **Scaling:** a second API node requires `redis_url` and `nats_url` so caches
-  and realtime events stay coherent across nodes.
-- **Email:** the platform boots without SMTP and degrades with an explicit
-  warning. Configure SMTP before you rely on account recovery email.
-
-## 7. Real-world deployment scenarios
-
-The single-host guide above is the baseline. The sections below cover what a
-real deployment adds: hardening, process supervision, managed data services,
-scaling, identity, observability, and event-day operations.
-
-### 7.1 Production hardening checklist
-
-Run this before exposing the platform to the internet or to players:
-
-- Serve everything over HTTPS only. Set `KITSUNE__PUBLIC_ORIGIN` to the public
-  `https://` origin and `KITSUNE__SECURE_COOKIES=true` on the API.
-- Set `KITSUNE_PUBLIC_DEMO=false` on the web build so unauthenticated visitors
-  get the login gate instead of the platform shell.
-- Bind the API to loopback (`KITSUNE__LISTEN=127.0.0.1:3001`) and let the
-  reverse proxy be the only public listener. The same applies to the Next.js
-  server (`PORT=3000` on loopback).
-- Put the database on a private network or a unix socket; never publish
-  PostgreSQL publicly.
-- Rotate the database password out of `.env` into a secret manager or a
-  systemd `EnvironmentFile` with `0600` permissions. `.env` is for local
-  development only.
-- Keep `data_dir` private and backed up (see 7.3). Losing the cookie master
-  key invalidates all sessions and API tokens.
-- Configure a reverse-proxy rate limit on `/api/v1/auth/login`,
-  `/api/v1/auth/recovery`, and `/api/v1/setup`.
-- Forward websocket upgrades (`/api/v1/realtime/ws`) with `Upgrade` /
-  `Connection` headers, or live standings and presence stop updating.
-
-### 7.2 Process supervision with systemd
-
-Run both processes as systemd services so they restart on failure and start on
-boot. Example units:
+Run each process as a dedicated unprivileged account under a supervisor.
+For systemd, point these services at the built checkout at `/opt/kitsune`.
+Create the two service users and protected environment files first. Put the
+database URL, public origin, cookie policy, and API listen address in
+`/etc/kitsune/api.env`. Put `KITSUNE_API_ORIGIN` in `/etc/kitsune/web.env`.
+Change `/usr/bin/node` if Node.js is installed elsewhere.
 
 ```ini
 # /etc/systemd/system/kitsune-api.service
 [Unit]
-Description=Kitsune API server
-After=network.target postgresql.service
+Description=Kitsune API
+After=network-online.target
 
 [Service]
+User=kitsune-api
 WorkingDirectory=/opt/kitsune
 EnvironmentFile=/etc/kitsune/api.env
+Environment=KITSUNE__DATA_DIR=/var/lib/kitsune
+StateDirectory=kitsune
+StateDirectoryMode=0700
 ExecStart=/opt/kitsune/target/release/kitsune-server
 Restart=on-failure
-RestartSec=2
 NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/opt/kitsune/data
 
 [Install]
 WantedBy=multi-user.target
@@ -231,125 +170,403 @@ WantedBy=multi-user.target
 # /etc/systemd/system/kitsune-web.service
 [Unit]
 Description=Kitsune web frontend
-After=network.target kitsune-api.service
+After=kitsune-api.service
 
 [Service]
+User=kitsune-web
 WorkingDirectory=/opt/kitsune/web
 EnvironmentFile=/etc/kitsune/web.env
-ExecStart=/usr/bin/pnpm start
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
 Restart=on-failure
-RestartSec=2
 NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-`api.env` holds `KITSUNE__DATABASE_URL`, `KITSUNE__LISTEN`,
-`KITSUNE__PUBLIC_ORIGIN`, `KITSUNE__SECURE_COOKIES=true`, `RUST_LOG=info` (or
-`kitsune_api=debug` while diagnosing). `web.env` holds `KITSUNE_API_ORIGIN`,
-`KITSUNE_PUBLIC_DEMO=false`, and `PORT`/`HOSTNAME` for loopback binding. Use
-`systemctl enable --now kitsune-api kitsune-web`.
+Give the web account read access to the application build and write access to
+its Next.js runtime cache. Enable and start the services after installing
+the units.
 
-### 7.3 Managed database and backups
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now kitsune-api kitsune-web
+```
 
-For anything beyond a toy event, use a managed PostgreSQL (RDS, Cloud SQL,
-Aurora, Neon, Supabase) or at least a well-run self-managed instance:
+### Existing HTTPS proxy
 
-- PostgreSQL 17+, with `auto_migrate` left at `true` so schema upgrades apply
-  on boot.
-- Enable continuous archiving (WAL) and point-in-time recovery. Test a
-  restore quarterly, not the day of the event.
-- Take a base backup before every upgrade and before the event starts.
-- Size `database_max_connections` to the database's limit minus headroom for
-  your tooling; each API node opens its own pool. Start at 10 per node on
-  small managed instances.
-- Back up `data_dir` alongside the database. A database restore without the
-  cookie key forces every user to log in again mid-event.
+Forward the browser host to the web service. Preserve the `Origin` header
+and WebSocket upgrade semantics. Disable response buffering for SSE and allow
+long-lived reads. The browser origin must match `KITSUNE__PUBLIC_ORIGIN`.
 
-### 7.4 Scaling past one API node
+Example Nginx configuration. Put the `map` and `server` blocks in the `http`
+context and supply your certificate and key files.
 
-The API is stateless except for sessions, cache, and realtime fanout:
+```nginx
+map $http_upgrade $kitsune_connection {
+    default upgrade;
+    '' close;
+}
 
-1. Add Redis (`redis_url`, `redis_namespace`) for shared cache and session
-   state.
-2. Add NATS JetStream (`nats_url`, `nats_namespace`) so realtime events
-   (`/api/v1/realtime/ws`) fan out across nodes.
-3. Run two or more `kitsune-server` replicas behind the reverse proxy with
-   `KITSUNE__LISTEN` on each host's loopback or pod address.
-4. Keep `KITSUNE__SECURE_COOKIES=true` and the same `data_dir` cookie key on
-   every node (ship it from your secret manager; do not let each node generate
-   its own).
-5. The Next.js frontend is stateless after build; run one replica per API
-   replica or a single web tier in front of all API nodes. `KITSUNE_API_ORIGIN`
-   must point at a load-balanced API address, consistently at build time and
-   runtime.
+server {
+    listen 443 ssl;
+    server_name ctf.example.org;
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
 
-### 7.5 Identity and email in production
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $kitsune_connection;
+        proxy_read_timeout 1h;
+    }
 
-- Local accounts work out of the box via `/setup`. Add OIDC and/or SAML
-  providers through the admin Settings pages (`identity_manage` permission);
-  set `oidc_trusted_origins` / `saml_trusted_origins` to the exact redirect
-  origins your IdP uses.
-- Configure `smtp` before relying on email verification or account recovery.
-  Without it the server boots but those flows warn and fail closed.
-- OAuth clients for machine access are managed under Settings as well.
+    location = /api/v1/realtime/sse {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 75s;
+    }
+}
+```
 
-### 7.6 Observability
+## 2. Configure the platform
 
-- Liveness and readiness: `GET /health` and `GET /ready` on the API (proxied
-  through the web origin at `/health` and `/ready`). Use them for load
-  balancer and systemd probes. `/ready` reports dependency-level readiness, so
-  alert on it, not just `/health`.
-- Logs: the server logs structured `tracing` output to stdout; control
-  verbosity with `RUST_LOG` (default `info`). Ship stdout to your log
-  aggregator; do not log to files on the host.
-- There is no Prometheus endpoint yet; rely on proxy metrics, database
-  metrics, and `/ready` for capacity signals.
-- During an event, watch database connections, websocket connection count,
-  and submission latency. The admin Live page shows platform health and the
-  audit log shows every administrative action.
+Kitsune reads built-in defaults, `kit.toml`, any supported `config.*` in the
+working directory, and then environment variables. API environment keys use
+the `KITSUNE__` prefix and `__` between nested fields.
 
-### 7.7 Event-day runbook
+| Setting                                        | Default                 | Deployment use                                                                                                             |
+| ---------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `profile`                                      | `lean`                  | Start with Jeopardy defaults. `full` enables advanced feature defaults and still needs configuration for external services |
+| `features`                                     | From profile            | Override individual switches with names such as `KITSUNE__FEATURES__SMTP=true`                                             |
+| `database_url`                                 | Local PostgreSQL        | Set the final database URL before the API starts                                                                           |
+| `database_max_connections`                     | `20` per API node       | Keep the sum of pools within the database connection budget                                                                |
+| `listen`                                       | `0.0.0.0:3000`          | Use a private address and port appropriate for the topology                                                                |
+| `data_dir`                                     | `data`                  | Persist generated installation secrets. The Compose path is `/data`                                                        |
+| `auto_migrate`                                 | `true`                  | Apply embedded schema migrations before serving. Run one migrator during an upgrade                                        |
+| `public_origin`                                | `http://localhost:3000` | Use the precise browser scheme, hostname, and optional port                                                                |
+| `secure_cookies`                               | `false`                 | Enable for HTTPS                                                                                                           |
+| `redis_url`, `redis_namespace`                 | Absent, `kitsune`       | Shared cache and rate-limit state                                                                                          |
+| `nats_url`, `nats_namespace`                   | Absent, `kitsune`       | Cross-node JetStream event fanout                                                                                          |
+| `oidc_trusted_origins`, `saml_trusted_origins` | Empty                   | Exact HTTPS identity-provider origins for explicitly trusted egress                                                        |
+| `smtp`                                         | Absent                  | Relay, port, transport security, sender, and optional credentials                                                          |
 
-1. Days before: deploy the release to a staging copy of the production
-   database, run the verification gates from section 6, and rehearse a
-   restore.
-2. Load content: create the event and challenges in the admin UI, or seed a
-   practice instance with `just seed` (`kit seed`) — it creates the `foxden`
-   organization, the `owner@kitsune.test` account, demo teams, one event, and
-   a deterministic solve history including challenges the owner team has not
-   solved. Seed credentials are for local development only; change them
-   before any shared instance.
-3. Go-live: flip the event to `live` from admin Live operations; the scoreboard
-   and realtime updates follow automatically.
-4. During: use Announcements for player-facing updates, Submissions and Audit
-   to investigate, and Reviews for manual grading. Freeze the scoreboard from
-   the event controls if scoring must pause; the UI states frozen state
-   explicitly.
-5. After: export the scoreboard image from the Scoreboard page, take a final
-   database backup, and archive the audit log.
+The web app requires a session by default. To run a public preview with
+demo data, set the separate web-server environment variable
+`KITSUNE_PUBLIC_DEMO=true` at runtime.
 
-### 7.8 Upgrades and rollback
+### First administrator and staff
 
-- Migrations are forward-only and applied on boot. Never run two different
-  versions against the same database at once; during a rolling upgrade keep
-  the schema compatible or drain old nodes first.
-- Upgrade order: database backup, new API binary (it migrates on boot), then
-  the web build. Regenerate `web/openapi.json` and
-  `web/src/lib/api/schema.d.ts` from the new server so the client matches.
-- Rollback is a database restore to the pre-upgrade backup plus the previous
-  binaries; the cookie key in `data_dir` must come from the same backup set.
+1. Open `/setup` on the competition origin. Enter the organization name,
+   organization slug, display name, email, and a password of 12–128 characters.
+2. Sign out and sign back in to confirm the host and cookies work. Enroll a
+   passkey or TOTP for each organizer from the account security view. Save
+   TOTP recovery codes separately.
+3. In **Admin → Access**, create named staff accounts and grant the required
+   organization, event, or team roles. Give challenge authors
+   `challenge_manage`, event operators `event_manage`, manual reviewers
+   `submission_manage`, and auditors `audit_read` as their duties require.
+   Verify permissions using each staff account.
+4. Keep a local administrator recovery path when enabling an external
+   provider. Integrations can create scoped OAuth clients in **Admin →
+   Settings** or use scoped personal API tokens from account security.
 
-### 7.9 Sizing reference
+### Email verification and recovery
 
-| Scale | API nodes | Database | Redis/NATS |
-|---|---|---|---|
-| Workshop, < 100 players | 1 | 2 vCPU / 4 GB | not needed (lean profile) |
-| Club CTF, 100-500 players | 1-2 | 4 vCPU / 8 GB | recommended |
-| Public CTF, 500-5000 players | 2-4 | 8 vCPU / 16 GB+ | required |
-| Multi-region or > 5000 players | 4+ behind LB | managed cluster | required, multi-region NATS |
+Enable SMTP before depending on email delivery. For a host install, use
+`kit.toml` for the non-secret settings:
 
-Memory is dominated by the Next.js server and the database connection pool;
-the API binary itself is small. Realtime websockets are the first resource to
-saturate under load — watch `/ready` and connection counts.
+```toml
+[features]
+smtp = true
+
+[smtp]
+relay = "smtp.example.org"
+port = 587
+security = "start_tls"
+from = "Kitsune <ctf@example.org>"
+timeout_seconds = 10
+```
+
+Inject `KITSUNE__SMTP__USERNAME` and `KITSUNE__SMTP__PASSWORD` together for an
+authenticated relay. For a Compose install, put the equivalent environment
+variables in a protected file outside the checkout, such as
+`/etc/kitsune/api.env`:
+
+```dotenv
+KITSUNE__FEATURES__SMTP=true
+KITSUNE__SMTP__RELAY=smtp.example.org
+KITSUNE__SMTP__PORT=587
+KITSUNE__SMTP__SECURITY=start_tls
+KITSUNE__SMTP__FROM=ctf@example.org
+```
+
+Create `compose.site.yml` beside `docker-compose.yml` to load the file:
+
+```yaml
+services:
+  api:
+    env_file:
+      - /etc/kitsune/api.env
+```
+
+Add the override to your Compose commands. Include any active profiles.
+
+```sh
+docker compose -f docker-compose.yml -f compose.site.yml up -d api
+```
+
+The project `.env` supplies interpolation for the Compose manifest. The
+service's `env_file` passes these application settings into the API container.
+
+Test registration and recovery using mailboxes you control. Check that both
+messages arrive and their links use the public HTTPS origin. The recovery
+endpoint returns a generic result, so request success alone does not verify
+delivery.
+
+### External sign-in
+
+Set `KITSUNE__FEATURES__EXTERNAL_AUTH=true` in the API environment. In
+**Admin → Settings**, add the OIDC issuer and client credentials, or add a
+SAML provider using a metadata URL or XML. Register the callback URL or use
+the service-provider metadata and ACS address shown by Kitsune with the IdP.
+Use signed SAML assertions. Test a new user and an existing local account
+before publishing the organization and provider instructions. Passkeys are
+bound to the configured origin, including any port, so test on the final
+hostname.
+
+## 3. Prepare the event
+
+1. In **Admin → Events**, create a **Jeopardy** event with a stable event key,
+   description, start and end times, and **Draft** or **Scheduled** as the
+   initial state. The time fields use the operator browser's time zone. Verify
+   the resulting time from a player account. Dates bound participation and
+   submissions. Use **Admin → Live** to change the event state.
+2. Choose individual, team, or hybrid participation. Set a team-size limit
+   for team play. Configure any divisions and brackets under the selected
+   event. Verify who can enter each division and how standings are filtered.
+3. In **Admin → Challenges**, select the event and choose **Create challenge**.
+   Set a title, category, description, answer rules, scoring, attempt limits,
+   optional hints and costs, and visibility. Set **Published** or a tested
+   visibility window for the final challenge set. File upload infrastructure
+   is still under implementation. Use working links to controlled file hosting
+   and test them with a player account if the event needs downloads.
+4. In **Team**, rehearse creating and joining a roster using an invite code.
+   The captain registers the team for the event. For individual participation,
+   test the registration panel with a player who has no team.
+5. Prepare the competition rules and support channel. Include the registration
+   deadline, time zone, team limits, flag format, hint costs, scoring rules,
+   and instructions for contacting organizers. Use **Admin → Announcements**
+   for changes players need during the event.
+
+### Challenge services and files
+
+For a Jeopardy challenge that needs a separate service today, run it under
+organizer control on separate infrastructure and author a remote-service
+challenge with its connection. Keep the service network, database, credentials,
+and storage isolated from the Kitsune control plane and from other challenges.
+Expose only the player-facing endpoint. Give each event a distinct instance
+or namespace. Test readiness, connection instructions, and teardown before
+sharing the route. Use reviewed images and resource limits for challenge
+workloads.
+
+Git source validation is available for committed `event.yml` and
+`challenge.yml` declarations. The CLI reports changed challenges and
+validates delivery declarations against provider pools. Use the authoring
+guide for the exact command and manifest formats. [Validate a challenge release](CHALLENGE_RELEASES.md)
+
+### Rehearse on a separate database
+
+For a practice stack, run the CLI from a checkout with a local database URL:
+
+```sh
+SQLX_OFFLINE=true cargo run --release --locked -p kitsune-cli -- seed
+```
+
+`kit seed` uses `KITSUNE__DATABASE_URL` or `DATABASE_URL` and can read the
+checkout's `.env`. It creates the Foxden Invitational with deterministic
+teams, challenges, and solve history. Every seeded account shares a fixed
+development password. Keep the seeded database and installation separate
+from real competitions. The example API image ships the server binary.
+
+## 4. Rehearse, run, and close the competition
+
+### Before opening
+
+- Check `/health`, `/ready`, `/setup` from a fresh install, and login on the
+  public origin. Check that a logged-out request to `/challenges` redirects
+  to login. Confirm the browser can open a WebSocket or receive the SSE
+  fallback.
+- As a player, register and submit one rejected and one correct answer on a
+  staging copy. Check any attempt limits, hint charges, scoreboard updates,
+  and team attribution. Have an organizer review a manual submission and
+  publish a test announcement.
+- Test a player-facing download and any organizer-hosted challenge endpoint
+  from outside the hosting network. Check browser and mobile views, team
+  invitation handling, and accessibility for the routes players will use.
+- Rehearse backup and restore. Check sustained submission latency and open
+  realtime connections at your planned concurrency against a staging stack.
+  Scale using measured behavior from that rehearsal.
+- Take a pre-event backup and verify that the published content and schedule
+  match your event plan.
+
+### During the event
+
+- In **Admin → Live**, choose **Live** and apply **Change state** when the
+  competition opens. Confirm submissions work as a player. Use **Paused**
+  to suspend competition, and **Live** to resume.
+- Use **Freeze scoreboard** to conceal new score entries from public
+  standings while submissions and scoring continue. Use **Hide scoreboard**
+  to hide the public board. Verify what players see with an ordinary account.
+- Use **Submissions** for attempt history, **Reviews** for pending manual
+  answers and participant content, **Teams** for roster corrections, and
+  **Audit** for administrative changes. Use **Announcements** for outages,
+  rule clarifications, and time changes.
+
+### After the event
+
+- Move the event to **Ended**. Check final standings and unfreeze or reveal
+  the public board according to your rules. Capture the final scoreboard or
+  save the authorized ranked-scoreboard response for your records.
+- Back up the database and installation secrets. Preserve staff actions and
+  the event content according to your retention policy. Close any
+  organizer-hosted challenge endpoints and remove their resources after the
+  retention window.
+
+## 5. Operate and recover
+
+### Health, logging, and capacity
+
+| Signal                        | Check                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API liveness                  | `GET /health` reports the API process                                                                                                             |
+| Database readiness            | `GET /ready` checks PostgreSQL. Check optional services separately                                                                                |
+| Browser realtime              | Confirm an authenticated WebSocket upgrade from the public origin. The browser can use `/api/v1/realtime/sse?format=message` if the upgrade fails |
+| Submission latency and errors | Monitor the submission endpoint at the proxy, along with request IDs in API logs                                                                  |
+| Database saturation           | Track open connections, slow transactions, locks, disk usage, and backup lag                                                                      |
+| Realtime capacity             | Track connections, reconnects, and delivery latency. Check JetStream and Redis when enabled                                                       |
+
+API logs are structured JSON written to stdout. Set `RUST_LOG` for module
+verbosity and use `docker compose logs --since 15m api web` or your
+supervisor's journal for diagnosis. The current stack exposes health and
+readiness. Prometheus, OpenTelemetry, and Grafana provisioning are tracked
+in milestone 05. [Milestones](plan/MILESTONES.md)
+
+### Scale API and web nodes
+
+Enable Redis and NATS JetStream before introducing a second API node. They
+handle shared cache, rate limits, and event fanout. Sessions and durable
+application state remain in PostgreSQL. Use a consistent namespace per
+installation, with separate credentials and namespaces between staging and
+production.
+
+To try the adapters on a single Compose host, create `compose.scale.yml`
+beside `docker-compose.yml`:
+
+```yaml
+services:
+  api:
+    environment:
+      KITSUNE__REDIS_URL: redis://redis:6379
+      KITSUNE__NATS_URL: nats://nats:4222
+```
+
+```sh
+docker compose --profile scale up -d redis nats
+docker compose -f docker-compose.yml -f compose.scale.yml --profile scale up -d
+```
+
+For multiple hosts, point every replica at the same PostgreSQL, Redis, and
+JetStream deployment. Provision identical installation secrets in each API
+node's data directory before starting it and configure the same public
+origin. Use a stable load-balanced API origin at web build and runtime. Budget
+PostgreSQL connection limits across replicas and reserve headroom for upgrades
+and recovery. Verify that an action on one replica updates a client connected
+through another before increasing traffic.
+
+### Backups and restoration
+
+Keep PostgreSQL backups, API installation secrets, deployment configuration,
+and the exact app revision together. The installation secrets include
+`secrets/cookie.key` and `secrets/saml-signing.json` inside `data_dir`. The
+cookie key also protects persisted authentication material. Keep both files
+confidential and provision them as a pair. A credential archive has the same
+sensitivity as the original files.
+
+From the directory containing the Compose manifest:
+
+```sh
+umask 077
+docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > competition.dump
+docker compose exec -T api tar -C /data -cf - secrets > competition-api-secrets.tar
+docker compose exec -T db pg_restore --list < competition.dump
+tar -tf competition-api-secrets.tar
+```
+
+Encrypt the artifacts and copy them off the host. Take backups before opening
+the event and before upgrades. Use WAL archiving or managed point-in-time
+recovery when the event needs a smaller recovery window.
+
+Rehearse recovery on an isolated stack. With its API stopped, restore into an
+empty database and provision the matching API secrets before starting it.
+Use the app revision that produced the backup.
+
+```sh
+pg_restore --exit-on-error --no-owner --dbname="$KITSUNE_RESTORE_DATABASE_URL" competition.dump
+```
+
+For a fresh, isolated Compose project, start only PostgreSQL first. These
+commands restore the dump to that project's database and extract the archived
+secret files into its API volume. Confirm you are targeting the isolated
+database and volume before running them.
+
+```sh
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'pg_restore --exit-on-error --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < competition.dump
+docker compose run --rm --no-deps -T api tar -C /data -xf - < competition-api-secrets.tar
+docker compose up -d api web
+```
+
+Run the health, sign-in, challenge, submission, and scoreboard checks on
+the restored stack before switching traffic. Import existing production
+configuration separately through your secret delivery path. Keep the rehearsal
+isolated from live mail, identity callbacks, and notifications.
+
+### Updates and rollback
+
+Deploy an exact git revision or image digest, including the matching generated
+OpenAPI schema. Rehearse against a database copy. Back up the database and
+installation secrets and drain the old application before applying any
+incompatible migration. Run one new API replica to apply migrations and pass
+readiness. Bring up the matching web build and other API replicas after it
+passes. Verify login and a representative event read before returning traffic.
+
+For a rollback across a schema change, restore the pre-upgrade backup to an
+empty database and deploy the previous API and web versions with the matching
+installation secrets. Restoring an older backup loses writes after its
+recovery point. Record or reconcile those writes before returning a live
+competition to service.
+
+### Troubleshooting
+
+| Symptom                                                  | Check                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| API reports database connection errors                   | Check the database health, connection URL, user, and reused volume password                                               |
+| Next.js shows API unavailable                            | Compare the web build and runtime API origin. Try `/ready` directly through both the API and web servers                  |
+| Login works on one host only                             | Verify the browser URL, cookie security, and identical installation secrets on all replicas                               |
+| Realtime stays reconnecting                              | Check the exact browser origin, upgrade forwarding, SSE buffering, and the shared event bus                               |
+| Recovery email never arrives                             | Check that the SMTP feature and relay are both configured in the running API. Confirm sender authorization and relay logs |
+| Flag submissions are rejected before checking the answer | Check event state, opening and closing times, registration, team placement, challenge visibility, and attempt limits      |
+| Two API nodes show stale differences                     | Confirm a shared PostgreSQL database, Redis, and JetStream with consistent namespaces                                     |
+
+For development verification, run Rust formatting, Clippy, workspace tests
+with PostgreSQL and Docker, and the web lint, typecheck, tests, and build.
+CI also checks that code-generated OpenAPI and TypeScript stay synchronized.
+[CI workflow](../.github/workflows/ci.yml)

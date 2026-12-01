@@ -3,7 +3,8 @@
 use std::{collections::BTreeSet, convert::Infallible, time::Duration};
 
 use axum::{
-    extract::{State, WebSocketUpgrade, ws::Message},
+    extract::{Query, State, WebSocketUpgrade, ws::Message},
+    http::{HeaderMap, header},
     response::{IntoResponse, Sse, sse::Event},
 };
 use futures::{SinkExt, StreamExt, future};
@@ -12,8 +13,10 @@ use kitsune_core::{
     events::DomainEvent,
     identity::{OrganizationId, UserId},
 };
+use serde::Deserialize;
+use utoipa::IntoParams;
 
-use crate::{Actor, ApiResult, AppState};
+use crate::{Actor, ApiResult, AppState, ErrorBody};
 
 const REALTIME_PERMISSIONS: [&str; 10] = [
     "audit_read",
@@ -28,19 +31,44 @@ const REALTIME_PERMISSIONS: [&str; 10] = [
     "team_join",
 ];
 
-/// Upgrades an authenticated realtime connection.
+/// Receive authorized event envelopes as JSON WebSocket messages.
+///
+/// Browser handshakes must send the configured public origin.
+#[utoipa::path(
+    get,
+    path = "/api/v1/realtime/ws",
+    tag = "realtime",
+    responses(
+        (status = 101, description = "WebSocket subscribed to authorized events"),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
 pub(crate) async fn websocket(
     State(state): State<AppState>,
     actor: Actor,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<impl IntoResponse> {
     actor.require("event_read")?;
+    // Browsers send Origin for a WebSocket handshake. A cookie valid on a
+    // sibling origin must not give a page there a readable event stream.
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    if let Some(origin) = origins.next()
+        && (origins.next().is_some()
+            || origin.as_bytes()
+                != state
+                    .public_origin
+                    .origin()
+                    .ascii_serialization()
+                    .as_bytes())
+    {
+        return Err(kitsune_core::DomainError::Forbidden.into());
+    }
     let audience = RealtimeAudience::from_actor(&actor);
-    let bus = state.event_bus.clone();
+    let mut events = state.event_bus.subscribe(&[]).await?;
     Ok(upgrade.on_upgrade(move |socket| async move {
-        let Ok(mut events) = bus.subscribe(&[]).await else {
-            return;
-        };
         let (mut sender, mut receiver) = socket.split();
         loop {
             tokio::select! {
@@ -78,10 +106,24 @@ pub(crate) async fn websocket(
     }))
 }
 
-/// Authenticated server-sent event fallback with keepalives.
+/// Receive authorized event envelopes as server-sent events.
+#[utoipa::path(
+    get,
+    path = "/api/v1/realtime/sse",
+    tag = "realtime",
+    params(SseQuery),
+    responses(
+        (status = 200, description = "Event stream with envelope ID, domain kind and JSON data", content_type = "text/event-stream", body = String),
+        (status = 400, description = "Unsupported event stream format"),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
 pub(crate) async fn sse(
     State(state): State<AppState>,
     actor: Actor,
+    Query(query): Query<SseQuery>,
 ) -> ApiResult<impl IntoResponse> {
     actor.require("event_read")?;
     let audience = RealtimeAudience::from_actor(&actor);
@@ -92,10 +134,14 @@ pub(crate) async fn sse(
         .map_err(crate::ApiError::from)?;
     let stream = events
         .filter_map(move |envelope| future::ready(audience.allows(&envelope).then_some(envelope)))
-        .map(|envelope| {
-            let event = Event::default()
-                .id(envelope.id.to_string())
-                .event(envelope.kind())
+        .map(move |envelope| {
+            let event = Event::default().id(envelope.id.to_string());
+            let event = if query.format == Some(SseFormat::Message) {
+                event
+            } else {
+                event.event(envelope.kind())
+            };
+            let event = event
                 .json_data(envelope)
                 .unwrap_or_else(|_| Event::default().event("serialization_error"));
             Ok::<_, Infallible>(event)
@@ -105,6 +151,21 @@ pub(crate) async fn sse(
             .interval(Duration::from_secs(15))
             .text("keepalive"),
     ))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct SseQuery {
+    /// Use `message` to receive all event types through one EventSource listener.
+    #[param(inline)]
+    format: Option<SseFormat>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum SseFormat {
+    Named,
+    Message,
 }
 
 #[derive(Debug, Clone)]

@@ -491,3 +491,11 @@ Format: `YYYY-MM-DD — decision — rationale`.
   a provider in `challenge.yml` and supply native Kubernetes YAML, Compose
   YAML, or `nomad.hcl`. An event can use several providers. Kitsune owns Git
   releases, admission, and instance lifecycle under one workflow.
+- 2026-12-01 — Read declarative release inputs from pinned Git objects. Object
+  IDs make comparisons deterministic and let authors validate a branch without
+  changing their checkout or giving the validator access to runtime secrets.
+- 2026-12-01 — Layer each explicit feature switch over its runtime profile.
+  Changing one feature in full mode preserves the other full-mode defaults.
+- 2026-12-01 — Bind browser WebSocket handshakes to the configured public
+  origin. The browser may attach a valid session cookie to a connection opened
+  from a sibling origin, so cookie authentication alone is insufficient.

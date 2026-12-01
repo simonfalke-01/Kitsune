@@ -133,6 +133,10 @@ or scaffolding alone.
 - [x] Scoped permission query and full first-admin role grant.
 - [x] Axum health/readiness, security headers, tracing, OpenAPI 3.1/Swagger.
 - [x] Authenticated WebSocket with SSE fallback over EventBus.
+- [x] Document realtime endpoints in OpenAPI. Require the configured browser
+      origin for WebSocket handshakes and fall back to authenticated SSE when
+      the browser cannot open a WebSocket. Verify both stream formats and
+      tenant isolation through a listening API backed by PostgreSQL.
 - [x] API+PostgreSQL setup/session/CSRF/logout integration test.
 - [x] Local registration/recovery/email verification/session management UI/API
       persistence and security boundaries.
@@ -262,6 +266,12 @@ or scaffolding alone.
 
 ## Milestone 06 orchestration detail
 
+- [x] Validate committed `event.yml` and `challenge.yml` using a full Git
+      commit or a pinned local branch tip. Report added, changed, and removed
+      challenges. Check delivery fields, declared input files, and enabled
+      provider pools through `kit challenge validate`.
+- [ ] Persist each event's Git source and branch, authenticate inbound Git
+      deliveries, and queue tenant-scoped sync jobs with replay protection.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the
@@ -276,6 +286,19 @@ or scaffolding alone.
 - [ ] Reap expired or abandoned instances, rotate flags without cross-team
       exposure, and report lifecycle/capacity state in realtime to players and
       organizers.
+
+## Milestone 11 profile configuration
+
+- [x] Apply configuration overrides per feature after resolving the selected
+      profile defaults. Verify that environment overrides take precedence over
+      `kit.toml` without re-defaulting omitted features to lean.
+
+## Milestone 13 competition deployment
+
+- [x] Build the Compose API and web images and exercise the single-host
+      competition workflow from first-run setup through final standings.
+- [x] Document stack setup, staff and player workflows, optional services,
+      challenge hosting, event operations, and backup and recovery.
 
 ## Repository quality
 

@@ -9580,6 +9580,114 @@
         ]
       }
     },
+    "/api/v1/realtime/sse": {
+      "get": {
+        "operationId": "sse",
+        "parameters": [
+          {
+            "description": "Use `message` to receive all event types through one EventSource listener.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "named",
+                "message"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Event stream with envelope ID, domain kind and JSON data"
+          },
+          "400": {
+            "description": "Unsupported event stream format"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Receive authorized event envelopes as server-sent events.",
+        "tags": [
+          "realtime"
+        ]
+      }
+    },
+    "/api/v1/realtime/ws": {
+      "get": {
+        "description": "Browser handshakes must send the configured public origin.",
+        "operationId": "websocket",
+        "responses": {
+          "101": {
+            "description": "WebSocket subscribed to authorized events"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Receive authorized event envelopes as JSON WebSocket messages.",
+        "tags": [
+          "realtime"
+        ]
+      }
+    },
     "/api/v1/setup": {
       "get": {
         "operationId": "setup_status",
@@ -10200,6 +10308,10 @@
     {
       "description": "Health and diagnostics",
       "name": "system"
+    },
+    {
+      "description": "Authenticated domain event streams",
+      "name": "realtime"
     },
     {
       "description": "Immutable organizer activity history",

@@ -212,6 +212,8 @@ pub struct ReadinessResponse {
     paths(
         health,
         readiness,
+        realtime::websocket,
+        realtime::sse,
         audit::list_audit,
         notifications::list_notifications,
         notifications::mark_notification_read,
@@ -432,6 +434,7 @@ pub struct ReadinessResponse {
     )),
     tags(
         (name = "system", description = "Health and diagnostics"),
+        (name = "realtime", description = "Authenticated domain event streams"),
         (name = "audit", description = "Immutable organizer activity history"),
         (name = "notifications", description = "Player in-app notification feed"),
         (name = "announcements", description = "Organizer notification broadcasts"),
@@ -2151,6 +2154,135 @@ mod tests {
         .expect("token outbox count");
         assert_eq!(token_audit_count, 2);
         assert_eq!(token_event_count, 2);
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn websocket_and_sse_deliver_only_authorized_tenant_events(pool: PgPool) {
+        use futures::StreamExt as _;
+        use kitsune_core::{EventEnvelope, events::DomainEvent};
+        use tokio_tungstenite::{
+            connect_async,
+            tungstenite::{Error, client::IntoClientRequest},
+        };
+
+        async fn read_sse_frame(mut response: reqwest::Response) -> String {
+            let mut frame = Vec::new();
+            while !frame.ends_with(b"\n\n") {
+                frame.extend_from_slice(&response.chunk().await.unwrap().expect("open SSE stream"));
+            }
+            String::from_utf8(frame).unwrap()
+        }
+
+        let state = test_state(pool);
+        let bus = state.event_bus.clone();
+        let app = router(state);
+        let admin = setup_test_admin(
+            &app,
+            "Realtime Shrine",
+            "realtime-shrine",
+            "Organizer",
+            "realtime@example.test",
+        )
+        .await;
+        let request = Request::builder()
+            .uri("/api/v1/auth/session")
+            .header(header::COOKIE, &admin.cookies)
+            .body(Body::empty())
+            .unwrap();
+        let session = response_json(app.clone().oneshot(request).await.unwrap()).await;
+        let organization_id: OrganizationId =
+            serde_json::from_value(session["user"]["organization_id"].clone()).unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let websocket = format!("ws://{address}/api/v1/realtime/ws");
+        let stream = format!("http://{address}/api/v1/realtime/sse");
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+
+        assert!(
+            matches!(connect_async(&websocket).await, Err(Error::Http(response)) if response.status() == StatusCode::UNAUTHORIZED)
+        );
+        assert_eq!(
+            client.get(&stream).send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let mut request = (&websocket).into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert(header::COOKIE, admin.cookies.parse().unwrap());
+        request.headers_mut().insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://subdomain.localhost:3000"),
+        );
+        assert!(
+            matches!(connect_async(request.clone()).await, Err(Error::Http(response)) if response.status() == StatusCode::FORBIDDEN)
+        );
+        request.headers_mut().insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:3000"),
+        );
+        let (mut socket, upgrade) = connect_async(request).await.unwrap();
+        assert_eq!(upgrade.status(), StatusCode::SWITCHING_PROTOCOLS);
+        let sse = client
+            .get(&stream)
+            .header(header::COOKIE, &admin.cookies)
+            .send()
+            .await
+            .unwrap();
+        let browser_sse = client
+            .get(format!("{stream}?format=message"))
+            .header(header::COOKIE, admin.cookies)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sse.status(), StatusCode::OK);
+        assert_eq!(browser_sse.status(), StatusCode::OK);
+        assert_eq!(sse.headers()[header::CONTENT_TYPE], "text/event-stream");
+
+        let event_id = EventId::new();
+        let envelope = |organization_id| {
+            EventEnvelope::new(
+                organization_id,
+                Some(event_id),
+                None,
+                Uuid::now_v7(),
+                Utc::now(),
+                DomainEvent::EventChanged { event_id },
+            )
+        };
+        let other_tenant = envelope(OrganizationId::new());
+        let expected = envelope(organization_id);
+        bus.publish(other_tenant).await.unwrap();
+        bus.publish(expected.clone()).await.unwrap();
+
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let received: EventEnvelope = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(received, expected);
+
+        let named = read_sse_frame(sse).await;
+        let browser = read_sse_frame(browser_sse).await;
+        assert!(named.lines().any(|line| line == "event: event.changed"));
+        assert!(!browser.lines().any(|line| line.starts_with("event:")));
+        let id = format!("id: {}", expected.id);
+        for frame in [named, browser] {
+            assert!(frame.lines().any(|line| line == id));
+            let data = frame
+                .lines()
+                .find_map(|line| line.strip_prefix("data: "))
+                .unwrap();
+            let received: EventEnvelope = serde_json::from_str(data).unwrap();
+            assert_eq!(received, expected);
+        }
+        server.abort();
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

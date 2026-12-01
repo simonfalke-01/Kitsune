@@ -9,8 +9,10 @@ interface PlatformLayoutProps {
   children: ReactNode;
 }
 
+export const dynamic = 'force-dynamic';
+
 export default async function PlatformLayout({ children }: PlatformLayoutProps) {
-  const isPublicDemo = process.env.KITSUNE_PUBLIC_DEMO !== 'false';
+  const isPublicDemo = process.env.KITSUNE_PUBLIC_DEMO === 'true';
   const session = isPublicDemo ? null : await getServerSession();
 
   if (!isPublicDemo && !session) {

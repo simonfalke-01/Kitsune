@@ -1,11 +1,37 @@
 # Current State
 
-Updated: 2026-11-30 (Asia/Singapore)
+Updated: 2026-12-01 (Asia/Singapore)
 
 ## Cursor
 
-- Current milestone: notification delivery, resumed after the completed
-  owner-directed React 19 and Next.js App Router frontend reset.
+- Current milestone: declarative challenge deployment. The committed source
+  validator is implemented. Event source registration, durable webhook jobs,
+  provider validation, previews, and publishing are open.
+- The current Rust workspace passes format and strict all-feature Clippy.
+  The PostgreSQL, Redis, and NATS integration suite verifies the core and
+  persistence milestone. KotH unit coverage now exercises claim, defense,
+  transfer, tick scoring, and the proof-free public projection.
+- `kit challenge validate` resolves a local branch tip once or accepts a full
+  Git object ID. Real-Git tests cover all four delivery modes and providers,
+  working-tree isolation, invalid sources, and change detection. A CLI smoke
+  run compared two commits and reported the changed challenge.
+- Layered feature switches now override only the selected features. A server
+  config test covers precedence from full-profile defaults through TOML and
+  environment values.
+- The authenticated browser platform now defaults to the login gate. Public
+  demo is an explicit runtime opt-in. The browser falls back to SSE when a
+  WebSocket handshake cannot complete. The listening API test exercises origin
+  checks, tenant filtering, and both SSE formats.
+- The Compose API image contains the compiled binary and WIT input is present
+  during compilation. The web image builds with pinned pnpm and runs Next.js as
+  a non-root user. Both images build from a clean context. A fresh deployment
+  passed the guest redirect, setup, Jeopardy registration, flag submission,
+  scoreboard freeze and reveal, and event close checks. The event runbook
+  covers configuration, rehearsal, live operations, backup, and restoration.
+- A fresh Compose project restored the rehearsal database and API secrets,
+  then served the organizer login and final standings. The TLS and scale
+  profiles passed local HTTPS readiness, Redis connectivity, and NATS-backed
+  startup.
 - Completed: the toolchain runs on Node 26; the web storage test bridge keeps
   jsdom storage semantics, engines and CI pin Node 26, and the full web gate is
   green locally.
@@ -91,8 +117,9 @@ Updated: 2026-11-30 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next: add the SSR player notification feed/bell and organizer announcement
-  workspace, then finish the cross-route responsive and accessibility audit.
+- Next for challenge deployment: persist the event source and initial sync
+  jobs before adding provider-side build and preview execution. The cross-route
+  responsive and accessibility audit also remains open.
 
 ## Verified
 

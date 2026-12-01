@@ -13,10 +13,12 @@ ENV SQLX_OFFLINE=true
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY .sqlx ./.sqlx
 COPY crates ./crates
+COPY wit ./wit
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
-    cargo build --release --locked -p kitsune-server
+    cargo build --release --locked -p kitsune-server \
+    && install -D -m 0755 /app/target/release/kitsune-server /out/kitsune-server
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -24,7 +26,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 kitsune
 
-COPY --from=build /app/target/release/kitsune-server /usr/local/bin/kitsune-server
+COPY --from=build /out/kitsune-server /usr/local/bin/kitsune-server
 
 ENV KITSUNE__DATA_DIR=/data
 RUN mkdir -p /data && chown kitsune:kitsune /data

@@ -11,16 +11,13 @@ vi.mock('./session-context', () => ({
 
 type SocketListener = (event: { data?: string }) => void;
 
-class TestWebSocket {
+class TestTransport {
   static OPEN = 1;
-  static instances: TestWebSocket[] = [];
 
   readonly listeners = new Map<string, SocketListener[]>();
   readyState = 0;
 
-  constructor(readonly url: string) {
-    TestWebSocket.instances.push(this);
-  }
+  constructor(readonly url: string) {}
 
   addEventListener(type: string, listener: SocketListener) {
     const listeners = this.listeners.get(type) ?? [];
@@ -36,12 +33,30 @@ class TestWebSocket {
 
   emit(type: string, event: { data?: string } = {}) {
     if (type === 'open') {
-      this.readyState = TestWebSocket.OPEN;
+      this.readyState = TestTransport.OPEN;
     }
 
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
     }
+  }
+}
+
+class TestWebSocket extends TestTransport {
+  static instances: TestWebSocket[] = [];
+
+  constructor(url: string) {
+    super(url);
+    TestWebSocket.instances.push(this);
+  }
+}
+
+class TestEventStream extends TestTransport {
+  static instances: TestEventStream[] = [];
+
+  constructor(url: string) {
+    super(url);
+    TestEventStream.instances.push(this);
   }
 }
 
@@ -57,7 +72,9 @@ function RealtimeProbe() {
 
 beforeEach(() => {
   TestWebSocket.instances = [];
+  TestEventStream.instances = [];
   vi.stubGlobal('WebSocket', TestWebSocket);
+  vi.stubGlobal('EventSource', TestEventStream);
 });
 
 afterEach(() => {
@@ -146,5 +163,41 @@ describe('RealtimeProvider', () => {
       TestWebSocket.instances[2]?.emit('open');
     });
     expect(screen.getByText('connected')).toBeVisible();
+  });
+
+  it('uses the event stream when a WebSocket handshake stalls', () => {
+    vi.useFakeTimers();
+    const { unmount } = render(
+      <RealtimeProvider>
+        <RealtimeProbe />
+      </RealtimeProvider>
+    );
+
+    const socket = TestWebSocket.instances[0]!;
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(TestEventStream.instances).toHaveLength(1);
+    const stream = TestEventStream.instances[0]!;
+    expect(stream.url).toBe('/api/v1/realtime/sse?format=message');
+    expect(socket.readyState).toBe(3);
+
+    act(() => {
+      socket.emit('close');
+      stream.emit('open');
+      stream.emit('message', {
+        data: JSON.stringify({
+          event: { data: {}, type: 'event_changed' },
+          event_id: 'event',
+          id: 'stream-envelope',
+          occurred_at: '2026-07-28T04:00:00Z',
+          schema_version: 1
+        })
+      });
+    });
+    expect(screen.getByText('connected')).toBeVisible();
+    expect(screen.getByText('event_changed')).toBeVisible();
+    unmount();
+    expect(stream.readyState).toBe(3);
   });
 });

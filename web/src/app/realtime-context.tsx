@@ -57,21 +57,39 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     let stopped = false;
     let socket: WebSocket | null = null;
+    let stream: EventSource | null = null;
     let reconnectTimer: number | null = null;
+    let handshakeTimer: number | null = null;
     let keepaliveTimer: number | null = null;
     let reconnectAttempt = 0;
     let hasConnected = false;
 
-    const clearSocketTimers = () => {
-      if (reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
-        reconnectTimer = null;
+    const closeTransport = () => {
+      if (handshakeTimer !== null) {
+        window.clearTimeout(handshakeTimer);
+        handshakeTimer = null;
       }
 
       if (keepaliveTimer !== null) {
         window.clearInterval(keepaliveTimer);
         keepaliveTimer = null;
       }
+
+      const previousSocket = socket;
+      const previousStream = stream;
+      socket = null;
+      stream = null;
+      previousSocket?.close();
+      previousStream?.close();
+    };
+
+    const disconnect = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+
+      closeTransport();
     };
 
     const scheduleReconnect = () => {
@@ -87,6 +105,53 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       }, delay);
     };
 
+    function receiveMessage(message: MessageEvent) {
+      try {
+        const parsed: unknown = JSON.parse(String(message.data));
+
+        if (isDomainEnvelope(parsed)) {
+          setLatest(parsed);
+        }
+      } catch {
+        // Preserve the last valid event across malformed transport messages.
+      }
+    }
+
+    function connected() {
+      hasConnected = true;
+      reconnectAttempt = 0;
+      setStatus('connected');
+    }
+
+    function disconnected() {
+      closeTransport();
+      setStatus(navigator.onLine ? 'reconnecting' : 'offline');
+      scheduleReconnect();
+    }
+
+    function connectStream() {
+      if (!navigator.onLine || typeof EventSource === 'undefined') {
+        disconnected();
+        return;
+      }
+
+      closeTransport();
+      const connection = new EventSource('/api/v1/realtime/sse?format=message');
+      stream = connection;
+      connection.addEventListener('open', () => {
+        if (stream !== connection) return;
+        connected();
+      });
+      connection.addEventListener('message', (message) => {
+        if (stream !== connection) return;
+        receiveMessage(message);
+      });
+      connection.addEventListener('error', () => {
+        if (stream !== connection) return;
+        disconnected();
+      });
+    }
+
     function connect() {
       if (stopped) {
         return;
@@ -99,60 +164,57 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
       setStatus(hasConnected ? 'reconnecting' : 'connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/v1/realtime/ws`);
+      let connection: WebSocket;
+      try {
+        connection = new WebSocket(`${protocol}//${window.location.host}/api/v1/realtime/ws`);
+      } catch {
+        connectStream();
+        return;
+      }
+      socket = connection;
+      let opened = false;
+      handshakeTimer = window.setTimeout(connectStream, 5_000);
 
-      socket.addEventListener('open', () => {
-        hasConnected = true;
-        reconnectAttempt = 0;
-        setStatus('connected');
+      connection.addEventListener('open', () => {
+        if (socket !== connection) return;
+        if (handshakeTimer !== null) {
+          window.clearTimeout(handshakeTimer);
+          handshakeTimer = null;
+        }
+        opened = true;
+        connected();
         keepaliveTimer = window.setInterval(() => {
-          if (socket?.readyState === WebSocket.OPEN) {
-            socket.send('{"type":"keepalive"}');
+          if (connection.readyState === WebSocket.OPEN) {
+            connection.send('{"type":"keepalive"}');
           }
         }, 20_000);
       });
 
-      socket.addEventListener('message', (message) => {
-        try {
-          const parsed: unknown = JSON.parse(String(message.data));
-
-          if (isDomainEnvelope(parsed)) {
-            setLatest(parsed);
-          }
-        } catch {
-          // Ignore malformed transport messages without discarding stable state.
-        }
+      connection.addEventListener('message', (message) => {
+        if (socket !== connection) return;
+        receiveMessage(message);
       });
 
-      socket.addEventListener('close', () => {
-        if (keepaliveTimer !== null) {
-          window.clearInterval(keepaliveTimer);
-          keepaliveTimer = null;
+      const handleSocketFailure = () => {
+        if (socket !== connection) return;
+        if (opened) {
+          disconnected();
+        } else {
+          connectStream();
         }
+      };
 
-        socket = null;
-
-        if (!stopped) {
-          setStatus(navigator.onLine ? 'reconnecting' : 'offline');
-          scheduleReconnect();
-        }
-      });
-
-      socket.addEventListener('error', () => {
-        socket?.close();
-      });
+      connection.addEventListener('close', handleSocketFailure);
+      connection.addEventListener('error', handleSocketFailure);
     }
 
     const handleOffline = () => {
-      clearSocketTimers();
+      disconnect();
       setStatus('offline');
-      socket?.close();
     };
 
     const handleOnline = () => {
-      clearSocketTimers();
-      socket?.close();
-      socket = null;
+      disconnect();
       connect();
     };
 
@@ -162,10 +224,9 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     return () => {
       stopped = true;
-      clearSocketTimers();
+      disconnect();
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
-      socket?.close();
     };
   }, [isAuthenticated]);
 

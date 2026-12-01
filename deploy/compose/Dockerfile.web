@@ -10,7 +10,7 @@
 
 FROM node:26-alpine AS build
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.13.1 --activate
+RUN npm install --global pnpm@10.13.1
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY web ./web
@@ -22,11 +22,12 @@ ENV KITSUNE_API_ORIGIN=${KITSUNE_API_ORIGIN}
 RUN pnpm --dir web build
 
 FROM node:26-alpine AS runtime
-WORKDIR /app
+WORKDIR /app/web
 ENV NODE_ENV=production
-COPY --from=build /app /app
+COPY --chown=node:node --from=build /app /app
+USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
     CMD wget -qO- http://127.0.0.1:3000/ready || exit 1
 
-CMD ["pnpm", "--dir", "web", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start"]

@@ -107,7 +107,7 @@ services:
     image: nats:2-alpine
     profiles: ["scale"]
     restart: unless-stopped
-    command: ["-js"]
+    command: ["-js", "-sd", "/data"]
     volumes:
       - nats-data:/data
     expose:
