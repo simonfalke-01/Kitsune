@@ -7,6 +7,11 @@ rehearsals, and recovery. [Deployment guide](../../docs/DEPLOYMENT.md)
 
 ## Start locally
 
+For a disposable stack with the Foxden fixture, run `just start` from
+the repository root. `just stop` deletes that project's database and
+volumes. Use the following commands for a fresh installation with data you
+can keep. [Seeded development stack](../../docs/REFERENCE.md#run-a-disposable-seeded-stack)
+
 From `deploy/compose` on a fresh checkout:
 
 ```sh

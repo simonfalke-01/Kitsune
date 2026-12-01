@@ -1,7 +1,19 @@
 set dotenv-load := true
 
+development_stack := "env POSTGRES_USER=kitsune POSTGRES_PASSWORD=kitsune-development POSTGRES_DB=kitsune KITSUNE__PUBLIC_ORIGIN=http://localhost:3000 KITSUNE__SECURE_COOKIES=false docker compose --env-file /dev/null --project-name kitsune-dev --file deploy/compose/docker-compose.yml --file deploy/compose/docker-compose.dev.yml"
+
 default:
   @just --list
+
+[doc("Start and seed a disposable PostgreSQL, API, and web stack")]
+start:
+  {{development_stack}} up --detach --wait db
+  {{development_stack}} run --build --rm --no-deps seed
+  {{development_stack}} up --detach --build --wait api web
+
+[doc("Remove the disposable development stack and permanently delete its data")]
+stop:
+  {{development_stack}} down --volumes --remove-orphans
 
 dev:
   pnpm --dir web dev

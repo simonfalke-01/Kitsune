@@ -5,6 +5,10 @@ You will use one browser session to organize the event and a second to register
 and score as a player. The sample challenge uses a plain-text answer and needs
 only the base stack.
 
+To open a pre-seeded development event with existing teams and standings,
+use `just start`. Continue below to practice first-run setup and build a
+new event yourself. [Seeded development stack](REFERENCE.md#run-a-disposable-seeded-stack)
+
 ## Start Kitsune
 
 From a Kitsune checkout, use Docker Engine with the Docker Compose plugin and

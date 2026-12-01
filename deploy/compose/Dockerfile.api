@@ -6,7 +6,7 @@
 # sqlx macros compile offline against the committed .sqlx cache, so no
 # database is needed at build time.
 
-FROM rust:1.97.0-bookworm AS build
+FROM rust:1.97.0-bookworm AS source
 WORKDIR /app
 ENV SQLX_OFFLINE=true
 
@@ -15,17 +15,30 @@ COPY .sqlx ./.sqlx
 COPY crates ./crates
 COPY wit ./wit
 
+FROM source AS seed-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    cargo build --release --locked -p kitsune-cli \
+    && install -D -m 0755 /app/target/release/kit /out/kit
+
+FROM source AS build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     cargo build --release --locked -p kitsune-server \
     && install -D -m 0755 /app/target/release/kitsune-server /out/kitsune-server
 
-FROM debian:trixie-slim AS runtime
+FROM debian:trixie-slim AS runtime-base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 kitsune
 
+FROM runtime-base AS seed
+COPY --from=seed-build /out/kit /usr/local/bin/kit
+USER kitsune
+CMD ["kit", "seed"]
+
+FROM runtime-base AS runtime
 COPY --from=build /out/kitsune-server /usr/local/bin/kitsune-server
 
 ENV KITSUNE__DATA_DIR=/data

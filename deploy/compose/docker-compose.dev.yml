@@ -1,0 +1,16 @@
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:54329:5432"
+
+  api:
+    ports:
+      - "127.0.0.1:3001:3001"
+
+  seed:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.api
+      target: seed
+    environment:
+      KITSUNE__DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}

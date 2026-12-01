@@ -58,6 +58,34 @@ dates for its sample results. Follow the quick start with a fresh database
 when you want to submit new solves and exercise live gameplay.
 [Practice deployment](DEPLOYMENT.md#rehearse-on-a-separate-database)
 
+## Run a disposable seeded stack
+
+From the repository root, use `just start` with Docker Engine, BuildKit,
+and Docker Compose 2.24.4 or later. The recipe starts PostgreSQL in the
+`kitsune-dev` project, migrates and seeds Foxden, then starts the API and
+web app. The recipe uses its own local credentials and needs no environment
+file.
+
+```sh
+just start
+```
+
+Open the web app at `http://localhost:3000`. Sign in with organization key
+`foxden`, account `owner@kitsune.test`, and the development password
+printed by the seed step. The API is on `http://localhost:3001` and
+PostgreSQL is on `127.0.0.1:54329`. The local database, role, and password
+are `kitsune`, `kitsune`, and `kitsune-development` respectively.
+Re-running `just start` reconciles the Foxden fixture.
+
+```sh
+just stop
+```
+
+**This permanently deletes the `kitsune-dev` database and installation
+secrets**, along with that project's containers, networks, and volumes.
+The next start creates a fresh seed. For an event whose data you want to
+keep, use the regular deployment. [Deployment guide](DEPLOYMENT.md)
+
 ## Work on Kitsune locally
 
 Install PostgreSQL 17 or later, the pinned Rust toolchain, Node.js 26 or
