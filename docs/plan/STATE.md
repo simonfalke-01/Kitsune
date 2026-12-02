@@ -124,6 +124,11 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit challenge source link`, `check`, and `refresh` manage a local Git mirror
+  from the instance directory. A fresh Compose rehearsal imported the linked
+  commit through the API and picked up the next pinned commit after refresh.
+  CLI tests cover a missing branch and uncommitted changes, and strict CLI
+  Clippy passes.
 - `kit init` generated a private instance directory from an installed binary
   run outside the checkout. `kit up --directory` started a fresh Compose
   project with local API and web images in under 12 seconds in the smoke run.

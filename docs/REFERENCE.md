@@ -51,6 +51,9 @@ SQLX_OFFLINE=true cargo build --release --locked -p kitsune-cli
 | `kit migrate`                           | Applies outstanding PostgreSQL migrations. Uses the same database selection as `kit seed`                                               |
 | `kit seed`                              | Migrates and populates a local practice database with the deterministic Foxden Invitational                                             |
 | `kit challenge validate`                | Validates an exact local Git commit or branch tip and emits JSON. Add `--previous-commit` for an added, changed, and removed comparison |
+| `kit challenge source link`             | Links a local Git checkout or mirror and release branch to an event in a CLI-created instance |
+| `kit challenge source refresh`          | Fetches the selected branch into the instance's mirror |
+| `kit challenge source check`            | Validates the mirrored branch and reports its pinned commit |
 | `kit openapi --output web/openapi.json` | Regenerates the OpenAPI 3.1 JSON consumed by the web client. This maintenance command is hidden from the default help listing           |
 
 The migration and seed commands read

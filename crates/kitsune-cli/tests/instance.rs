@@ -78,3 +78,87 @@ fn init_rejects_invalid_image_without_creating_files() {
     assert!(!result.status.success());
     assert!(!instance.0.exists());
 }
+
+#[test]
+fn source_link_and_refresh_read_only_committed_branch_objects() {
+    let instance = Instance::new();
+    assert!(instance.init("kitsune-api:0.1.0").status.success());
+    let repository = Instance::new();
+    fs::create_dir(&repository.0).unwrap();
+    let git = |arguments: &[&str]| {
+        let result = Command::new("git")
+            .current_dir(&repository.0)
+            .args([
+                "-c",
+                "user.name=Kitsune tests",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8_lossy(&result.stdout).trim().to_owned()
+    };
+    git(&["init", "--quiet", "--initial-branch=release"]);
+    fs::write(
+        repository.0.join("event.yml"),
+        "version: 1\nchallenges: []\n",
+    )
+    .unwrap();
+    git(&["add", "event.yml"]);
+    git(&["commit", "--quiet", "-m", "Add event catalog"]);
+    let first = git(&["rev-parse", "HEAD"]);
+    let event = Uuid::new_v4().to_string();
+    let source = |operation: &str, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kit"))
+            .args(["challenge", "source", operation, "--directory"])
+            .arg(&instance.0)
+            .args(["--event", &event])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let repository_path = repository.0.to_str().unwrap();
+    let invalid = source(
+        "link",
+        &["--repository", repository_path, "--branch", "missing"],
+    );
+    assert!(!invalid.status.success());
+    assert!(!instance.0.join("sources").join(&event).exists());
+    let linked = source(
+        "link",
+        &["--repository", repository_path, "--branch", "release"],
+    );
+    assert!(
+        linked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&linked.stderr)
+    );
+    assert!(
+        fs::read_to_string(instance.0.join("kit.toml"))
+            .unwrap()
+            .contains(&format!("repository = \"/challenge-sources/{event}\""))
+    );
+    let before = source("check", &[]);
+    let parsed: serde_json::Value = serde_json::from_slice(&before.stdout).unwrap();
+    assert_eq!(parsed["commit"], first);
+    git(&["commit", "--quiet", "--allow-empty", "-m", "Update release"]);
+    let second = git(&["rev-parse", "HEAD"]);
+    fs::write(repository.0.join("event.yml"), "invalid worktree text\n").unwrap();
+    let fetched = source("refresh", &[]);
+    assert!(
+        fetched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fetched.stderr)
+    );
+    let after = source("check", &[]);
+    let parsed: serde_json::Value = serde_json::from_slice(&after.stdout).unwrap();
+    assert_eq!(parsed["commit"], second);
+}

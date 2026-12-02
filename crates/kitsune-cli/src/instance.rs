@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use reqwest::Client;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::database::parse_dotenv_content;
@@ -52,13 +53,24 @@ pub(crate) fn init(
         .with_context(|| format!("create a new instance directory at {}", directory.display()))?;
 
     let files = [
-        (".gitignore", ".env\n", 0o644),
+        (".gitignore", ".env\n/sources/\n/.kit-config.lock\n", 0o644),
         ("kit.toml", CONFIG, 0o644),
         (".env", environment.as_str(), 0o600),
         ("compose.yaml", COMPOSE, 0o644),
+        (
+            "git-sources.conf",
+            "[safe]\n\tdirectory = /challenge-sources/*\n",
+            0o644,
+        ),
     ];
     let mut created = Vec::new();
     let result: Result<()> = (|| {
+        fs::create_dir(directory.join("sources")).context("create the Git source directory")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(directory.join("sources"), fs::Permissions::from_mode(0o755))?;
+        }
         for (name, contents, mode) in files {
             let path = directory.join(name);
             let mut options = OpenOptions::new();
@@ -74,6 +86,11 @@ pub(crate) fn init(
                 .open(&path)
                 .with_context(|| format!("create {}", path.display()))?;
             created.push(path);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                file.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
             file.write_all(contents.as_bytes())
                 .with_context(|| format!("write {name}"))?;
         }
@@ -83,6 +100,7 @@ pub(crate) fn init(
         for path in created {
             let _ = fs::remove_file(path);
         }
+        let _ = fs::remove_dir(directory.join("sources"));
         let _ = fs::remove_dir(directory);
         return Err(error);
     }
@@ -108,11 +126,17 @@ fn validate_image(image: &str) -> Result<()> {
 
 pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     let directory = instance_directory(directory)?;
+    let configuration =
+        fs::read(directory.join("kit.toml")).context("read the instance configuration")?;
     let mut command = Command::new("docker");
     for key in VARIABLES {
         command.env_remove(key);
     }
     let status = command
+        .env(
+            "KIT_INSTANCE_CONFIG_SHA",
+            hex::encode(Sha256::digest(configuration)),
+        )
         .current_dir(&directory)
         .args(["compose", "--project-directory"])
         .arg(&directory)
@@ -138,7 +162,7 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     Ok(())
 }
 
-fn instance_directory(directory: &Path) -> Result<PathBuf> {
+pub(crate) fn instance_directory(directory: &Path) -> Result<PathBuf> {
     let directory = fs::canonicalize(directory).context("find the instance directory")?;
     ensure!(
         directory.join("compose.yaml").is_file()

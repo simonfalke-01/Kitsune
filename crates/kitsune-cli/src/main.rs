@@ -4,6 +4,7 @@ mod admin;
 mod database;
 mod instance;
 mod seed;
+mod source;
 
 use std::{num::NonZeroU16, path::PathBuf};
 
@@ -11,6 +12,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use kitsune_db::{MIGRATOR, PostgresStore};
 use kitsune_orchestrator::release::ReleaseSource;
+use uuid::Uuid;
 
 #[derive(Debug, Parser)]
 #[command(name = "kit", version, about = "Operate a Kitsune CTF platform")]
@@ -100,6 +102,11 @@ enum AdminCommand {
 
 #[derive(Debug, Subcommand)]
 enum ChallengeCommand {
+    /// Configure and check an event's Git source.
+    Source {
+        #[command(subcommand)]
+        command: SourceCommand,
+    },
     /// Validate the event and challenge declarations at an exact Git commit.
     Validate {
         /// Local Git checkout or bare repository.
@@ -114,6 +121,35 @@ enum ChallengeCommand {
         /// Previously validated commit to compare with this revision.
         #[arg(long)]
         previous_commit: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SourceCommand {
+    /// Copy a local Git repository into the instance and configure its release branch.
+    Link {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        #[arg(long)]
+        repository: PathBuf,
+        #[arg(long)]
+        branch: String,
+    },
+    /// Fetch the configured release branch from the local source repository.
+    Refresh {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+    },
+    /// Validate the mirrored release branch and print its pinned commit.
+    Check {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
     },
 }
 
@@ -183,6 +219,16 @@ async fn main() -> Result<()> {
         }
         Command::Seed => seed::run().await?,
         Command::Challenge { command } => match command {
+            ChallengeCommand::Source { command } => match command {
+                SourceCommand::Link {
+                    directory,
+                    event,
+                    repository,
+                    branch,
+                } => source::link(&directory, event, &repository, &branch)?,
+                SourceCommand::Refresh { directory, event } => source::refresh(&directory, event)?,
+                SourceCommand::Check { directory, event } => source::check(&directory, event)?,
+            },
             ChallengeCommand::Validate {
                 repository,
                 commit,

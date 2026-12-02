@@ -20,6 +20,8 @@ services:
     image: ${KIT_INSTANCE_API_IMAGE:?run kit init}
     restart: unless-stopped
     working_dir: /data
+    labels:
+      dev.kitsune.config-sha: ${KIT_INSTANCE_CONFIG_SHA:-}
     environment:
       KITSUNE__DATABASE_URL: postgres://kitsune:${KIT_INSTANCE_DATABASE_PASSWORD:?run kit init}@db:5432/kitsune
       KITSUNE__PUBLIC_ORIGIN: http://localhost:${KIT_INSTANCE_PORT:?run kit init}
@@ -31,6 +33,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - ./sources:/challenge-sources:ro
+      - ./git-sources.conf:/etc/gitconfig:ro
     depends_on:
       db:
         condition: service_healthy

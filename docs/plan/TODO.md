@@ -291,8 +291,9 @@ or scaffolding alone.
 - [ ] Reap expired or abandoned instances, rotate flags without cross-team
       exposure, and report lifecycle/capacity state in realtime to players and
       organizers.
-- [ ] Add CLI commands to link an event to its challenge Git repository and
-      release branch, configure signed push delivery, and verify the source.
+- [x] Link, refresh, and check an event's local Git source and release branch
+      through the CLI. Verify that the deployed API imports the linked source.
+- [ ] Configure signed push delivery and protected answers through the CLI.
 - [ ] Implement the `kit orchestrate` command group to configure and verify
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
       player-facing routing, and runtime secret references without editing

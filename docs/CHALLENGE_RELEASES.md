@@ -13,9 +13,10 @@ GitHub push delivery.
 2. Commit the files and validate the release branch from your checkout with
    `kit challenge validate --repository . --branch release`. Correct any
    file or field reported in the output before proceeding.
-3. [Configure the event's Git source](#configure-a-git-source) and make a
-   checkout or bare mirror readable by the API process. Put required answer
-   values in the [API environment](#supply-exact-answers-to-the-api).
+3. [Link the Git source with `kit`](#link-a-git-source-with-kit) for a
+   CLI-created instance, or [configure the API directly](#configure-a-git-source)
+   for other deployments. Put required answer values in the
+   [API environment](#supply-exact-answers-to-the-api).
 4. To validate pushes automatically, [set up the GitHub
    webhook](#queue-validation-from-a-github-push). Push to the release branch,
    update the API's mirror, and check **Admin → Challenges → Git validation**.
@@ -125,6 +126,32 @@ through your Git tooling before previewing a new release. For example, a
 bare mirror maintained by its operator can receive `git remote update`.
 The import reads committed objects and validates the same declarations as
 the CLI.
+
+### Link a Git source with `kit`
+
+For a local instance created by `kit init`, create the destination event and
+copy its UUID from `GET /api/v1/events`. Point the CLI at a local checkout or
+bare mirror with the configured release branch. Git must be installed on the
+host running `kit`.
+
+```sh
+kit challenge source link --directory ./my-event --event "$event_id" \
+  --repository ./event-source --branch release
+kit challenge source check --directory ./my-event --event "$event_id"
+kit up --directory ./my-event
+```
+
+This copies Git objects into the instance and mounts the mirror read-only
+in the API. The configuration change is applied by `kit up`. After updating
+the source repository, refresh and check the instance's mirror:
+
+```sh
+kit challenge source refresh --directory ./my-event --event "$event_id"
+kit challenge source check --directory ./my-event --event "$event_id"
+```
+
+The CLI links the repository and branch. GitHub push delivery and protected
+answer values still use the API configuration described below.
 
 ### Queue validation from a GitHub push
 

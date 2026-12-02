@@ -15,6 +15,7 @@ anyhow.workspace = true
 argon2.workspace = true
 chrono.workspace = true
 clap.workspace = true
+hex.workspace = true
 kitsune-api = { path = "../kitsune-api" }
 kitsune-core = { path = "../kitsune-core" }
 kitsune-db = { path = "../kitsune-db" }
@@ -25,6 +26,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+toml_edit = "0.25.19"
 uuid = { workspace = true, features = ["v5"] }
 
 [lints]
