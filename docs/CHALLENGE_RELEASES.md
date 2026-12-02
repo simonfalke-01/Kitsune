@@ -1,4 +1,4 @@
-# Validate a challenge release
+# Set up challenge orchestration
 
 ## Set up challenge delivery
 
@@ -165,15 +165,47 @@ in a new commit, refresh the mirror, and publish the new commit.
 
 ### Publish Compose workloads from pushes
 
-First [configure GitHub push delivery](#queue-validation-from-a-github-push).
-Use the event-scoped token described above. Run the publisher on a Linux host
-with the instance directory, the linked Git repository, and Docker Compose or
-Podman Compose. Keep the release branch in the linked repository current with
-GitHub. The publisher fetches from that repository into the Kitsune mirror.
+Start with a [CLI-installed Kitsune instance](DEPLOYMENT.md#create-an-instance)
+and a destination event. Commit the [digest-pinned Compose example](#try-a-digest-pinned-compose-challenge)
+to your release branch for the first rehearsal. Run the publisher on the Linux
+host that holds the instance directory and can reach the Compose network.
+
+1. [Link the Git source](#link-a-git-source-with-kit) to the event UUID. The
+   same UUID identifies the source, the webhook, and the publisher's event.
+2. [Configure GitHub push delivery](#queue-validation-from-a-github-push).
+   Use `kit up --directory ./my-event` to apply the Git binding and signing
+   secret to the running API.
+3. Open **Account security → API tokens**. Create a token restricted to the
+   event with `challenge_manage` and `instance_manage`, and store it in a
+   private file or secrets manager. The token authenticates the publisher's
+   API calls. The webhook has its own signing secret.
+4. Start the publisher in a terminal, then push a new commit to the release
+   branch. For a first run, push the example after the worker starts or make
+   another commit on that branch.
 
 ```sh
 kit challenge publisher --directory ./my-event --event "$event_id" \
   < "$operator_token_file"
+```
+
+The publisher uses the local web listener configured by `kit init`, normally
+`http://localhost:3000`. The web app forwards `/api/v1` to Kitsune. GitHub
+reaches that same API through the public HTTPS origin you configure on the host.
+The publisher fetches the release branch into the instance mirror, claims work
+from the API, and reports the result after testing the private Compose endpoint.
+
+```mermaid
+flowchart LR
+    accTitle: GitHub push through Compose publication
+    accDescr: GitHub sends a signed webhook through the public web listener to the Kitsune API. The host publisher fetches Git objects into the instance mirror, which the API reads. The publisher claims work through the local web listener and checks a disposable Compose preview.
+    git["GitHub"] -->|"Signed push over HTTPS"| proxy["Host Caddy"]
+    proxy --> web["Kitsune web listener"]
+    web -->|"/api/v1"| api["Kitsune API"]
+    publisher["kit challenge publisher"] -->|"Event API token"| web
+    publisher -->|"Fetch release branch"| git
+    publisher --> mirror["Instance Git mirror"]
+    api -->|"Validate exact commit"| mirror
+    publisher -->|"Check readiness"| preview["Disposable Compose project"]
 ```
 
 A signed push whose exact commit validates at the mirrored tip queues previews
@@ -196,7 +228,18 @@ kit challenge release --directory ./my-event --event "$event_id" \
 ```
 
 Job history includes the commit, challenge ID, attempts, and either the release
-ID or a failure reason. Inspect the publisher logs for preview details.
+ID or a failure reason. Match `source_commit` to the pushed commit and confirm
+that the job's `release_id` matches the ID returned by `kit challenge release`.
+
+| Symptom                          | Check                                                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub reports `401`             | Check the repository's numeric ID, the shared signing secret, and that `kit up` applied the webhook configuration                        |
+| GitHub reports `204`             | Check that the delivery is a push to the linked branch and that it contains a commit                                                     |
+| Validation cannot see the commit | Run `kit challenge source refresh`, check the remote credentials, and compare the reported commit from `kit challenge source check`      |
+| The publisher reports `403`      | Check the token's event restriction and its `challenge_manage` and `instance_manage` scopes                                              |
+| `preview_failed`                 | Read the publisher log, confirm the runtime can pull the pinned images, and reproduce the readiness check with `kit orchestrate preview` |
+
+The API reference covers [job history, claims, and outcomes](API_ENDPOINTS.md).
 
 ## Run release validation
 
@@ -284,19 +327,24 @@ kit challenge validate --commit "$(git rev-parse HEAD)" --previous-commit "$prev
 ### Link a Git source with `kit`
 
 Create the destination event and copy its UUID from `GET /api/v1/events`.
-Point the CLI at a local checkout or bare mirror with the configured release
-branch. Git must be installed on the host running `kit`.
+Git must be installed on the host running `kit`. For push delivery, link the
+remote directly so the publisher can fetch the release branch from GitHub.
 
 ```sh
 kit challenge source link --directory ./my-event --event "$event_id" \
-  --repository ./event-source --branch release
+  --remote https://github.com/example/event-source.git --branch release
 kit challenge source check --directory ./my-event --event "$event_id"
 kit up --directory ./my-event
 ```
 
-This copies Git objects into the instance and mounts the mirror read-only
-in the API. The configuration change is applied by `kit up`. After updating
-the source repository, refresh and check the instance's mirror:
+Use `ssh://git@github.com/example/event-source.git` for SSH. For a private
+remote, configure the host's Git credential helper for HTTPS or the SSH
+identity and known hosts for SSH. Use the same account for linking and running
+the publisher. Keep credentials out of the URL. To use a local checkout or bare
+repository, pass `--repository ./event-source` in place of `--remote`.
+
+The link copies Git objects into a read-only mirror for the API. Apply the
+configuration with `kit up`. Refresh and check the mirror from the host:
 
 ```sh
 kit challenge source refresh --directory ./my-event --event "$event_id"
@@ -324,9 +372,9 @@ the `application/json` content type, and push events.
 
 Kitsune authenticates the raw request and queues the commit before returning
 `202`. Redelivery returns the original job ID for the same commit and source.
-Branch deletions and deliveries for other branches return `204`. Keep the
-local branch current with Git. Run `kit challenge source refresh` or keep the
-publisher running so Kitsune sees the updated branch. Kitsune checks that the exact
+Branch deletions and deliveries for other branches return `204`. Run
+`kit challenge source refresh` or keep the publisher running so Kitsune sees
+the updated branch. Kitsune checks that the exact
 delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
 trees from the delivery and reports added, changed, and removed challenges.
@@ -519,6 +567,6 @@ The validator checks manifest structure, file references, pool compatibility,
 and the basic document shape of Compose and Kubernetes YAML. It compares
 workload and attachment blobs, build-context trees, schedules, and pool policy
 when reporting changed challenges. The disposable Compose preview additionally
-validates the runtime settings it supports. Native Nomad jobspec validation,
-remote Git synchronization, and managed publication are tracked in the release
-milestones. [Release milestones](plan/MILESTONES.md#06-declarative-challenge-deployment)
+validates the runtime settings it supports. The release milestones track native
+Nomad jobspec validation and managed publication on Kubernetes and Nomad.
+[Release milestones](plan/MILESTONES.md#06-declarative-challenge-deployment)

@@ -11,7 +11,7 @@
 
 - [Organize an event](ORGANIZERS.md)
 - [Author challenges](CHALLENGES.md)
-- [Deliver challenges from Git](CHALLENGE_RELEASES.md)
+- [Set up challenge orchestration](CHALLENGE_RELEASES.md)
 
 # Operate Kitsune
 

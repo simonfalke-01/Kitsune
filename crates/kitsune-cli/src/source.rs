@@ -1,4 +1,4 @@
-//! Link a local Git checkout or mirror to a CLI-managed Kitsune instance.
+//! Link a Git repository to a CLI-managed Kitsune instance.
 
 pub(crate) mod secrets;
 
@@ -6,7 +6,7 @@ use std::{
     fs::{self, OpenOptions},
     io::Write as _,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -16,9 +16,28 @@ use uuid::Uuid;
 
 use crate::instance::{instance_directory, lock_configuration};
 
-pub(crate) fn link(directory: &Path, event: Uuid, repository: &Path, branch: &str) -> Result<()> {
+pub(crate) enum Origin {
+    Local(PathBuf),
+    Remote(String),
+}
+
+pub(crate) fn link(directory: &Path, event: Uuid, origin: Origin, branch: &str) -> Result<()> {
     let directory = instance_directory(directory)?;
-    let source = fs::canonicalize(repository).context("find the local Git repository")?;
+    let (source, protocol) = match origin {
+        Origin::Local(path) => (
+            fs::canonicalize(path)
+                .context("find the local Git repository")?
+                .into_os_string(),
+            "file",
+        ),
+        Origin::Remote(url) => {
+            let protocol = remote_protocol(&url)?;
+            (url.into(), protocol)
+        }
+    };
+    let reference = format!("refs/heads/{branch}");
+    run_git(git().args(["check-ref-format", &reference]))
+        .context("validate the release branch name")?;
     let config = directory.join("kit.toml");
     let _lock = lock_configuration(&directory)?;
 
@@ -53,8 +72,17 @@ pub(crate) fn link(directory: &Path, event: Uuid, repository: &Path, branch: &st
     let result = (|| {
         let cloned = staging.join("mirror");
         run_git(
-            git()
-                .args(["clone", "--quiet", "--bare", "--no-local", "--"])
+            git_for(protocol)
+                .args([
+                    "clone",
+                    "--quiet",
+                    "--bare",
+                    "--no-local",
+                    "--no-tags",
+                    "--single-branch",
+                ])
+                .arg(format!("--branch={branch}"))
+                .arg("--")
                 .arg(&source)
                 .arg(&cloned),
         )?;
@@ -99,7 +127,21 @@ pub(crate) fn refresh_mirror(directory: &Path, event: Uuid) -> Result<String> {
     let reference = format!("refs/heads/{branch}");
     run_git(git().args(["check-ref-format", &reference]))
         .context("validate the release branch name")?;
-    run_git(git().current_dir(&mirror).args([
+    let origin = git()
+        .current_dir(&mirror)
+        .args(["config", "--local", "--get", "remote.origin.url"])
+        .output()
+        .context("read the mirror's Git origin")?;
+    ensure!(origin.status.success(), "the mirror has no Git origin");
+    // Canonical local paths and remote URLs are the only origins written at link time.
+    let protocol = if origin.stdout.starts_with(b"/")
+        || cfg!(windows) && !origin.stdout.windows(3).any(|part| part == b"://")
+    {
+        "file"
+    } else {
+        remote_protocol(std::str::from_utf8(&origin.stdout)?.trim_end_matches(['\r', '\n']))?
+    };
+    run_git(git_for(protocol).current_dir(&mirror).args([
         "fetch",
         "--quiet",
         "--no-tags",
@@ -151,6 +193,44 @@ fn read_configuration(path: &Path) -> Result<DocumentMut> {
         .map_err(|_| anyhow::anyhow!("kit.toml is not valid TOML"))
 }
 
+fn remote_protocol(input: &str) -> Result<&'static str> {
+    let url = reqwest::Url::parse(input).context("provide a full Git remote URL")?;
+    let protocol = match url.scheme() {
+        "https" if input.starts_with("https://") && url.username().is_empty() => "https",
+        "ssh"
+            if input.starts_with("ssh://")
+                && !url.username().starts_with('-')
+                && url.username().bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                }) =>
+        {
+            "ssh"
+        }
+        _ => anyhow::bail!("use an HTTPS or SSH Git URL without embedded credentials"),
+    };
+    ensure!(
+        url.host().is_some()
+            && url.path().len() > 1
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && !input
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+            && !input.contains('\\'),
+        "provide a Git repository URL without a password, query, or fragment"
+    );
+    Ok(protocol)
+}
+
+fn git_for(protocol: &str) -> Command {
+    let mut command = git();
+    command
+        .arg("-c")
+        .arg(format!("protocol.{protocol}.allow=always"));
+    command
+}
+
 fn git() -> Command {
     let mut command = Command::new("git");
     for (key, _) in std::env::vars_os() {
@@ -158,27 +238,29 @@ fn git() -> Command {
             command.env_remove(key);
         }
     }
-    command.args([
-        "-c",
-        "protocol.allow=never",
-        "-c",
-        "protocol.file.allow=always",
-        // Background Git maintenance can race with the permissions pass.
-        "-c",
-        "maintenance.auto=false",
-        "-c",
-        "gc.auto=0",
-    ]);
+    command
+        .stdin(Stdio::null())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=2")
+        .args([
+            "-c", "protocol.allow=never",
+            "-c", "http.followRedirects=false",
+            "-c", "http.lowSpeedLimit=1",
+            "-c", "http.lowSpeedTime=15",
+            // Background Git maintenance can race with the permissions pass.
+            "-c", "maintenance.auto=false",
+            "-c", "gc.auto=0",
+        ]);
     command
 }
 
 fn run_git(command: &mut Command) -> Result<()> {
     let result = command
         .status()
-        .context("run Git for the local challenge mirror")?;
+        .context("run Git for the challenge mirror")?;
     ensure!(
         result.success(),
-        "Git could not update the local challenge mirror ({result})"
+        "Git could not update the challenge mirror ({result})"
     );
     Ok(())
 }
@@ -204,4 +286,35 @@ fn make_readable(directory: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remote_protocol;
+
+    #[test]
+    fn remote_sources_require_an_explicit_credential_free_transport() {
+        assert_eq!(
+            remote_protocol("https://git.example.test/team/catalog.git").unwrap(),
+            "https"
+        );
+        assert_eq!(
+            remote_protocol("ssh://git@git.example.test:2222/team/catalog.git").unwrap(),
+            "ssh"
+        );
+        for invalid in [
+            "http://git.example.test/team/catalog.git",
+            "file:///tmp/catalog.git",
+            "git@git.example.test:team/catalog.git",
+            "https://user@git.example.test/team/catalog.git",
+            "https://user:password@git.example.test/team/catalog.git",
+            "https://git.example.test/team/catalog.git?token=secret",
+            "https://git.example.test/team/catalog.git#release",
+            "ssh://git:password@git.example.test/team/catalog.git",
+            "ssh://-user@git.example.test/team/catalog.git",
+            "ssh://git%0d@git.example.test/team/catalog.git",
+        ] {
+            assert!(remote_protocol(invalid).is_err());
+        }
+    }
 }

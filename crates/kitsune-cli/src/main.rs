@@ -192,18 +192,22 @@ enum ChallengeCommand {
 
 #[derive(Debug, Subcommand)]
 enum SourceCommand {
-    /// Copy a local Git repository into the instance and configure its release branch.
+    /// Link a Git repository and release branch to the event's local mirror.
     Link {
         #[arg(long, default_value = ".")]
         directory: PathBuf,
         #[arg(long)]
         event: Uuid,
+        /// Local checkout or bare Git repository.
+        #[arg(long, required_unless_present = "remote", conflicts_with = "remote")]
+        repository: Option<PathBuf>,
+        /// HTTPS or SSH URL. Configure credentials on the host that runs kit.
         #[arg(long)]
-        repository: PathBuf,
+        remote: Option<String>,
         #[arg(long)]
         branch: String,
     },
-    /// Fetch the configured release branch from the local source repository.
+    /// Fetch the configured release branch into the event's local mirror.
     Refresh {
         #[arg(long, default_value = ".")]
         directory: PathBuf,
@@ -337,8 +341,15 @@ async fn main() -> Result<()> {
                     directory,
                     event,
                     repository,
+                    remote,
                     branch,
-                } => source::link(&directory, event, &repository, &branch)?,
+                } => {
+                    let origin = match repository {
+                        Some(repository) => source::Origin::Local(repository),
+                        None => source::Origin::Remote(remote.context("Git source is required")?),
+                    };
+                    source::link(&directory, event, origin, &branch)?;
+                }
                 SourceCommand::Refresh { directory, event } => source::refresh(&directory, event)?,
                 SourceCommand::Check { directory, event } => source::check(&directory, event)?,
                 SourceCommand::Webhook {

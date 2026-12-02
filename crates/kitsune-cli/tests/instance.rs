@@ -15,7 +15,11 @@ impl Instance {
     }
 
     fn init(&self, api_image: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_kit"))
+        self.init_with(env!("CARGO_BIN_EXE_kit").as_ref(), api_image)
+    }
+
+    fn init_with(&self, kit: &std::ffi::OsStr, api_image: &str) -> Output {
+        Command::new(kit)
             .arg("init")
             .arg(&self.0)
             .args([
@@ -245,6 +249,72 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
     let after = source("check", &[]);
     let parsed: serde_json::Value = serde_json::from_slice(&after.stdout).unwrap();
     assert_eq!(parsed["commit"], second);
+}
+
+#[cfg(unix)]
+#[test]
+fn source_link_refreshes_a_remote_release_branch() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let kit = std::env::var_os("KIT_TEST_RELEASE_BINARY")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_kit").into());
+    let instance = Instance::new();
+    assert!(
+        instance
+            .init_with(&kit, "kitsune-api:0.1.0")
+            .status
+            .success()
+    );
+    let (repository, first) = release_repository();
+    let commands = Instance::new();
+    fs::create_dir(&commands.0).unwrap();
+    let ssh = commands.0.join("ssh");
+    fs::write(
+        &ssh,
+        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *) exit 1 ;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut paths = vec![commands.0.clone()];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let path = std::env::join_paths(paths).unwrap();
+    let event = Uuid::new_v4().to_string();
+    let source = |operation: &str, arguments: &[&str]| {
+        let result = Command::new(&kit)
+            .current_dir(&commands.0)
+            .args(["challenge", "source", operation, "--directory"])
+            .arg(&instance.0)
+            .args(["--event", &event])
+            .args(arguments)
+            .env("PATH", &path)
+            .env("KIT_TEST_REMOTE_REPOSITORY", &repository.0)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        result.stdout
+    };
+    source(
+        "link",
+        &[
+            "--remote",
+            "ssh://git@fixture.example.test/release.git",
+            "--branch",
+            "release",
+        ],
+    );
+    let revision = || serde_json::from_slice::<serde_json::Value>(&source("check", &[])).unwrap();
+    assert_eq!(revision()["commit"], first);
+    git(
+        &repository,
+        &["commit", "--allow-empty", "-m", "Remote update"],
+    );
+    let second = git(&repository, &["rev-parse", "HEAD"]);
+    source("refresh", &[]);
+    assert_eq!(revision()["commit"], second);
 }
 
 #[test]

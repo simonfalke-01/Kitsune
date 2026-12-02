@@ -128,8 +128,11 @@ named staff accounts. Typical grants are `challenge_manage` to authors,
 `audit_read` to auditors. Verify each grant using a staff account before
 registration opens. [Manage accounts and permissions](ORGANIZERS.md#manage-accounts-and-permissions)
 
-The installed CLI configures the deployment profile, public origin, local Git
-source, webhook signing key, and protected challenge answers. SMTP settings,
+The installed CLI configures the deployment profile, public origin, Git source,
+webhook signing key, and protected challenge answers.
+[Set up challenge orchestration](CHALLENGE_RELEASES.md#set-up-challenge-delivery)
+
+SMTP settings,
 external identity provider enablement, and metrics collector configuration
 have no setup commands in the current CLI. You can find server-side settings
 in the [configuration reference](CONFIGURATION.md). If your event requires

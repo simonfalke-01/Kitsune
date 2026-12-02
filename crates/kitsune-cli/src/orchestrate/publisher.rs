@@ -66,6 +66,7 @@ enum Outcome {
 
 pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     let directory = instance::instance_directory(&options.directory)?;
+    source::binding(&directory, options.event)?;
     let token = source::secrets::read_secret()?;
     let url = jobs_url(&directory, options.event)?;
     let root = directory.join(".kit-publisher");
@@ -91,8 +92,18 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     });
     let result = async {
         while !*shutdown_requested.borrow() {
-            source::refresh_mirror(&directory, options.event)?;
-            if let Some(claim) = claim_job(&client, &url, &token, options.once).await? {
+            let claim = match source::refresh_mirror(&directory, options.event) {
+                Ok(_) if !*shutdown_requested.borrow() => {
+                    claim_job(&client, &url, &token, options.once).await?
+                }
+                Ok(_) => return Ok(()),
+                Err(error) if options.once => return Err(error),
+                Err(error) => {
+                    eprintln!("Could not refresh the release branch. Will try again. {error:#}");
+                    None
+                }
+            };
+            if let Some(claim) = claim {
                 let outcome = preview_claim(
                     &directory,
                     &workspace,

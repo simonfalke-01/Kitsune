@@ -47,7 +47,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | Command                          | Use                                                                                                                                                   |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit challenge validate`         | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
-| `kit challenge source link`      | Link a local Git repository and release branch to an event UUID                                                                                       |
+| `kit challenge source link`      | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
 | `kit challenge source refresh`   | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
 | `kit challenge source check`     | Validate the mirrored branch and report its exact commit                                                                                              |
 | `kit challenge source webhook`   | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
