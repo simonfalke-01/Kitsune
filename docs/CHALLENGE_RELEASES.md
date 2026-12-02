@@ -20,7 +20,9 @@ GitHub push delivery.
 4. To validate pushes automatically, [set up the GitHub
    webhook](#queue-validation-from-a-github-push). Push to the release branch,
    update the API's mirror, and check **Admin → Challenges → Git validation**.
-5. Open **Admin → Challenges → Import from Git** and check the displayed
+5. For a Compose workload, run the [disposable preview](#preview-a-compose-workload)
+   against the validated commit.
+6. Open **Admin → Challenges → Import from Git** and check the displayed
    commit. Import the new records as drafts, or choose to publish eligible
    content and external challenges on import.
 
@@ -28,13 +30,33 @@ GitHub push delivery.
 | --- | --- | --- |
 | Publish a text challenge | `content` | Import from Git. Host player downloads separately and add their links to the challenge description |
 | Give players access to a service | `external` | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
-| Declare a shared stack | `shared` | Commit and validate the native workload and matching event pool. Kitsune imports the challenge as a draft |
-| Declare a per-entrant stack | `on_demand` | Commit and validate the native workload and matching event pool. Kitsune imports the challenge as a draft |
+| Declare a shared stack | `shared` | Validate the workload and matching pool, then run a disposable Compose preview. Kitsune imports the challenge as a draft |
+| Declare a per-entrant stack | `on_demand` | Validate the workload and matching pool, then run a disposable Compose preview. Kitsune imports the challenge as a draft |
 
 Automatic builds, managed instance startup, provider connections, and
 autoscaling are pending. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
+
+## Preview a Compose workload
+
+Use a Linux host that can reach the runtime's private bridge network. Commit
+the event, challenge, and Compose workload files, then pass the full commit
+and challenge ID to the CLI:
+
+```sh
+kit orchestrate preview --repository ./event-source \
+  --commit "$commit" --challenge relay
+```
+
+Use image references with SHA-256 digests and project-local named volumes.
+Give the services disposable test data and explicit environment values.
+Preview currently accepts prebuilt images and has no access to production
+secret references. It rejects host mounts, published ports, external networks,
+and privileged containers. The CLI starts a fresh Compose project, checks the
+declared service port and HTTP or TCP readiness rule, then removes the
+containers, network, and volumes. If cleanup fails, the CLI reports where
+it retained the preview files.
 
 ## Run release validation
 

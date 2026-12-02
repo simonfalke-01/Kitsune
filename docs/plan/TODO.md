@@ -277,6 +277,9 @@ or scaffolding alone.
 - [x] Authenticate GitHub push deliveries and persist tenant-scoped validation
       jobs with commit deduplication, worker recovery, and OpenAPI history.
 - [x] Show Git validation results in challenge administration.
+- [x] Provide a disposable Docker Compose preview from the CLI. Verify an
+      exact pinned commit through its declared route and remove all preview
+      resources after success or readiness failure.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the

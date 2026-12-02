@@ -83,7 +83,7 @@ pub(super) enum Delivery {
     OnDemand(Managed),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Managed {
     pub provider: Provider,
@@ -97,14 +97,14 @@ pub(super) struct Managed {
     pub secrets: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Readiness {
+pub enum Readiness {
     Tcp {},
     Http { path: String },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ImageBuild {
     pub image: String,

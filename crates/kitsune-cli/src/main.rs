@@ -3,6 +3,7 @@
 mod admin;
 mod database;
 mod instance;
+mod orchestrate;
 mod seed;
 mod source;
 
@@ -40,6 +41,11 @@ enum Command {
         #[arg(long, default_value = ".")]
         directory: PathBuf,
     },
+    /// Work with managed challenge workloads.
+    Orchestrate {
+        #[command(subcommand)]
+        command: OrchestrateCommand,
+    },
     /// Manage the Kitsune administrator.
     Admin {
         #[command(subcommand)]
@@ -67,6 +73,21 @@ enum Command {
     Challenge {
         #[command(subcommand)]
         command: ChallengeCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum OrchestrateCommand {
+    /// Run and clean up a disposable Compose preview of a pinned challenge.
+    Preview {
+        #[arg(long, default_value = ".")]
+        repository: PathBuf,
+        #[arg(long)]
+        commit: String,
+        #[arg(long)]
+        challenge: String,
+        #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
+        wait_seconds: u32,
     },
 }
 
@@ -150,6 +171,15 @@ async fn main() -> Result<()> {
             wait_seconds,
         } => instance::up(&directory, wait_seconds)?,
         Command::Doctor { directory } => instance::doctor(&directory).await?,
+        Command::Orchestrate {
+            command:
+                OrchestrateCommand::Preview {
+                    repository,
+                    commit,
+                    challenge,
+                    wait_seconds,
+                },
+        } => orchestrate::preview(&repository, &commit, &challenge, wait_seconds).await?,
         Command::Admin {
             command:
                 AdminCommand::Create {

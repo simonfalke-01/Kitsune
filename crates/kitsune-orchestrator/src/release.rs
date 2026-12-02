@@ -1,5 +1,6 @@
 //! Validation of declarative release inputs from immutable Git trees.
 
+mod compose_preview;
 mod git;
 mod manifest;
 #[cfg(test)]
@@ -17,10 +18,11 @@ use thiserror::Error;
 
 use self::{
     git::GitRevision,
-    manifest::{ChallengeManifest, Delivery, EventManifest, Managed, Membership, Pool, Readiness},
+    manifest::{ChallengeManifest, Delivery, EventManifest, Managed, Membership, Pool},
 };
 
-pub use self::manifest::{Provider, Verification};
+pub use self::manifest::{Provider, Readiness, Verification};
+pub use compose_preview::ComposePreview;
 
 const EVENT_MANIFEST: &str = "event.yml";
 const MAX_MANIFEST_BYTES: usize = 128 * 1024;
@@ -74,6 +76,8 @@ pub struct ChallengeSource {
     inputs: BTreeMap<String, String>,
     #[serde(skip)]
     pool_policy: Vec<Pool>,
+    #[serde(skip)]
+    managed: Option<Managed>,
     /// Validated content from the same pinned manifest as the release inputs.
     #[serde(skip)]
     pub content: ChallengeContent,
@@ -353,6 +357,7 @@ fn challenge_source(
         retires_at,
         inputs,
         pool_policy,
+        managed: managed.cloned(),
         content: ChallengeContent {
             name: challenge.name.clone(),
             category: challenge.category.clone(),

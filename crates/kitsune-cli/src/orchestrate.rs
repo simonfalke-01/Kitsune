@@ -1,0 +1,207 @@
+//! Run disposable previews of pinned challenge releases.
+
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use kitsune_orchestrator::release::{ComposePreview, Provider, Readiness};
+use tokio::{net::TcpStream, process::Command, time};
+use uuid::Uuid;
+
+pub(crate) async fn preview(
+    repository: &Path,
+    commit: &str,
+    challenge: &str,
+    seconds: u32,
+) -> Result<()> {
+    let definition = ComposePreview::load(repository, commit, challenge)?;
+    let stack = PreviewStack::new(&definition)?;
+    let result = tokio::select! {
+        result = stack.verify(&definition, seconds) => result,
+        signal = tokio::signal::ctrl_c() => signal.context("wait for interrupt").and_then(|()| Err(anyhow::anyhow!("preview interrupted"))),
+    };
+    let cleanup = stack.down().await;
+    if let Err(error) = cleanup {
+        return Err(error).context(format!(
+            "preview files retained at {} for cleanup",
+            stack.directory.display()
+        ));
+    }
+    tokio::fs::remove_dir_all(&stack.directory)
+        .await
+        .context("remove preview files")?;
+    result?;
+    println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
+    Ok(())
+}
+
+struct PreviewStack {
+    directory: PathBuf,
+    project: String,
+    program: &'static str,
+}
+
+impl PreviewStack {
+    fn new(definition: &ComposePreview) -> Result<Self> {
+        let program = match definition.provider {
+            Provider::Docker => "docker",
+            Provider::Podman => "podman",
+            _ => bail!("preview requires a Compose provider"),
+        };
+        let project = format!("kitsune-preview-{}", Uuid::new_v4().simple());
+        let directory = std::env::temp_dir().join(&project);
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o700);
+        }
+        builder
+            .create(&directory)
+            .context("create isolated preview directory")?;
+        let prepared = (|| -> Result<()> {
+            std::fs::write(
+                directory.join("compose.json"),
+                serde_json::to_vec(&definition.workload)?,
+            )?;
+            std::fs::write(directory.join(".env"), "")?;
+            Ok(())
+        })();
+        if let Err(error) = prepared {
+            let _ = std::fs::remove_dir_all(&directory);
+            return Err(error).context("write isolated preview definition");
+        }
+        Ok(Self {
+            directory,
+            project,
+            program,
+        })
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.program);
+        command.current_dir(&self.directory).kill_on_drop(true);
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("COMPOSE_") {
+                command.env_remove(key);
+            }
+        }
+        command.args([
+            "compose",
+            "--project-name",
+            &self.project,
+            "--file",
+            "compose.json",
+            "--env-file",
+            ".env",
+        ]);
+        command
+    }
+
+    async fn verify(&self, definition: &ComposePreview, seconds: u32) -> Result<()> {
+        time::timeout(Duration::from_secs(u64::from(seconds)), async {
+            let status = self
+                .command()
+                .args([
+                    "up",
+                    "--detach",
+                    "--no-build",
+                    "--wait",
+                    "--wait-timeout",
+                    &seconds.to_string(),
+                ])
+                .status()
+                .await
+                .with_context(|| format!("start {} Compose", self.program))?;
+            ensure!(status.success(), "Compose preview did not start ({status})");
+            let endpoint = self.endpoint(definition).await?;
+            wait_for_route(endpoint, &definition.readiness).await
+        })
+        .await
+        .context("preview readiness timed out")?
+    }
+
+    async fn endpoint(&self, definition: &ComposePreview) -> Result<SocketAddr> {
+        let output = self
+            .command()
+            .args(["ps", "--quiet", &definition.service])
+            .output()
+            .await?;
+        let container = std::str::from_utf8(&output.stdout)?.trim();
+        ensure!(
+            output.status.success()
+                && (12..=64).contains(&container.len())
+                && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "Compose did not identify the declared preview service"
+        );
+        let output = Command::new(self.program)
+            .kill_on_drop(true)
+            .args([
+                "inspect",
+                "--format",
+                "{{json .NetworkSettings.Networks}}",
+                container,
+            ])
+            .output()
+            .await
+            .context("inspect the preview service network")?;
+        ensure!(
+            output.status.success(),
+            "could not inspect the preview service network"
+        );
+        let networks: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        let network = format!("{}_default", self.project);
+        let address: Ipv4Addr = networks[network]["IPAddress"]
+            .as_str()
+            .context("preview service is missing its project network address")?
+            .parse()
+            .context("parse the preview service address")?;
+        ensure!(
+            address.is_private(),
+            "preview service did not receive a private address"
+        );
+        Ok(SocketAddr::from((address, definition.port)))
+    }
+
+    async fn down(&self) -> Result<()> {
+        let status = time::timeout(
+            Duration::from_secs(30),
+            self.command()
+                .args(["down", "--volumes", "--remove-orphans", "--timeout", "5"])
+                .status(),
+        )
+        .await
+        .context("Compose preview cleanup timed out")?
+        .with_context(|| format!("clean up {} Compose preview", self.program))?;
+        ensure!(
+            status.success(),
+            "Compose preview cleanup did not complete ({status})"
+        );
+        Ok(())
+    }
+}
+
+async fn wait_for_route(endpoint: SocketAddr, readiness: &Readiness) -> Result<()> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    loop {
+        let ready = match readiness {
+            Readiness::Tcp {} => TcpStream::connect(endpoint).await.is_ok(),
+            Readiness::Http { path } => client
+                .get(format!("http://{endpoint}{path}"))
+                .send()
+                .await
+                .is_ok_and(|response| response.status().is_success()),
+        };
+        if ready {
+            return Ok(());
+        }
+        time::sleep(Duration::from_millis(250)).await;
+    }
+}

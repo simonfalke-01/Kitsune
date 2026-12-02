@@ -124,6 +124,11 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit orchestrate preview` executed a pinned multi-service Docker Compose
+  workload with Caddy, Next.js, PostgreSQL, and Redis on a private network.
+  The declared HTTP readiness route passed. A later revision with a failing
+  readiness route timed out. Both runs removed their containers, networks,
+  and volumes. Unit tests verify isolation rules and strict Clippy passes.
 - The `kit init` wizard was exercised in a real terminal, including recovery
   from invalid choices. A scale instance started private Redis and NATS
   JetStream services, used Redis for rate limits, and persisted an event in
