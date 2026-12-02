@@ -135,9 +135,25 @@ pub(crate) async fn instance_competitor(
     scope: GameplayScope,
 ) -> DomainResult<CompetitorId> {
     let challenge = lock_challenge(tx, scope).await?;
-    validate_event_window(&challenge, scope.now)?;
-    let competitor = resolve_competitor(tx, scope, &challenge).await?;
-    validate_challenge_visibility(tx, scope, competitor, &challenge).await?;
+    authorize_instance_competitor(tx, scope, &challenge).await
+}
+
+pub(crate) async fn read_instance_competitor(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: GameplayScope,
+) -> DomainResult<CompetitorId> {
+    let challenge = read_challenge(tx, scope).await?;
+    authorize_instance_competitor(tx, scope, &challenge).await
+}
+
+async fn authorize_instance_competitor(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: GameplayScope,
+    challenge: &LockedChallenge,
+) -> DomainResult<CompetitorId> {
+    validate_event_window(challenge, scope.now)?;
+    let competitor = resolve_competitor(tx, scope, challenge).await?;
+    validate_challenge_visibility(tx, scope, competitor, challenge).await?;
     Ok(competitor)
 }
 

@@ -970,6 +970,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/submissions": {
         parameters: {
             query?: never;
@@ -1156,6 +1172,22 @@ export interface paths {
         get?: never;
         put: operations["complete"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/runtime/{instance_id}/relay-authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["relay_authorize"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2805,6 +2837,17 @@ export interface components {
              */
             password: string;
         };
+        RelayAuthorizeRequest: {
+            /** Format: uuid */
+            agent: string;
+            ticket: string;
+        };
+        RelayAuthorizeResponse: {
+            /** Format: int32 */
+            port: number;
+            provider: string;
+            service: string;
+        };
         /** @enum {string} */
         Report: "ready" | "startup_failed" | "cleaned" | "interrupted";
         /** @description Organizer manual-verification decision. */
@@ -2832,6 +2875,14 @@ export interface components {
             /** @description Replacement opaque invite shown once. */
             invite_code: string;
         };
+        RuntimeAccessResponse: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            instance_id: string;
+            relay_url: string;
+            ticket: string;
+        };
         RuntimeClaimRequest: {
             /** Format: uuid */
             agent: string;
@@ -2856,6 +2907,8 @@ export interface components {
             /** Format: uuid */
             lease: string;
             outcome: components["schemas"]["Report"];
+            /** @description HTTPS origin where the challenge host accepts data connections. */
+            relay_origin?: string | null;
         };
         SamlAcsForm: {
             /** @description Exact one-time correlation state. */
@@ -7218,6 +7271,60 @@ export interface operations {
             };
         };
     };
+    access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeAccessResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     submit_answer: {
         parameters: {
             query?: never;
@@ -8174,6 +8281,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManagedInstanceResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    relay_authorize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                instance_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelayAuthorizeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelayAuthorizeResponse"];
                 };
             };
             401: {

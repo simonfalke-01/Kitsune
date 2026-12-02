@@ -9,8 +9,9 @@ Updated: 2026-12-02 (Asia/Singapore)
   implemented. The queue validates exact commits and exposes tenant-scoped
   history through OpenAPI and challenge administration. The host publisher
   builds, previews, and records digest-pinned Compose releases. The Docker
-  agent can run private on-demand instances. Player-facing routes, shared
-  workloads, and native provider connections remain open.
+  agent can run private on-demand instances and relay their TCP gateways to
+  owning competitors through `kit`. Direct browser routing, shared workloads,
+  and native provider connections remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -126,6 +127,12 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- An end-to-end Docker and Caddy rehearsal reached the pinned HTTP gateway
+  through `kit orchestrate instance connect` from a checksummed CLI archive
+  extracted outside the checkout. The platform rejected a forged
+  ticket, a relay request from a participant token, and an unrelated player.
+  Pausing the event closed an existing stream and resuming restored access.
+  A framing test covers TCP half-close in both directions.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

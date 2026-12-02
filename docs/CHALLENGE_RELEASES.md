@@ -32,8 +32,8 @@ GitHub push delivery.
 | Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
-before previewing a release. It can also [start private on-demand instances](#rehearse-an-on-demand-instance).
-Player-facing routing, shared-stack startup, and autoscaling are pending.
+before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance).
+Direct browser routing, shared-stack startup, and autoscaling are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -316,6 +316,12 @@ and start the agent with `kit orchestrate up`. Use the same event token scopes a
 for publication. Keep the initialized directory across restarts so the agent
 can resume or clean up the Compose projects it claimed.
 
+To enable participant connections, also pass `--relay-origin https://relay.example.org`
+and optionally `--relay-listen 127.0.0.1:3400` to `kit orchestrate init`. The
+agent prints its local upstream. Edit and reload the challenge host's Caddyfile
+to forward the HTTPS relay hostname to that upstream with WebSocket upgrades.
+Use a port for each agent on a shared host.
+
 Give a challenge `delivery.mode: on_demand` and
 `verification: { kind: instance_flag }`. Its declared gateway service receives
 `KITSUNE_INSTANCE_FLAG`. Publish the release before importing a new challenge
@@ -342,9 +348,32 @@ owning competitor until the lease expires or is stopped. The current rehearsal
 leases last up to one hour. They release capacity after the agent confirms
 containers, networks, and volumes are gone.
 
-The runtime keeps project ports private. Use API state and engine inspection
-for this rehearsal. Player connections and the web start and stop controls
-are pending.
+When the lease is ready, run `connect` on your workstation and keep it open.
+Use the printed loopback address in any TCP client. For HTTP challenges, open
+that address in your browser. The CLI obtains a short-lived ticket for each
+connection. The relay checks ownership through the platform API and closes
+connections when the lease stops, expires, or the ticket expires.
+
+```sh
+kit orchestrate instance connect --api-origin https://ctf.example.org \
+  --event "$event_id" --challenge "$challenge_id" --local-port 8080 \
+  < "$participant_token_file"
+```
+
+The relay reaches only the gateway service and port from the pinned release.
+The runtime keeps the workload ports private.
+
+```mermaid
+flowchart LR
+    accTitle: Participant access to a private challenge instance
+    accDescr: The participant CLI requests an access ticket from the platform API, then connects to the relay hostname on the challenge host. Caddy forwards the WebSocket to the loopback relay. The relay checks the ticket with the platform and dials the declared container service on its private network.
+    local["Participant TCP client"] -->|"Loopback"| kit["kit orchestrate instance connect"]
+    kit -->|"Request ticket"| api["Platform API"]
+    kit -->|"WebSocket over HTTPS"| host["Challenge host Caddy"]
+    host --> relay["Loopback relay"]
+    relay -->|"Check current ownership"| api
+    relay -->|"Pinned service and port"| service["Private instance gateway"]
+```
 
 ## Run release validation
 

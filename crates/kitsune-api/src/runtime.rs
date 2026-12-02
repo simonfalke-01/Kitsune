@@ -6,16 +6,20 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse as _, Response},
 };
-use chrono::{DateTime, Utc};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, KeyInit, Mac};
-use kitsune_core::identity::{ChallengeId, EventId};
+use kitsune_core::{
+    DomainError,
+    identity::{ChallengeId, EventId, UserId},
+};
 use kitsune_db::runtime::{
     PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeMutation, RuntimeOutcome,
     RuntimeRepository,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::Sha256;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -88,6 +92,30 @@ pub struct RuntimeReportRequest {
     agent: Uuid,
     lease: Uuid,
     outcome: Report,
+    /// HTTPS origin where the challenge host accepts data connections.
+    relay_origin: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RuntimeAccessResponse {
+    instance_id: Uuid,
+    relay_url: String,
+    ticket: String,
+    expires_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RelayAuthorizeRequest {
+    agent: Uuid,
+    ticket: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RelayAuthorizeResponse {
+    provider: String,
+    service: String,
+    port: u16,
 }
 
 #[utoipa::path(
@@ -218,9 +246,15 @@ pub(crate) async fn complete(
 ) -> ApiResult<Json<ManagedInstanceResponse>> {
     let agent = agent(&actor, event, request.agent)?;
     let flag = runtime_flag(&state, event, id);
+    let connection = request
+        .relay_origin
+        .as_deref()
+        .map(relay_origin)
+        .transpose()?
+        .map(|origin| json!({"protocol":"tcp", "transport":"websocket", "relay_origin":origin}));
     let outcome = match request.outcome {
         Report::Ready => RuntimeOutcome::Ready {
-            connection: None,
+            connection: connection.as_ref(),
             flag: &flag,
         },
         Report::StartupFailed => RuntimeOutcome::Failed,
@@ -231,6 +265,161 @@ pub(crate) async fn complete(
         .complete(agent, id, request.lease, outcome)
         .await?;
     Ok(Json(deliver(&state, mutation).await))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/access", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = RuntimeAccessResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn access(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    actor.require_csrf(&headers)?;
+    let player = player(&actor, event, challenge)?;
+    let target = RuntimeRepository::new(state.db.pool())
+        .relay_target(player)
+        .await?;
+    let expires_at = target.expires_at.min(Utc::now() + Duration::minutes(10));
+    let ticket = Ticket {
+        event,
+        instance: target.instance,
+        user: player.user.0,
+        expires_at: expires_at.timestamp(),
+    };
+    let origin = relay_origin(&target.origin)?;
+    let mut url = url::Url::parse(&origin)
+        .map_err(|_| DomainError::Unavailable("Invalid relay origin.".into()))?;
+    let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
+    url.set_scheme(scheme)
+        .map_err(|()| DomainError::Unavailable("Invalid relay scheme.".into()))?;
+    url.set_path(&format!("/relay/{}", target.instance));
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(RuntimeAccessResponse {
+            instance_id: target.instance,
+            relay_url: url.into(),
+            ticket: ticket.encode(&state),
+            expires_at,
+        }),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/runtime/{instance_id}/relay-authorize", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("instance_id" = Uuid, Path)), request_body = RelayAuthorizeRequest,
+    responses((status = 200, body = RelayAuthorizeResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn relay_authorize(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<RelayAuthorizeRequest>,
+) -> ApiResult<Json<RelayAuthorizeResponse>> {
+    let agent = agent(&actor, event, request.agent)?;
+    let ticket = Ticket::decode(&state, &request.ticket).ok_or(DomainError::Forbidden)?;
+    if ticket.event != event || ticket.instance != id || ticket.expires_at <= Utc::now().timestamp()
+    {
+        return Err(DomainError::Forbidden.into());
+    }
+    let repository = RuntimeRepository::new(state.db.pool());
+    let challenge = repository.relay_challenge(agent, id).await?;
+    let target = repository
+        .relay_target(PlayerRuntime {
+            organization: agent.organization,
+            event: agent.event,
+            challenge: ChallengeId(challenge),
+            user: UserId(ticket.user),
+        })
+        .await?;
+    if target.instance != id || target.agent != agent.id {
+        return Err(DomainError::NotFound.into());
+    }
+    Ok(Json(RelayAuthorizeResponse {
+        provider: target.provider,
+        service: target.service,
+        port: u16::try_from(target.port)
+            .map_err(|_| DomainError::Unavailable("Invalid relay port.".into()))?,
+    }))
+}
+
+struct Ticket {
+    event: Uuid,
+    instance: Uuid,
+    user: Uuid,
+    expires_at: i64,
+}
+
+impl Ticket {
+    fn mac(state: &AppState) -> Hmac<Sha256> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(state.cookie_key.signing())
+            .expect("HMAC accepts the installation key");
+        mac.update(b"kitsune-runtime-relay-v1\0");
+        mac
+    }
+
+    fn encode(self, state: &AppState) -> String {
+        let mut message = Vec::with_capacity(88);
+        message.extend_from_slice(self.event.as_bytes());
+        message.extend_from_slice(self.instance.as_bytes());
+        message.extend_from_slice(self.user.as_bytes());
+        message.extend_from_slice(&self.expires_at.to_be_bytes());
+        let mut mac = Self::mac(state);
+        mac.update(&message);
+        message.extend_from_slice(&mac.finalize().into_bytes());
+        URL_SAFE_NO_PAD.encode(message)
+    }
+
+    fn decode(state: &AppState, encoded: &str) -> Option<Self> {
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+        if bytes.len() != 88 {
+            return None;
+        }
+        let (message, signature) = bytes.split_at(56);
+        let mut mac = Self::mac(state);
+        mac.update(message);
+        mac.verify_slice(signature).ok()?;
+        Some(Self {
+            event: Uuid::from_slice(&message[..16]).ok()?,
+            instance: Uuid::from_slice(&message[16..32]).ok()?,
+            user: Uuid::from_slice(&message[32..48]).ok()?,
+            expires_at: i64::from_be_bytes(message[48..56].try_into().ok()?),
+        })
+    }
+}
+
+fn relay_origin(value: &str) -> Result<String, DomainError> {
+    let invalid = || {
+        DomainError::Validation(
+            "Provide an HTTPS relay origin without credentials or a path.".into(),
+        )
+    };
+    let url = url::Url::parse(value).map_err(|_| invalid())?;
+    let loopback = url.host_str().is_some_and(|host| {
+        host == "localhost"
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    if url.host().is_none()
+        || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || value.len() > 255
+    {
+        return Err(invalid());
+    }
+    Ok(url.origin().ascii_serialization())
 }
 
 fn player(actor: &Actor, event: Uuid, challenge: Uuid) -> ApiResult<PlayerRuntime> {

@@ -271,6 +271,8 @@ pub struct ReadinessResponse {
         runtime::stop,
         runtime::claim,
         runtime::complete,
+        runtime::access,
+        runtime::relay_authorize,
         health,
         readiness,
         realtime::websocket,
@@ -445,6 +447,9 @@ pub struct ReadinessResponse {
         runtime::RuntimeClaimRequest,
         runtime::RuntimeClaimResponse,
         runtime::RuntimeReportRequest,
+        runtime::RuntimeAccessResponse,
+        runtime::RelayAuthorizeRequest,
+        runtime::RelayAuthorizeResponse,
         challenge_source::release::ManagedReleaseResponse,
         challenge_source::release::PublishManagedReleaseRequest,
         challenge_source::sync::GitHubPush,
@@ -809,6 +814,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/runtime/{instance_id}",
             axum::routing::put(runtime::complete).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/access",
+            post(runtime::access),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/{instance_id}/relay-authorize",
+            post(runtime::relay_authorize).layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/teams",

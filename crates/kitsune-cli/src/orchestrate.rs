@@ -2,6 +2,7 @@
 
 pub(crate) mod build;
 pub(crate) mod publisher;
+mod relay;
 pub(crate) mod runtime;
 pub(crate) mod service;
 
@@ -218,17 +219,17 @@ impl PreviewStack {
                 .await
                 .with_context(|| format!("start {} Compose", self.program))?;
             ensure!(status.success(), "Compose preview did not start ({status})");
-            let endpoint = self.endpoint(definition).await?;
+            let endpoint = self.endpoint(&definition.service, definition.port).await?;
             wait_for_route(endpoint, &definition.readiness).await
         })
         .await
         .context("preview readiness timed out")?
     }
 
-    async fn endpoint(&self, definition: &ComposePreview) -> Result<SocketAddr> {
+    async fn endpoint(&self, service: &str, port: u16) -> Result<SocketAddr> {
         let output = self
             .command()
-            .args(["ps", "--quiet", &definition.service])
+            .args(["ps", "--quiet", service])
             .output()
             .await?;
         let container = std::str::from_utf8(&output.stdout)?.trim();
@@ -264,7 +265,7 @@ impl PreviewStack {
             address.is_private(),
             "preview service did not receive a private address"
         );
-        Ok(SocketAddr::from((address, definition.port)))
+        Ok(SocketAddr::from((address, port)))
     }
 
     async fn down(&self) -> Result<()> {

@@ -25,6 +25,14 @@ pub(crate) enum InstanceCommand {
     Stop(InstanceTarget),
     /// Read your instance state. Pipe your event API token on stdin.
     Status(InstanceTarget),
+    /// Forward a local TCP port to your instance. Pipe your event API token on stdin.
+    Connect {
+        #[command(flatten)]
+        target: InstanceTarget,
+        /// Local TCP port. Zero lets the OS assign an unused port.
+        #[arg(long, default_value_t = 0)]
+        local_port: u16,
+    },
 }
 
 #[derive(Debug, clap::Args)]
@@ -44,17 +52,14 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
         InstanceCommand::Start(target) => (reqwest::Method::POST, target),
         InstanceCommand::Stop(target) => (reqwest::Method::DELETE, target),
         InstanceCommand::Status(target) => (reqwest::Method::GET, target),
+        InstanceCommand::Connect { target, local_port } => {
+            let token = source::secrets::read_secret()?;
+            return super::relay::connect(&target.url()?, local_port, token).await;
+        }
     };
-    let origin = api_origin(&target.api_origin)?;
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
-        .request(
-            method,
-            format!(
-                "{origin}/api/v1/events/{}/challenges/{}/instance",
-                target.event, target.challenge,
-            ),
-        )
+        .request(method, target.url()?)
         .bearer_auth(token.expose_secret())
         .send()
         .await
@@ -66,6 +71,16 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
     print_release(response).await
 }
 
+impl InstanceTarget {
+    fn url(&self) -> Result<String> {
+        let origin = api_origin(&self.api_origin)?;
+        Ok(format!(
+            "{origin}/api/v1/events/{}/challenges/{}/instance",
+            self.event, self.challenge
+        ))
+    }
+}
+
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ComposeEngine {
@@ -74,7 +89,7 @@ pub(super) enum ComposeEngine {
 }
 
 impl ComposeEngine {
-    const fn provider(self) -> Provider {
+    pub(super) const fn provider(self) -> Provider {
         match self {
             Self::Docker => Provider::Docker,
             Self::Podman => Provider::Podman,
@@ -173,7 +188,8 @@ pub(super) async fn run(
         match client
             .put(format!("{url}/{}", work.id))
             .bearer_auth(token.expose_secret())
-            .json(&json!({"agent":connection.agent_id,"lease":work.lease,"outcome":outcome}))
+            .json(&json!({"agent":connection.agent_id,"lease":work.lease,"outcome":outcome,
+                "relay_origin": connection.relay.as_ref().filter(|_| matches!(outcome, Outcome::Ready)).map(|relay| &relay.origin)}))
             .send()
             .await
         {

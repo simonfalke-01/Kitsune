@@ -17,7 +17,7 @@ use crate::{
     instances::{competitor_columns, dynamic_flag_digest, validate_connection},
     releases::{current_release, require_event},
     resources::persist_audit_event,
-    submissions::{GameplayScope, instance_competitor},
+    submissions::{GameplayScope, instance_competitor, read_instance_competitor},
     unavailable,
 };
 
@@ -63,6 +63,17 @@ pub struct RuntimeWork {
     pub expires_at: DateTime<Utc>,
 }
 
+#[derive(sqlx::FromRow)]
+pub struct RelayTarget {
+    pub instance: Uuid,
+    pub agent: Uuid,
+    pub provider: String,
+    pub service: String,
+    pub port: i32,
+    pub expires_at: DateTime<Utc>,
+    pub origin: String,
+}
+
 pub enum RuntimeOutcome<'a> {
     Ready {
         connection: Option<&'a Value>,
@@ -87,6 +98,36 @@ pub struct RuntimeRepository<'a>(&'a PgPool);
 impl<'a> RuntimeRepository<'a> {
     pub const fn new(pool: &'a PgPool) -> Self {
         Self(pool)
+    }
+
+    /// Resolve the declared service for the current scoring identity. Clients never choose an upstream.
+    pub async fn relay_target(&self, player: PlayerRuntime) -> DomainResult<RelayTarget> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        let (user, team) =
+            competitor_columns(read_instance_competitor(&mut tx, player.scope(Utc::now())).await?);
+        let target = sqlx::query_as::<_, RelayTarget>(
+            "SELECT i.id AS instance,i.runtime_agent_id AS agent,i.orchestrator AS provider,
+                r.artifact->>'service' AS service,(r.artifact->>'port')::integer AS port,i.expires_at,
+                i.connection->>'relay_origin' AS origin
+             FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
+             JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
+             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.user_id IS NOT DISTINCT FROM $3
+                AND i.team_id IS NOT DISTINCT FROM $4 AND i.state = 'ready' AND i.runtime_agent_id IS NOT NULL
+                AND i.expires_at > clock_timestamp() AND i.connection->>'relay_origin' IS NOT NULL",
+        ).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team).bind(player.user.0).bind(player.organization.0)
+            .fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or(DomainError::NotFound)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(target)
+    }
+
+    /// Return the challenge only while the instance still belongs to the calling agent.
+    pub async fn relay_challenge(&self, agent: RuntimeAgent, instance: Uuid) -> DomainResult<Uuid> {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT i.challenge_id FROM instances i JOIN events e ON e.id = i.event_id
+             WHERE i.id = $1 AND i.event_id = $2 AND e.organization_id = $3 AND i.runtime_agent_id = $4
+               AND i.release_id IS NOT NULL AND i.state = 'ready' AND i.expires_at > clock_timestamp()",
+        ).bind(instance).bind(agent.event.0).bind(agent.organization.0).bind(agent.id)
+            .fetch_optional(self.0).await.map_err(unavailable)?.ok_or(DomainError::NotFound)
     }
 
     pub async fn request(&self, player: PlayerRuntime) -> DomainResult<RuntimeMutation> {
@@ -484,7 +525,7 @@ mod tests {
         sqlx::query("INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path)
              VALUES ($1,'relay',$2,$3,'challenge.yml')")
             .bind(event.0).bind(challenge.0).bind(&source_commit).execute(&pool).await.unwrap();
-        let artifact = json!({"provider":"docker", "delivery":"on_demand", "pools":[
+        let artifact = json!({"provider":"docker", "delivery":"on_demand", "service":"gateway", "port":8080, "pools":[
             {"id":"runner", "provider":"docker", "enabled":true, "max_active":1,"max_queued":1}
         ]});
         let releases = ReleaseRepository::new(&pool);
@@ -584,7 +625,7 @@ mod tests {
                 .id,
             one.id
         );
-        let connection = json!({"path":"/instances/relay"});
+        let connection = json!({"relay_origin":"https://relay.example.test"});
         let flag = SecretString::from("fixture-flag-for-runtime-rehearsal");
         assert!(matches!(
             repo.complete(
@@ -618,6 +659,19 @@ mod tests {
                 .connection,
             Some(connection)
         );
+        let relay = repo.relay_target(player(teammate)).await.unwrap();
+        assert_eq!(relay.instance, one.id);
+        assert_eq!(relay.agent, agent.id);
+        assert_eq!(relay.service, "gateway");
+        assert_eq!(relay.port, 8080);
+        assert!(matches!(
+            repo.relay_target(player(second)).await,
+            Err(DomainError::NotFound)
+        ));
+        assert!(matches!(
+            repo.relay_challenge(other_agent, one.id).await,
+            Err(DomainError::NotFound)
+        ));
         assert!(
             repo.current(player(second))
                 .await
@@ -628,6 +682,10 @@ mod tests {
         );
         let stopped = repo.stop(player(teammate)).await.unwrap().unwrap().instance;
         assert_eq!(stopped.state, "stopping");
+        assert!(matches!(
+            repo.relay_target(player(user)).await,
+            Err(DomainError::NotFound)
+        ));
         assert!(stopped.connection.is_none());
         let digest = sqlx::query_scalar::<_, Option<Vec<u8>>>(
             "SELECT flag_digest FROM instances WHERE id = $1",

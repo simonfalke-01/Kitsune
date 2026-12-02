@@ -299,6 +299,9 @@ or scaffolding alone.
   - [x] Reserve and run a private Docker Compose workload from its assigned
         release. Verify participant ownership, instance flag submission, bounded
         pool admission, and provider cleanup through the API and CLI.
+  - [x] Connect through an owner-authorized TCP relay. Verify the host reverse proxy
+        can forward the relay, the workload port stays private, and the relay
+        closes active connections when access is revoked.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.

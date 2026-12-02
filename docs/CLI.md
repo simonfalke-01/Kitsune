@@ -63,6 +63,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate run`                              | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
 | `kit orchestrate build`                            | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
 | `kit orchestrate instance start`, `status`, `stop` | Request, inspect, or stop your own on-demand lease through the platform API. Reads your event token from standard input                               |
+| `kit orchestrate instance connect`                 | Open a local TCP port to your ready instance through its configured relay. Reads your event token from standard input                                 |
 | `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 For example, validate the local `release` branch and check a linked event

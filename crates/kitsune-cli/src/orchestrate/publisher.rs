@@ -3,6 +3,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -19,7 +20,7 @@ use crate::{instance, source};
 use super::{
     PreviewStack,
     build::{self, BuildSettings},
-    checked_response, print_release, runtime,
+    checked_response, print_release, relay, runtime,
 };
 
 #[derive(Debug, clap::Args)]
@@ -64,6 +65,12 @@ pub(crate) struct InitOptions {
     /// Enable running allocated instances on the local Docker or Podman engine.
     #[arg(long, value_enum)]
     runtime_provider: Option<runtime::ComposeEngine>,
+    /// Public HTTPS origin for the challenge host's TCP relay.
+    #[arg(long, requires = "runtime_provider")]
+    relay_origin: Option<String>,
+    /// Loopback listener for the host-managed reverse proxy.
+    #[arg(long, requires = "relay_origin")]
+    relay_listen: Option<SocketAddr>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -75,6 +82,7 @@ pub(super) struct Connection {
     pub(super) branch: String,
     builds: Option<BuildSettings>,
     runtime_provider: Option<runtime::ComposeEngine>,
+    pub(super) relay: Option<relay::Settings>,
 }
 
 const CONFIG: &str = "publisher.json";
@@ -95,6 +103,11 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         branch: options.branch,
         builds,
         runtime_provider: options.runtime_provider,
+        relay: options
+            .relay_origin
+            .as_deref()
+            .map(|origin| relay::Settings::new(origin, options.relay_listen))
+            .transpose()?,
     };
     let config = serde_json::to_vec_pretty(&connection)?;
     let directory = options.directory;
@@ -119,6 +132,12 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         connection.event,
         connection.api_origin
     );
+    if let Some(settings) = connection.relay {
+        println!(
+            "Challenge relay {} uses host upstream http://{}.",
+            settings.origin, settings.listen
+        );
+    }
     Ok(())
 }
 
@@ -131,6 +150,9 @@ impl Connection {
         )
         .context("read the publisher connection")?;
         connection.api_origin = api_origin(&connection.api_origin)?;
+        if let Some(relay) = &mut connection.relay {
+            *relay = relay::Settings::new(&relay.origin, Some(relay.listen))?;
+        }
         ensure!(
             directory.join(MIRROR).is_dir(),
             "the publisher's Git mirror is missing"
@@ -292,6 +314,7 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
         let _ = shutdown.send(true);
     });
     let runtime_shutdown = shutdown_requested.clone();
+    let relay_shutdown = shutdown_requested.clone();
     let publish = async {
         while !*shutdown_requested.borrow() {
             let claim = match source::fetch_mirror(&mirror, branch) {
@@ -345,7 +368,20 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
             &options,
             runtime_shutdown,
         );
-        tokio::try_join!(publish, runtime).map(|_| ())
+        if let Some(settings) = &connection.relay {
+            let relay = relay::serve(
+                settings,
+                &connection,
+                &token,
+                &workspace,
+                client.clone(),
+                engine,
+                relay_shutdown,
+            );
+            tokio::try_join!(publish, runtime, relay).map(|_| ())
+        } else {
+            tokio::try_join!(publish, runtime).map(|_| ())
+        }
     } else {
         publish.await
     };
