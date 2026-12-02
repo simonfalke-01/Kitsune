@@ -293,12 +293,13 @@ or scaffolding alone.
       organizers.
 - [ ] Add CLI commands to link an event to its challenge Git repository and
       release branch, configure signed push delivery, and verify the source.
-- [ ] Add CLI commands to configure and check Kubernetes, Docker/Podman, and
-      Nomad connections, runtime pools, player-facing routing, and runtime
-      secret references without hand-editing Kitsune configuration.
-- [ ] Add CLI commands to configure instance quotas, warm capacity, and
-      autoscaling limits, and inspect runtime health, demand, and capacity.
-- [ ] Document and exercise the complete CLI setup for each provider, starting
+- [ ] Implement the `kit orchestrate` command group to configure and verify
+      Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
+      player-facing routing, and runtime secret references without editing
+      Kitsune configuration files by hand.
+- [ ] Use `kit orchestrate` to configure instance quotas, warm capacity, and
+      autoscaling limits, and to inspect runtime health, demand, and capacity.
+- [ ] Document and exercise `kit orchestrate` for each provider, starting
       from a freshly installed `kit` binary and ending with a ready instance
       and bounded scaling under demand. List external provider prerequisites,
       credentials, and recovery commands.

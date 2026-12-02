@@ -18,8 +18,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   Dynamic instances support isolation, quotas, flag rotation, health, reaping,
   demand-aware provisioning, configurable warm capacity, and safe autoscaling
   backpressure. An operator can configure and verify the same workflow from
-  the installed `kit` CLI, including source setup, provider connections, runtime
-  pools, routing, and autoscaling.
+  the installed `kit` CLI. Use `kit challenge` for Git sources and releases
+  and `kit orchestrate` for provider connections, runtime pools, routing, and
+  autoscaling.
 - [ ] 07 — KotH ticks, claims, defense, scoring, and realtime UX work.
 - [ ] 08 — A&D rounds, vulnboxes, flags, submissions, checkers, SLA, anti-abuse,
   and score breakdown work.
@@ -54,10 +55,11 @@ Each exit criterion requires passing focused tests and ledger evidence.
 - [ ] 06.3 — [Kitsune-managed runtime lifecycle](../design/INTERFACE_CONTRACT.md#063-kitsune-managed-runtime-lifecycle)
 - [ ] 06.4 — [Author, operator, and player workflows](../design/INTERFACE_CONTRACT.md#064-author-operator-and-player-workflows)
 - [ ] 06.5 — [Provider integration and capacity](../design/INTERFACE_CONTRACT.md#065-provider-integration-and-capacity)
-- [ ] 06.6 — CLI-driven orchestration setup. From an installed `kit` binary
+- [ ] 06.6 — `kit orchestrate`. From an installed `kit` binary
   and a running Kitsune instance, register an event's Git source, configure
-  push delivery, connect Kubernetes, Docker/Podman, or Nomad, and configure the
-  runtime pools, player-facing routing, quotas, warm capacity, and autoscaler.
-  The CLI checks the connections and reports health, capacity, and actionable
-  errors. Reproduce the documented setup through the CLI for each provider
-  and verify that demand scales within the configured limits.
+  push delivery, and use `kit orchestrate` to connect Kubernetes, Docker/Podman,
+  or Nomad and configure runtime pools, player-facing routing, quotas, warm
+  capacity, and the autoscaler. The command checks connections and reports
+  health, capacity, and actionable errors. Reproduce the documented setup
+  through the CLI for each provider and verify that demand scales within the
+  configured limits.
