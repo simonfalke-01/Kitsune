@@ -28,6 +28,15 @@ unless the user explicitly requests it. Prefer clean breaking changes and
 remove obsolete routes, aliases, compatibility shims, dual paths, and
 deprecated fallbacks instead of maintaining legacy behavior.
 
+### Shared release version
+
+The orchestrator, API, `kit` CLI, and web app ship under one version number.
+Update the Cargo workspace version and the web package version together in
+one atomic commit. Release CI checks that the release tag matches that version
+and builds every artifact from the same revision. The packaged CLI references
+the matching API and web image digests. Only a published release pushes
+Kitsune images to GHCR.
+
 ## 1. Stack — locked, do not substitute
 
 | Concern | Choice |

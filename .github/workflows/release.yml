@@ -13,7 +13,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  versions:
+    name: Shared version and release tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            python3 .github/scripts/check-release-version.py --tag "$RELEASE_TAG"
+          else
+            python3 .github/scripts/check-release-version.py
+          fi
+
   api-image:
+    needs: versions
     uses: ./.github/workflows/build-image.yml
     permissions:
       contents: read
@@ -24,6 +41,7 @@ jobs:
       publish: ${{ github.event_name == 'release' }}
 
   web-image:
+    needs: versions
     uses: ./.github/workflows/build-image.yml
     permissions:
       contents: read

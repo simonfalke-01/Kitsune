@@ -13,8 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  versions:
+    name: Shared version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/check-release-version.py
+
   images:
     name: OCI image (${{ matrix.component }})
+    needs: versions
     strategy:
       fail-fast: false
       matrix:

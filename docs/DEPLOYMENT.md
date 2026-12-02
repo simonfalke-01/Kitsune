@@ -53,6 +53,12 @@ instance directory. For images already loaded locally, pass `--skip-pull`
 with `--api-image` and `--web-image` to select their tags or digests. Build
 the web image with `KITSUNE_API_ORIGIN=http://api:3001`.
 
+CI builds images for pull requests and main. Publishing a GitHub release with
+the tag `v<version>` pushes both images to GHCR and attaches the binary and
+checksums to the release. The tag must match the Cargo workspace and web
+package versions. A manual workflow run produces a test artifact in Actions
+without pushing any Docker images.
+
 `kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
 generated database password. Pick a new directory for each installation.
 Pick a free web port with `kit init --port` if port 3000 is occupied. The

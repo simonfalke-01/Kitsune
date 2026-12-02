@@ -29,8 +29,14 @@ jobs:
         env:
           COMPONENT: ${{ inputs.component }}
           REQUESTED_TAG: ${{ inputs.tag }}
+          PUBLISH: ${{ inputs.publish }}
+          PUBLISHED_RELEASE: ${{ github.event_name == 'release' && github.event.action == 'published' }}
         shell: bash
         run: |
+          if [[ "$PUBLISH" == true && "$PUBLISHED_RELEASE" != true ]]; then
+            echo 'Images may be pushed only for a published GitHub release.' >&2
+            exit 1
+          fi
           case "$COMPONENT" in
             api|web) ;;
             *) echo 'Unknown image component' >&2; exit 1 ;;
@@ -44,7 +50,7 @@ jobs:
           printf 'image=%s\ntag=%s\n' "$image" "$tag" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
-        if: inputs.publish
+        if: inputs.publish && github.event_name == 'release' && github.event.action == 'published'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -56,7 +62,7 @@ jobs:
           file: deploy/compose/Dockerfile.${{ inputs.component }}
           target: ${{ inputs.component == 'api' && 'runtime' || '' }}
           platforms: linux/amd64
-          push: ${{ inputs.publish }}
+          push: ${{ inputs.publish && github.event_name == 'release' && github.event.action == 'published' }}
           tags: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -65,7 +71,7 @@ jobs:
           cache-to: type=gha,scope=kitsune-${{ inputs.component }},mode=min
       - id: reference
         name: Record immutable release reference
-        if: inputs.publish
+        if: inputs.publish && github.event_name == 'release' && github.event.action == 'published'
         env:
           IMAGE: ${{ steps.metadata.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
