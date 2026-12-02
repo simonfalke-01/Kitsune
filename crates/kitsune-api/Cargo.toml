@@ -20,6 +20,7 @@ hmac.workspace = true
 kitsune-automation = { path = "../kitsune-automation" }
 kitsune-core = { path = "../kitsune-core" }
 kitsune-db = { path = "../kitsune-db" }
+kitsune-orchestrator = { path = "../kitsune-orchestrator" }
 kitsune-plugins = { path = "../kitsune-plugins" }
 metrics.workspace = true
 openidconnect.workspace = true

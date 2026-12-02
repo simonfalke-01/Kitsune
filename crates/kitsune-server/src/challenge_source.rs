@@ -5,11 +5,14 @@ use std::{
 };
 
 use kitsune_api::challenge_source::{
-    GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification, sync::GitSyncSource,
+    GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification,
+    release::GitReleaseLoader, sync::GitSyncSource,
 };
 use kitsune_core::{DomainError, DomainResult};
 use kitsune_db::challenge_sync::{SyncChanges, SyncReport};
-use kitsune_orchestrator::release::{DeliveryMode, Provider, ReleaseSource, Verification};
+use kitsune_orchestrator::release::{
+    ComposePreview, DeliveryMode, Provider, ReleaseSource, Verification,
+};
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -30,6 +33,21 @@ pub(crate) fn loaders(
         .map(|(&event, source)| {
             let source = source.clone();
             let loader: GitChallengeLoader = Arc::new(move || source.read(event));
+            (event, loader)
+        })
+        .collect()
+}
+
+pub(crate) fn release_loaders(
+    sources: &BTreeMap<Uuid, GitSourceConfig>,
+) -> BTreeMap<Uuid, GitReleaseLoader> {
+    sources
+        .iter()
+        .map(|(&event, source)| {
+            let source = source.clone();
+            let loader: GitReleaseLoader = Arc::new(move |commit, challenge, previous| {
+                source.resolve_release(commit, challenge, previous)
+            });
             (event, loader)
         })
         .collect()
@@ -82,6 +100,30 @@ fn bind_webhook(
 }
 
 impl GitSourceConfig {
+    fn resolve_release(
+        &self,
+        commit: &str,
+        challenge: &str,
+        previous: Option<&str>,
+    ) -> DomainResult<ComposePreview> {
+        let tip = ReleaseSource::branch_tip(&self.repository, &self.branch)
+            .map_err(|error| DomainError::Validation(error.to_string()))?;
+        if tip != commit {
+            return Err(DomainError::Conflict(
+                "Publish the current mirrored release branch tip.".into(),
+            ));
+        }
+        if let Some(previous) = previous {
+            ReleaseSource::verify_ancestry(&self.repository, previous, commit).map_err(|_| {
+                DomainError::Conflict(
+                    "The candidate must descend from the published commit. Revert with a new commit for rollback.".into(),
+                )
+            })?;
+        }
+        ComposePreview::load(&self.repository, commit, challenge)
+            .map_err(|error| DomainError::Validation(error.to_string()))
+    }
+
     fn validate_push(&self, commit: &str, previous: Option<&str>) -> DomainResult<SyncReport> {
         ReleaseSource::verify_branch_revision(&self.repository, &self.branch, commit).map_err(|_| {
             DomainError::Unavailable("The commit is missing from the mirrored release branch. Update the mirror and push a new revision.".into())

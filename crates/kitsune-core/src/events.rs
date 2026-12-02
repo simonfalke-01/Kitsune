@@ -139,6 +139,11 @@ pub enum DomainEvent {
     },
     /// Challenge lifecycle/configuration changed.
     ChallengeChanged { challenge_id: ChallengeId },
+    /// Immutable managed workload published from a linked Git source.
+    ManagedReleasePublished {
+        release_id: Uuid,
+        challenge_source_id: String,
+    },
     /// A competitor revealed a hint and paid its one-time cost.
     HintUnlocked {
         challenge_id: ChallengeId,
@@ -242,6 +247,7 @@ impl DomainEvent {
             Self::TeamChanged { .. } => "identity.team.changed",
             Self::EventRegistrationChanged { .. } => "event.registration.changed",
             Self::ChallengeChanged { .. } => "challenge.changed",
+            Self::ManagedReleasePublished { .. } => "challenge.release.published",
             Self::HintUnlocked { .. } => "challenge.hint.unlocked",
             Self::WriteupChanged { .. } => "challenge.writeup.changed",
             Self::SurveySubmitted { .. } => "challenge.survey.submitted",

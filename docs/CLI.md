@@ -52,6 +52,8 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit challenge source check` | Validate the mirrored branch and report its exact commit |
 | `kit challenge source webhook` | Set the numeric GitHub repository ID and read the webhook signing secret from standard input |
 | `kit challenge source answer` | Read the protected exact answer for a manifest secret reference from standard input |
+| `kit challenge publish` | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input |
+| `kit challenge release` | Read the current published workload receipt. Reads an API token from standard input |
 | `kit orchestrate preview` | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project |
 
 For example, validate the local `release` branch and check a linked event

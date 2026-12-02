@@ -7,9 +7,12 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use kitsune_orchestrator::release::{ComposePreview, Provider, Readiness};
+use kitsune_orchestrator::release::{ComposePreview, Provider, Readiness, ReleaseSource};
+use secrecy::ExposeSecret as _;
 use tokio::{net::TcpStream, process::Command, time};
 use uuid::Uuid;
+
+use crate::{instance, source};
 
 pub(crate) async fn preview(
     repository: &Path,
@@ -18,9 +21,82 @@ pub(crate) async fn preview(
     seconds: u32,
 ) -> Result<()> {
     let definition = ComposePreview::load(repository, commit, challenge)?;
-    let stack = PreviewStack::new(&definition)?;
+    run_preview(&definition, seconds).await?;
+    println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
+    Ok(())
+}
+
+pub(crate) async fn publish(
+    directory: &Path,
+    event: Uuid,
+    commit: &str,
+    challenge: &str,
+    seconds: u32,
+) -> Result<()> {
+    let url = release_url(directory, event, challenge)?;
+    let token = source::secrets::read_secret()?;
+    let (repository, branch) = source::binding(directory, event)?;
+    let tip = ReleaseSource::branch_tip(&repository, &branch)?;
+    ensure!(
+        tip.eq_ignore_ascii_case(commit),
+        "Publish the current mirrored release branch tip."
+    );
+    let artifact = ComposePreview::load(&repository, &tip, challenge)?;
+    let digest = artifact.digest()?;
+    run_preview(&artifact, seconds).await?;
+    let response = instance::client()?
+        .post(url)
+        .bearer_auth(token.expose_secret())
+        .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest}))
+        .send().await.context("submit the previewed release to the local Kitsune API")?;
+    print_release(response).await
+}
+
+pub(crate) async fn current_release(directory: &Path, event: Uuid, challenge: &str) -> Result<()> {
+    let url = release_url(directory, event, challenge)?;
+    let token = source::secrets::read_secret()?;
+    let response = instance::client()?
+        .get(url)
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+        .context("read the published release from the local Kitsune API")?;
+    print_release(response).await
+}
+
+fn release_url(directory: &Path, event: Uuid, challenge: &str) -> Result<reqwest::Url> {
+    ensure!(
+        !challenge.is_empty()
+            && challenge.len() <= 63
+            && challenge
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
+        "provide the lowercase challenge ID from the manifest"
+    );
+    let origin = instance::origin(directory)?;
+    Ok(reqwest::Url::parse(&format!(
+        "{origin}/api/v1/events/{event}/challenge-source/releases/{challenge}"
+    ))?)
+}
+
+async fn print_release(response: reqwest::Response) -> Result<()> {
+    if !response.status().is_success() {
+        let status = response.status();
+        let error: serde_json::Value = response.json().await.unwrap_or_default();
+        let detail = error["message"]
+            .as_str()
+            .unwrap_or("Check the token and instance readiness.");
+        bail!("Kitsune returned HTTP {status}. {detail}");
+    }
+    let result: serde_json::Value = response.json().await.context("read the release receipt")?;
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    Ok(())
+}
+
+async fn run_preview(definition: &ComposePreview, seconds: u32) -> Result<()> {
+    let stack = PreviewStack::new(definition)?;
     let result = tokio::select! {
-        result = stack.verify(&definition, seconds) => result,
+        result = stack.verify(definition, seconds) => result,
         signal = tokio::signal::ctrl_c() => signal.context("wait for interrupt").and_then(|()| Err(anyhow::anyhow!("preview interrupted"))),
     };
     let cleanup = stack.down().await;
@@ -33,9 +109,7 @@ pub(crate) async fn preview(
     tokio::fs::remove_dir_all(&stack.directory)
         .await
         .context("remove preview files")?;
-    result?;
-    println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
-    Ok(())
+    result
 }
 
 struct PreviewStack {

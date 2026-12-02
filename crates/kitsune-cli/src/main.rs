@@ -141,6 +141,29 @@ enum ChallengeCommand {
         #[command(subcommand)]
         command: SourceCommand,
     },
+    /// Preview and publish a managed workload. Pipe a scoped API token on stdin.
+    Publish {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        #[arg(long)]
+        commit: String,
+        #[arg(long)]
+        challenge: String,
+        /// Seconds to wait for preview readiness.
+        #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
+        wait_seconds: u32,
+    },
+    /// Read the current published workload. Pipe a scoped API token on stdin.
+    Release {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        #[arg(long)]
+        challenge: String,
+    },
     /// Validate the event and challenge declarations at an exact Git commit.
     Validate {
         /// Local Git checkout or bare repository.
@@ -280,6 +303,22 @@ async fn main() -> Result<()> {
         }
         Command::Seed => seed::run().await?,
         Command::Challenge { command } => match command {
+            ChallengeCommand::Publish {
+                directory,
+                event,
+                commit,
+                challenge,
+                wait_seconds,
+            } => {
+                orchestrate::publish(&directory, event, &commit, &challenge, wait_seconds).await?;
+            }
+            ChallengeCommand::Release {
+                directory,
+                event,
+                challenge,
+            } => {
+                orchestrate::current_release(&directory, event, &challenge).await?;
+            }
             ChallengeCommand::Source { command } => match command {
                 SourceCommand::Link {
                     directory,

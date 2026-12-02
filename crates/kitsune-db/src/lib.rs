@@ -17,6 +17,7 @@ pub mod oauth;
 pub mod oidc;
 pub mod passkeys;
 pub mod profiles;
+pub mod releases;
 pub mod resources;
 pub mod saml;
 pub mod submissions;

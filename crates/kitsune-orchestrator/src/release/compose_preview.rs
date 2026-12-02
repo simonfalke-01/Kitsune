@@ -2,11 +2,14 @@
 
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
 
 use super::{
-    MAX_WORKLOAD_BYTES, Provider, Readiness, ReleaseError, ReleaseSource, git::GitRevision,
-    identifier, manifest, resolve,
+    DeliveryMode, MAX_WORKLOAD_BYTES, Provider, Readiness, ReleaseError, ReleaseSource,
+    git::GitRevision, identifier, manifest, resolve,
 };
 
 const SERVICE_FIELDS: &[&str] = &[
@@ -24,8 +27,15 @@ const SERVICE_FIELDS: &[&str] = &[
     "expose",
 ];
 
+#[derive(Serialize)]
 pub struct ComposePreview {
+    pub source_commit: String,
+    pub challenge_id: String,
+    pub delivery: DeliveryMode,
     pub provider: Provider,
+    pub eligible_pools: Vec<String>,
+    pub opens_at: Option<DateTime<Utc>>,
+    pub retires_at: Option<DateTime<Utc>>,
     pub service: String,
     pub port: u16,
     pub readiness: Readiness,
@@ -69,12 +79,25 @@ impl ComposePreview {
         let (contents, _) = revision.read_text(&path, MAX_WORKLOAD_BYTES)?;
         let workload = compile(&path, &contents, &runtime.service)?;
         Ok(Self {
+            source_commit: release.commit,
+            challenge_id: challenge.into(),
+            delivery: source.delivery,
             provider: runtime.provider,
+            eligible_pools: source.eligible_pools.clone(),
+            opens_at: source.opens_at,
+            retires_at: source.retires_at,
             service: runtime.service.clone(),
             port: runtime.port,
             readiness: runtime.readiness.clone(),
             workload,
         })
+    }
+
+    /// Identify the exact validated artifact, including the route and pinned workload.
+    pub fn digest(&self) -> Result<String, serde_json::Error> {
+        let mut canonical = serde_json::to_value(self)?;
+        canonical.sort_all_objects();
+        Ok(hex::encode(Sha256::digest(serde_json::to_vec(&canonical)?)))
     }
 }
 

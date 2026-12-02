@@ -280,6 +280,9 @@ or scaffolding alone.
 - [x] Provide a disposable Docker Compose preview from the CLI. Verify an
       exact pinned commit through its declared route and remove all preview
       resources after success or readiness failure.
+- [x] Publish and inspect an immutable prebuilt Compose artifact through
+      `kit challenge`. Keep the active release after a failed preview, reject
+      stale publication, and verify a Git revert as a new release.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the

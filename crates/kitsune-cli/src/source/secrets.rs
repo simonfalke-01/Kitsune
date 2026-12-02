@@ -66,7 +66,7 @@ fn event_suffix(event: Uuid) -> String {
     event.simple().to_string().to_ascii_uppercase()
 }
 
-fn read_secret() -> Result<SecretString> {
+pub(crate) fn read_secret() -> Result<SecretString> {
     let input = io::stdin();
     ensure!(
         !input.is_terminal(),

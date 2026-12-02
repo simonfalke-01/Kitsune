@@ -124,6 +124,12 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit challenge publish` saved a digest-pinned Compose workload after its
+  HTTP preview passed. The current release survived a failed readiness check
+  and an out-of-date publication attempt. A Git revert published a new
+  release. PostgreSQL tests cover overlapping publications, idempotent retry,
+  tenant scoping, immutable artifacts, and one audit and outbox entry per
+  release.
 - `kit backup` and `kit restore` recovered a signed-in session, event,
   installation keys, Git mirror, and protected challenge answer on a fresh
   Scale Compose project. The source instance stayed available. A checksum

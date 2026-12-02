@@ -95,6 +95,7 @@ pub struct AppState {
     /// Canonical browser-facing origin used for authentication callbacks.
     pub public_origin: url::Url,
     challenge_sources: Arc<BTreeMap<Uuid, challenge_source::GitChallengeLoader>>,
+    challenge_release_loaders: Arc<BTreeMap<Uuid, challenge_source::release::GitReleaseLoader>>,
     challenge_sync_sources: Arc<BTreeMap<Uuid, challenge_source::sync::GitSyncSource>>,
     challenge_source_reads: Arc<tokio::sync::Semaphore>,
     telemetry: Option<telemetry::Recorder>,
@@ -141,6 +142,7 @@ impl AppState {
             public_origin: url::Url::parse("http://localhost:3000")
                 .expect("static public origin is valid"),
             challenge_sources: Arc::default(),
+            challenge_release_loaders: Arc::default(),
             challenge_sync_sources: Arc::default(),
             challenge_source_reads: Arc::new(tokio::sync::Semaphore::new(1)),
             telemetry: None,
@@ -193,6 +195,16 @@ impl AppState {
         sources: BTreeMap<Uuid, challenge_source::GitChallengeLoader>,
     ) -> Self {
         self.challenge_sources = Arc::new(sources);
+        self
+    }
+
+    /// Installs resolvers for publishing immutable artifacts from linked Git sources.
+    #[must_use]
+    pub fn with_challenge_release_loaders(
+        mut self,
+        loaders: BTreeMap<Uuid, challenge_source::release::GitReleaseLoader>,
+    ) -> Self {
+        self.challenge_release_loaders = Arc::new(loaders);
         self
     }
 
@@ -329,6 +341,8 @@ pub struct ReadinessResponse {
         resources::create_challenge,
         challenge_source::preview_git_challenges,
         challenge_source::import_git_challenges,
+        challenge_source::release::current_release,
+        challenge_source::release::publish_release,
         challenge_source::sync::receive_push,
         challenge_source::sync::recent_syncs,
         engagement::get_writeup,
@@ -415,6 +429,8 @@ pub struct ReadinessResponse {
         challenge_source::GitChallengeSourcePreview,
         challenge_source::ImportGitChallengesRequest,
         challenge_source::ImportGitChallengesResponse,
+        challenge_source::release::ManagedReleaseResponse,
+        challenge_source::release::PublishManagedReleaseRequest,
         challenge_source::sync::GitHubPush,
         challenge_source::sync::GitSyncReceipt,
         challenge_source::sync::GitSyncResponse,
@@ -744,6 +760,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenge-source/syncs",
             get(challenge_source::sync::recent_syncs),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/releases/{challenge}",
+            get(challenge_source::release::current_release)
+                .post(challenge_source::release::publish_release)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             "/api/v1/teams",

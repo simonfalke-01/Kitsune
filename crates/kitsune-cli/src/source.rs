@@ -114,7 +114,7 @@ pub(crate) fn check(directory: &Path, event: Uuid) -> Result<()> {
     Ok(())
 }
 
-fn binding(directory: &Path, event: Uuid) -> Result<(PathBuf, String)> {
+pub(crate) fn binding(directory: &Path, event: Uuid) -> Result<(PathBuf, String)> {
     let directory = instance_directory(directory)?;
     let document = read_configuration(&directory.join("kit.toml"))?;
     let event_key = event.to_string();

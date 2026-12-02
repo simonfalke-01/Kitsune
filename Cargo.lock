@@ -3198,6 +3198,7 @@ dependencies = [
  "kitsune-automation",
  "kitsune-core",
  "kitsune-db",
+ "kitsune-orchestrator",
  "kitsune-plugins",
  "metrics",
  "metrics-exporter-prometheus",
@@ -3311,6 +3312,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "subtle",
+ "tokio",
  "uuid",
 ]
 
@@ -3333,10 +3335,12 @@ name = "kitsune-orchestrator"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "hex",
  "kitsune-core",
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "url",
  "yaml-rust2",

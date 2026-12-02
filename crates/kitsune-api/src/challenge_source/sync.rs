@@ -250,7 +250,7 @@ fn is_signed(secret: &SecretString, headers: &HeaderMap, body: &[u8]) -> bool {
     signer.verify_slice(&provided).is_ok()
 }
 
-fn normalize_commit(commit: &str) -> DomainResult<String> {
+pub(super) fn normalize_commit(commit: &str) -> DomainResult<String> {
     if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(DomainError::Validation(
             "Expected a full Git commit ID.".into(),

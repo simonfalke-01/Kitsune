@@ -18,8 +18,8 @@ GitHub push delivery.
 4. To validate pushes automatically, [set up the GitHub
    webhook](#queue-validation-from-a-github-push). Push to the release branch,
    update the API's mirror, and check **Admin → Challenges → Git validation**.
-5. For a Compose workload, run the [disposable preview](#preview-a-compose-workload)
-   against the validated commit.
+5. For a Compose workload, [preview and publish the pinned artifact](#publish-a-compose-workload)
+   from the mirrored release branch.
 6. Open **Admin → Challenges → Import from Git** and check the displayed
    commit. Import the new records as drafts, or choose to publish eligible
    content and external challenges on import.
@@ -28,11 +28,11 @@ GitHub push delivery.
 | --- | --- | --- |
 | Publish a text challenge | `content` | Import from Git. Host player downloads separately and add their links to the challenge description |
 | Give players access to a service | `external` | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
-| Declare a shared stack | `shared` | Validate the workload and matching pool, then run a disposable Compose preview. Kitsune imports the challenge as a draft |
-| Declare a per-entrant stack | `on_demand` | Validate the workload and matching pool, then run a disposable Compose preview. Kitsune imports the challenge as a draft |
+| Declare a shared stack | `shared` | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft |
+| Declare a per-entrant stack | `on_demand` | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft |
 
-Automatic builds, managed instance startup, provider connections, and
-autoscaling are pending. The CLI preview uses a local Compose provider.
+Automatic publication from push jobs, image builds, managed instance startup,
+provider connections, and autoscaling are pending. The CLI preview uses a local Compose provider.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -134,6 +134,34 @@ flowchart TB
     end
     kit -->|"HTTP or TCP readiness check"| gateway
 ```
+
+## Publish a Compose workload
+
+Link the Git source to the event and apply that binding with `kit up`.
+Create an event-scoped API token under **Account security** with
+`challenge_manage` and `instance_manage`. Store the token privately and
+pass it on standard input. This example reads from a private token file.
+
+```sh
+kit challenge source refresh --directory ./my-event --event "$event_id"
+kit challenge publish --directory ./my-event --event "$event_id" \
+  --commit "$commit" --challenge relay < "$operator_token_file"
+kit challenge release --directory ./my-event --event "$event_id" \
+  --challenge relay < "$operator_token_file"
+```
+
+Use the full commit ID at the tip of the linked branch. The publisher starts
+a disposable preview and submits the digest of the artifact after readiness
+and cleanup succeed. The API trusts the scoped publisher to run the preview
+and independently checks the artifact against the mirrored commit. The
+publication receipt identifies the saved commit, release ID, and artifact
+digest. The saved workload includes provider, route, schedule, and pinned
+image references. Manage catalog visibility in **Admin → Challenges**.
+Managed instance startup is pending.
+
+A failed preview preserves the current release. A late publisher cannot
+replace a newer release. To restore an earlier workload, revert its changes
+in a new commit, refresh the mirror, and publish the new commit.
 
 ## Run release validation
 

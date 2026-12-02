@@ -218,6 +218,7 @@ async fn main() -> Result<()> {
     .with_passkeys(passkeys)
     .with_saml(saml)
     .with_challenge_sources(challenge_source::loaders(&config.challenge_sources))
+    .with_challenge_release_loaders(challenge_source::release_loaders(&config.challenge_sources))
     .with_challenge_sync_sources(challenge_source::webhook_sources(config.challenge_sources)?);
     if features.plugins {
         let plugins = PluginHost::new(PluginTrustStore::default(), PluginBudgets::default())

@@ -21,9 +21,10 @@ use crate::{
     telemetry::{StreamObservation, Transport},
 };
 
-const REALTIME_PERMISSIONS: [&str; 10] = [
+const REALTIME_PERMISSIONS: [&str; 11] = [
     "audit_read",
     "automation_manage",
+    "challenge_manage",
     "challenge_read",
     "event_read",
     "identity_manage",
@@ -258,6 +259,7 @@ impl RealtimeAudience {
             DomainEvent::ChallengeChanged { .. } | DomainEvent::HintUnlocked { .. } => {
                 "challenge_read"
             }
+            DomainEvent::ManagedReleasePublished { .. } => "challenge_manage",
             DomainEvent::WriteupChanged { .. }
             | DomainEvent::SurveySubmitted { .. }
             | DomainEvent::SubmissionReceived { .. }
