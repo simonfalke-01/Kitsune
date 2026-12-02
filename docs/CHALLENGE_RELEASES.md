@@ -1,5 +1,42 @@
 # Validate a challenge release
 
+## Set up challenge delivery
+
+Start Kitsune and create the destination event. Put the challenge definitions
+in a Git repository you control and pick a release branch. Use the same
+repository and branch for local validation, the server's Git source, and
+GitHub push delivery.
+
+1. Put an [event manifest](#event-manifest-fields) at the root of the
+   repository and list each [challenge manifest](#challenge-manifest-fields)
+   in it. For an initial test, use the content-only example below.
+2. Commit the files and validate the release branch from your checkout with
+   `kit challenge validate --repository . --branch release`. Correct any
+   file or field reported in the output before proceeding.
+3. [Configure the event's Git source](#configure-a-git-source) and make a
+   checkout or bare mirror readable by the API process. Put required answer
+   values in the [API environment](#supply-exact-answers-to-the-api).
+4. To validate pushes automatically, [set up the GitHub
+   webhook](#queue-validation-from-a-github-push). Push to the release branch,
+   update the API's mirror, and check **Admin → Challenges → Git validation**.
+5. Open **Admin → Challenges → Import from Git** and check the displayed
+   commit. Import the new records as drafts, or choose to publish eligible
+   content and external challenges on import.
+
+| Goal | Delivery mode | What operators can do today |
+| --- | --- | --- |
+| Publish a text challenge | `content` | Import from Git. Host player downloads separately and add their links to the challenge description |
+| Give players access to a service | `external` | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
+| Declare a shared stack | `shared` | Commit and validate the native workload and matching event pool. Kitsune imports the challenge as a draft |
+| Declare a per-entrant stack | `on_demand` | Commit and validate the native workload and matching event pool. Kitsune imports the challenge as a draft |
+
+Automatic builds, managed instance startup, provider connections, and
+autoscaling are pending. Use `external` for player-facing services you need to
+run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
+tracks the managed setup path and its installed CLI commands.
+
+## Run release validation
+
 Authors can run `kit challenge validate` against a local Git checkout or bare
 mirror with a Git version that supports `--no-lazy-fetch`. Resolve a local
 release branch or pass a full commit ID. The command
