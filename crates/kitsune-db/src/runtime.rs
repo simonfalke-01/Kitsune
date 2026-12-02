@@ -55,6 +55,25 @@ pub struct RuntimeMutation {
 }
 
 #[derive(sqlx::FromRow)]
+pub struct RuntimeInventoryEntry {
+    pub id: Uuid,
+    pub release_id: Uuid,
+    pub pool_id: String,
+    pub provider: String,
+    pub user_id: Option<Uuid>,
+    pub team_id: Option<Uuid>,
+    pub owner_name: Option<String>,
+    pub state: String,
+    pub failure: Option<String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub struct RuntimeInventory {
+    pub instances: Vec<RuntimeInventoryEntry>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
 pub struct RuntimeWork {
     pub id: Uuid,
     pub pool_id: String,
@@ -236,6 +255,82 @@ impl<'a> RuntimeRepository<'a> {
             instance,
             event: Some(event),
         }))
+    }
+
+    /// List one page of managed instances without exposing connection data or flags.
+    pub async fn inventory(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        challenge: ChallengeId,
+        before: Option<Uuid>,
+    ) -> DomainResult<RuntimeInventory> {
+        const PAGE_SIZE: u16 = 25;
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT c.id FROM challenges c JOIN events e ON e.id = c.event_id
+             WHERE c.id = $1 AND e.id = $2 AND e.organization_id = $3",
+        )
+        .bind(challenge.0)
+        .bind(event.0)
+        .bind(organization.0)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(DomainError::NotFound)?;
+        let mut instances = sqlx::query_as::<_, RuntimeInventoryEntry>(
+            "SELECT i.id,i.release_id,i.pool_id,i.orchestrator AS provider,i.user_id,i.team_id,
+                    COALESCE(t.name,u.display_name) AS owner_name,i.state,i.runtime_failure AS failure,i.expires_at
+             FROM instances i
+             LEFT JOIN teams t ON t.id = i.team_id AND t.organization_id = $5
+             LEFT JOIN users u ON u.id = i.user_id AND u.organization_id = $5
+             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id IS NOT NULL AND ($3::uuid IS NULL OR i.id < $3)
+             ORDER BY i.id DESC LIMIT $4",
+        ).bind(event.0).bind(challenge.0).bind(before).bind(i64::from(PAGE_SIZE) + 1)
+            .bind(organization.0).fetch_all(&mut *tx).await.map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        let next_before = if instances.len() > usize::from(PAGE_SIZE) {
+            instances.pop();
+            instances.last().map(|instance| instance.id)
+        } else {
+            None
+        };
+        Ok(RuntimeInventory {
+            instances,
+            next_before,
+        })
+    }
+
+    /// Revoke access immediately and let the assigned agent confirm resource cleanup.
+    pub async fn stop_managed(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        challenge: ChallengeId,
+        operator: UserId,
+        id: Uuid,
+    ) -> DomainResult<Option<EventEnvelope>> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, organization, event).await?;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM instances WHERE id = $1 AND event_id = $2 AND challenge_id = $3 AND release_id IS NOT NULL",
+        )
+        .bind(id)
+        .bind(event.0)
+        .bind(challenge.0)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(DomainError::NotFound)?;
+        let now = Utc::now();
+        let audit = match stop_instances(&mut tx, event, Some(id), now).await?.pop() {
+            Some(instance) => {
+                Some(record_change(&mut tx, organization, event, operator, &instance, now).await?)
+            }
+            None => None,
+        };
+        tx.commit().await.map_err(unavailable)?;
+        Ok(audit)
     }
 
     /// Allocate the next available reservation or resume this agent's interrupted work.
@@ -680,7 +775,65 @@ mod tests {
                 .connection
                 .is_none()
         );
-        let stopped = repo.stop(player(teammate)).await.unwrap().unwrap().instance;
+        let inventory = repo
+            .inventory(organization, event, challenge, None)
+            .await
+            .unwrap();
+        assert_eq!(inventory.instances.len(), 2);
+        assert!(inventory.next_before.is_none());
+        let older = repo
+            .inventory(organization, event, challenge, Some(second_instance.id))
+            .await
+            .unwrap();
+        assert_eq!(older.instances.len(), 1);
+        assert_eq!(older.instances[0].id, one.id);
+        let entry = inventory
+            .instances
+            .iter()
+            .find(|entry| entry.id == one.id)
+            .unwrap();
+        assert_eq!(entry.owner_name.as_deref(), Some("First"));
+        assert_eq!(entry.team_id, Some(first_team));
+        assert_eq!(entry.release_id, first_release.id);
+        assert_eq!(entry.state, "ready");
+        assert!(matches!(
+            repo.inventory(OrganizationId(Uuid::now_v7()), event, challenge, None)
+                .await,
+            Err(DomainError::NotFound)
+        ));
+        assert!(matches!(
+            repo.stop_managed(
+                organization,
+                event,
+                ChallengeId(Uuid::now_v7()),
+                owner,
+                one.id
+            )
+            .await,
+            Err(DomainError::NotFound)
+        ));
+        assert!(
+            repo.stop_managed(organization, event, challenge, owner, one.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            repo.stop_managed(organization, event, challenge, owner, one.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE actor_id = $1 AND resource_id = $2 AND action = 'instance.stopping'",
+        )
+        .bind(owner.0)
+        .bind(one.id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+        let stopped = repo.current(player(teammate)).await.unwrap().unwrap();
         assert_eq!(stopped.state, "stopping");
         assert!(matches!(
             repo.relay_target(player(user)).await,

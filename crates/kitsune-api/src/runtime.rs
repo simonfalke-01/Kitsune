@@ -1,8 +1,8 @@
-//! Player instance requests and authenticated runtime agent work.
+//! Participant and organizer instance operations and authenticated agent work.
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse as _, Response},
 };
@@ -10,12 +10,12 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use kitsune_core::{
-    DomainError,
+    DomainError, EventEnvelope,
     identity::{ChallengeId, EventId, UserId},
 };
 use kitsune_db::runtime::{
-    PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeMutation, RuntimeOutcome,
-    RuntimeRepository,
+    PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeInventoryEntry, RuntimeMutation,
+    RuntimeOutcome, RuntimeRepository,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,49 @@ pub struct ManagedInstanceResponse {
     failure: Option<String>,
     connection: Option<Value>,
     expires_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ManagedInventoryEntry {
+    id: Uuid,
+    release_id: Uuid,
+    pool_id: String,
+    provider: String,
+    user_id: Option<Uuid>,
+    team_id: Option<Uuid>,
+    owner_name: Option<String>,
+    state: String,
+    failure: Option<String>,
+    expires_at: DateTime<Utc>,
+}
+
+impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
+    fn from(entry: RuntimeInventoryEntry) -> Self {
+        Self {
+            id: entry.id,
+            release_id: entry.release_id,
+            pool_id: entry.pool_id,
+            provider: entry.provider,
+            user_id: entry.user_id,
+            team_id: entry.team_id,
+            owner_name: entry.owner_name,
+            state: entry.state,
+            failure: entry.failure,
+            expires_at: entry.expires_at,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ManagedInventoryResponse {
+    instances: Vec<ManagedInventoryEntry>,
+    /// Pass this value as before to retrieve the next page.
+    next_before: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct InventoryQuery {
+    before: Option<Uuid>,
 }
 
 impl From<RuntimeInstance> for ManagedInstanceResponse {
@@ -180,6 +223,60 @@ pub(crate) async fn stop(
         Some(mutation) => Json(deliver(&state, mutation).await).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instances", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path), ("before" = Option<Uuid>, Query)),
+    responses((status = 200, body = ManagedInventoryResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody))
+)]
+pub(crate) async fn inventory(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    Query(query): Query<InventoryQuery>,
+) -> ApiResult<Json<ManagedInventoryResponse>> {
+    actor.require("instance_manage")?;
+    let page = RuntimeRepository::new(state.db.pool())
+        .inventory(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+            query.before,
+        )
+        .await?;
+    Ok(Json(ManagedInventoryResponse {
+        instances: page.instances.into_iter().map(Into::into).collect(),
+        next_before: page.next_before,
+    }))
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path), ("instance_id" = Uuid, Path)),
+    responses((status = 204, description = "Access revoked and cleanup requested if needed"),
+        (status = 401, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody))
+)]
+pub(crate) async fn stop_managed(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge, instance)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
+    actor.require("instance_manage")?;
+    actor.require_csrf(&headers)?;
+    let change = RuntimeRepository::new(state.db.pool())
+        .stop_managed(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+            actor.session.account.user_id,
+            instance,
+        )
+        .await?;
+    publish_change(&state, change).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -453,10 +550,14 @@ fn runtime_flag(state: &AppState, event: Uuid, instance: Uuid) -> SecretString {
 }
 
 async fn deliver(state: &AppState, mutation: RuntimeMutation) -> ManagedInstanceResponse {
-    if let Some(event) = mutation.event
+    publish_change(state, mutation.event).await;
+    mutation.instance.into()
+}
+
+async fn publish_change(state: &AppState, change: Option<EventEnvelope>) {
+    if let Some(event) = change
         && let Err(error) = state.event_bus.publish(event).await
     {
         tracing::warn!(%error, "Instance state committed before realtime delivery failed");
     }
-    mutation.instance.into()
 }

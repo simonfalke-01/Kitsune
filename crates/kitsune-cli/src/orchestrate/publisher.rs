@@ -144,11 +144,8 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
 impl Connection {
     pub(super) fn read(directory: &Path) -> Result<(PathBuf, Self)> {
         let directory = fs::canonicalize(directory).context("find the publisher directory")?;
-        let mut connection: Self = serde_json::from_slice(
-            &fs::read(directory.join(CONFIG))
-                .context("open the connection created by kit orchestrate init")?,
-        )
-        .context("read the publisher connection")?;
+        let mut connection =
+            Self::configured(&directory)?.context("run kit orchestrate init first")?;
         connection.api_origin = api_origin(&connection.api_origin)?;
         if let Some(relay) = &mut connection.relay {
             *relay = relay::Settings::new(&relay.origin, Some(relay.listen))?;
@@ -158,6 +155,17 @@ impl Connection {
             "the publisher's Git mirror is missing"
         );
         Ok((directory, connection))
+    }
+
+    pub(super) fn configured(directory: &Path) -> Result<Option<Self>> {
+        let data = match fs::read(directory.join(CONFIG)) {
+            Ok(data) => data,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error).context("open the publisher connection"),
+        };
+        serde_json::from_slice(&data)
+            .map(Some)
+            .context("read the publisher connection")
     }
 
     pub(super) fn mirror(directory: &Path) -> PathBuf {

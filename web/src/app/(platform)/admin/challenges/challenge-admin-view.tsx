@@ -34,6 +34,7 @@ import { useEvent } from '../../../event-context';
 import { useSession } from '../../../session-context';
 import { ChallengeEditor } from './challenge-editor';
 import { ChallengeImportDialog } from './challenge-import-dialog';
+import { ChallengeInstances } from './challenge-instances';
 import { ChallengeSyncHistory } from './challenge-sync-history';
 
 const stateOptions = [
@@ -41,7 +42,14 @@ const stateOptions = [
   ...challengeStateValues.map((id) => ({ id, label: challengeStateLabels[id] }))
 ];
 
-function ChallengeDetails({ challenge }: { challenge: ChallengeSummary }) {
+function ChallengeDetails({
+  challenge,
+  eventId
+}: {
+  challenge: ChallengeSummary;
+  eventId: string;
+}) {
+  const { can } = useSession();
   return (
     <section
       aria-labelledby="challenge-detail-heading"
@@ -88,6 +96,9 @@ function ChallengeDetails({ challenge }: { challenge: ChallengeSummary }) {
           </div>
         ) : null}
       </dl>
+      {challenge.kind.type === 'dynamic_instance' && can('instance_manage') ? (
+        <ChallengeInstances challengeId={challenge.id} eventId={eventId} key={challenge.id} />
+      ) : null}
     </section>
   );
 }
@@ -300,7 +311,7 @@ function EventChallengeCatalog({ eventId }: { eventId: string }) {
                   ))}
                 </TableBody>
               </Table>
-              {selected ? <ChallengeDetails challenge={selected} /> : null}
+              {selected ? <ChallengeDetails challenge={selected} eventId={eventId} /> : null}
             </div>
           )}
         </div>

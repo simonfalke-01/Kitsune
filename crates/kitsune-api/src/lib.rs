@@ -269,6 +269,8 @@ pub struct ReadinessResponse {
         runtime::current,
         runtime::request,
         runtime::stop,
+        runtime::inventory,
+        runtime::stop_managed,
         runtime::claim,
         runtime::complete,
         runtime::access,
@@ -444,6 +446,8 @@ pub struct ReadinessResponse {
         challenge_source::publication::PublicationJobResponse,
         challenge_source::publication::PublicationOutcome,
         runtime::ManagedInstanceResponse,
+        runtime::ManagedInventoryEntry,
+        runtime::ManagedInventoryResponse,
         runtime::RuntimeClaimRequest,
         runtime::RuntimeClaimResponse,
         runtime::RuntimeReportRequest,
@@ -806,6 +810,14 @@ pub fn router(state: AppState) -> Router {
             get(runtime::current)
                 .post(runtime::request)
                 .delete(runtime::stop),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instances",
+            get(runtime::inventory),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}",
+            axum::routing::delete(runtime::stop_managed),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/claim",

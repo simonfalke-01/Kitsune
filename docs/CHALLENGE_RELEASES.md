@@ -375,6 +375,43 @@ flowchart LR
     relay -->|"Pinned service and port"| service["Private instance gateway"]
 ```
 
+## Inspect and stop managed instances
+
+In the web interface, choose the event, open **Admin → Challenges**, and select
+the challenge. The **Instances** section shows the owner, status, pool, pinned
+release, and expiry. Use **Stop instance** to revoke access and request cleanup.
+Use **Refresh** to check whether cleanup has finished.
+
+Run the equivalent commands from the platform VPS or challenge VPS. Set
+`runtime_directory` to the directory created by `kit init` on the platform VPS
+or `kit orchestrate init` on the challenge VPS. The CLI reads the saved
+platform URL. You can omit `--directory` when you run the command from
+that directory. Use a catalogue challenge UUID and an event-scoped organizer
+token with `instance_manage`.
+
+```sh
+kit orchestrate challenge instances --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
+
+kit orchestrate challenge stop --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" --instance "$instance_id" \
+  < "$operator_token_file"
+```
+
+From a workstation without either directory, pass
+`--api-origin https://ctf.example.org`. The participant commands also accept
+`--directory` in place of `--api-origin`.
+
+Take the instance UUID from `instances[].id`. Pass `--before` with the
+`next_before` value to read the next page when one exists. Once a stop request
+succeeds, the platform denies new connections and flag submissions for that
+instance. The assigned challenge agent removes the workload and its data.
+The pool retains the capacity reservation until cleanup succeeds. Repeating
+the same stop request is safe.
+
+The [API reference](API_ENDPOINTS.md) covers the event- and challenge-scoped
+inventory and stop endpoints.
+
 ## Run release validation
 
 Authors can run `kit challenge validate` against a local Git checkout or bare

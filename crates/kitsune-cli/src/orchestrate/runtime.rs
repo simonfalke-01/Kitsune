@@ -1,6 +1,9 @@
 //! Execute durable Compose operations on an assigned challenge host.
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use kitsune_orchestrator::release::{ComposePreview, Provider};
@@ -35,11 +38,34 @@ pub(crate) enum InstanceCommand {
     },
 }
 
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum ChallengeCommand {
+    /// List managed instances. Pipe an event token with instance_manage on stdin.
+    Instances {
+        #[command(flatten)]
+        target: InstanceTarget,
+        /// Cursor from next_before in the preceding page.
+        #[arg(long)]
+        before: Option<Uuid>,
+    },
+    /// Revoke an instance and request cleanup. Pipe an event token with instance_manage on stdin.
+    Stop {
+        #[command(flatten)]
+        target: InstanceTarget,
+        /// Managed instance UUID.
+        #[arg(long)]
+        instance: Uuid,
+    },
+}
+
 #[derive(Debug, clap::Args)]
 pub(crate) struct InstanceTarget {
-    /// HTTPS origin of the Kitsune platform.
+    /// Directory created by kit init or kit orchestrate init.
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Override the platform origin from the configured directory.
     #[arg(long)]
-    api_origin: String,
+    api_origin: Option<String>,
     #[arg(long)]
     event: Uuid,
     /// Challenge UUID in the Kitsune event catalogue.
@@ -53,13 +79,15 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
         InstanceCommand::Stop(target) => (reqwest::Method::DELETE, target),
         InstanceCommand::Status(target) => (reqwest::Method::GET, target),
         InstanceCommand::Connect { target, local_port } => {
+            let url = target.url()?;
             let token = source::secrets::read_secret()?;
-            return super::relay::connect(&target.url()?, local_port, token).await;
+            return super::relay::connect(&url, local_port, token).await;
         }
     };
+    let url = target.url()?;
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
-        .request(method, target.url()?)
+        .request(method, url)
         .bearer_auth(token.expose_secret())
         .send()
         .await
@@ -72,13 +100,52 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
 }
 
 impl InstanceTarget {
-    fn url(&self) -> Result<String> {
-        let origin = api_origin(&self.api_origin)?;
+    fn challenge_url(&self) -> Result<String> {
+        let origin = if let Some(origin) = &self.api_origin {
+            api_origin(origin)?
+        } else if let Some(connection) = Connection::configured(&self.directory)? {
+            api_origin(&connection.api_origin)?
+        } else {
+            let configured = instance::public_origin(&self.directory)
+                .context("use a directory created by kit init or kit orchestrate init, or supply --api-origin")?;
+            api_origin(&configured)?
+        };
         Ok(format!(
-            "{origin}/api/v1/events/{}/challenges/{}/instance",
+            "{origin}/api/v1/events/{}/challenges/{}",
             self.event, self.challenge
         ))
     }
+
+    fn url(&self) -> Result<String> {
+        Ok(format!("{}/instance", self.challenge_url()?))
+    }
+}
+
+pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
+    let client = instance::client()?;
+    let request = match command {
+        ChallengeCommand::Instances { target, before } => {
+            let request = client.get(format!("{}/instances", target.challenge_url()?));
+            match before {
+                Some(cursor) => request.query(&[("before", cursor)]),
+                None => request,
+            }
+        }
+        ChallengeCommand::Stop { target, instance } => {
+            client.delete(format!("{}/instances/{instance}", target.challenge_url()?))
+        }
+    };
+    let token = source::secrets::read_secret()?;
+    let response = request
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+        .context("reach the Kitsune organizer runtime API")?;
+    if response.status() == reqwest::StatusCode::NO_CONTENT {
+        println!("Stop requested");
+        return Ok(());
+    }
+    print_release(response).await
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Deserialize, Serialize)]

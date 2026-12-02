@@ -3,6 +3,7 @@
 pub(crate) mod recovery;
 
 use std::{
+    collections::BTreeMap,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, BufRead, IsTerminal as _, Write},
     num::NonZeroU16,
@@ -487,15 +488,25 @@ pub(crate) fn instance_directory(directory: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn origin(directory: &Path) -> Result<String> {
-    let environment = fs::read_to_string(instance_directory(directory)?.join(".env"))
-        .context("read the instance environment")?;
-    let values = parse_dotenv_content(&environment);
+    let values = instance_environment(directory)?;
     let port: NonZeroU16 = values
         .get("KIT_INSTANCE_PORT")
         .context("the instance environment is missing KIT_INSTANCE_PORT")?
         .parse()
         .context("the instance web port must be an integer from 1 to 65535")?;
     Ok(format!("http://localhost:{port}"))
+}
+
+pub(crate) fn public_origin(directory: &Path) -> Result<String> {
+    instance_environment(directory)?
+        .remove("KIT_INSTANCE_PUBLIC_ORIGIN")
+        .context("the instance environment is missing KIT_INSTANCE_PUBLIC_ORIGIN")
+}
+
+fn instance_environment(directory: &Path) -> Result<BTreeMap<String, String>> {
+    let environment = fs::read_to_string(instance_directory(directory)?.join(".env"))
+        .context("read the instance environment")?;
+    Ok(parse_dotenv_content(&environment))
 }
 
 pub(crate) fn client() -> Result<Client> {

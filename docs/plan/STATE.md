@@ -10,8 +10,10 @@ Updated: 2026-12-02 (Asia/Singapore)
   history through OpenAPI and challenge administration. The host publisher
   builds, previews, and records digest-pinned Compose releases. The Docker
   agent can run private on-demand instances and relay their TCP gateways to
-  owning competitors through `kit`. Direct browser routing, shared workloads,
-  and native provider connections remain open.
+  owning competitors through `kit`. Organizers can list and stop instances in
+  the challenge admin view or from either VPS using its saved platform URL.
+  Direct browser routing, shared workloads, and native provider connections
+  remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -122,10 +124,18 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add provider-side build and preview execution.
-  The cross-route responsive and accessibility audit also remains open.
+- Next for challenge deployment: add shared workload controls, runtime
+  statistics, and logs. The cross-route responsive and accessibility audit
+  also remains open.
 
 ## Verified
+
+- A checksummed CLI archive used the saved platform URL from both generated
+  directories. A local split-host rehearsal with PostgreSQL, Docker, Caddy,
+  and the web app verified organizer inventory and stop, token scope, browser
+  CSRF, access revocation, and cleanup. The challenge admin view passed
+  keyboard confirmation and dismissal and was inspected in both themes
+  at 360 px and desktop width.
 
 - An end-to-end Docker and Caddy rehearsal reached the pinned HTTP gateway
   through `kit orchestrate instance connect` from a checksummed CLI archive

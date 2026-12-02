@@ -330,6 +330,8 @@ or scaffolding alone.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.
+  - [x] List and stop individual managed instances using the challenge admin
+        view or `kit orchestrate challenge` on either VPS.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.

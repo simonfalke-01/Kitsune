@@ -129,6 +129,11 @@ enum OrchestrateCommand {
         #[command(subcommand)]
         command: orchestrate::runtime::InstanceCommand,
     },
+    /// Operate a challenge as an organizer from either host.
+    Challenge {
+        #[command(subcommand)]
+        command: orchestrate::runtime::ChallengeCommand,
+    },
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
         #[arg(long, default_value = ".")]
@@ -308,6 +313,9 @@ async fn main() -> Result<()> {
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
             OrchestrateCommand::Instance { command } => {
                 orchestrate::runtime::instance(command).await?;
+            }
+            OrchestrateCommand::Challenge { command } => {
+                orchestrate::runtime::challenge(command).await?;
             }
             OrchestrateCommand::Preview {
                 repository,

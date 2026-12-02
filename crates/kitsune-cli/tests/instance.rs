@@ -358,7 +358,20 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     assert!(publisher.0.join("mirror.git").is_dir());
     assert!(!init(&origin).status.success());
 
+    let environment = instance.0.join(".env");
+    let contents = fs::read_to_string(&environment).unwrap();
+    assert!(contents.contains("KIT_INSTANCE_PUBLIC_ORIGIN=http://localhost:53100"));
+    fs::write(
+        &environment,
+        contents.replace("http://localhost:53100", &origin),
+    )
+    .unwrap();
+    let challenge = Uuid::new_v4();
+    let api_event = event.clone();
     let api = std::thread::spawn(move || {
+        let event = api_event;
+        let inventory =
+            format!("GET /api/v1/events/{event}/challenges/{challenge}/instances HTTP/1.1");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -372,6 +385,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "204 No Content",
                 String::new(),
             ),
+            (inventory.clone(), "200 OK", r#"{"instances":[]}"#.into()),
+            (inventory, "200 OK", r#"{"instances":[]}"#.into()),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -397,11 +412,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
     });
-    for (name, flags) in [("doctor", &[][..]), ("run", &["--once"][..])] {
-        let mut child = command()
-            .args(["orchestrate", name, "--directory"])
-            .arg(&publisher.0)
-            .args(flags)
+    let with_token = |mut command: Command| {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -419,6 +431,31 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
+        result.stdout
+    };
+    for (name, flags) in [("doctor", &[][..]), ("run", &["--once"][..])] {
+        let mut entry = command();
+        entry
+            .args(["orchestrate", name, "--directory"])
+            .arg(&publisher.0)
+            .args(flags);
+        with_token(entry);
+    }
+    for directory in [&instance.0, &publisher.0] {
+        let mut entry = command();
+        entry
+            .current_dir(directory)
+            .args([
+                "orchestrate",
+                "challenge",
+                "instances",
+                "--event",
+                &event,
+                "--challenge",
+            ])
+            .arg(challenge.to_string());
+        let inventory: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+        assert_eq!(inventory["instances"], serde_json::json!([]));
     }
     api.join().unwrap();
 
