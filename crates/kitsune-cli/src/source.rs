@@ -1,5 +1,7 @@
 //! Link a local Git checkout or mirror to a CLI-managed Kitsune instance.
 
+pub(crate) mod secrets;
+
 use std::{
     fs::{self, OpenOptions},
     io::Write as _,
@@ -12,19 +14,13 @@ use kitsune_orchestrator::release::ReleaseSource;
 use toml_edit::{DocumentMut, Item, Table, value};
 use uuid::Uuid;
 
-use crate::instance::instance_directory;
+use crate::instance::{instance_directory, lock_configuration};
 
 pub(crate) fn link(directory: &Path, event: Uuid, repository: &Path, branch: &str) -> Result<()> {
     let directory = instance_directory(directory)?;
     let source = fs::canonicalize(repository).context("find the local Git repository")?;
     let config = directory.join("kit.toml");
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(directory.join(".kit-config.lock"))?;
-    lock.lock().context("lock the instance configuration")?;
+    let _lock = lock_configuration(&directory)?;
 
     let mut document = read_configuration(&config)?;
     let event_key = event.to_string();

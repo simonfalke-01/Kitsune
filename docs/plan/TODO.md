@@ -296,7 +296,7 @@ or scaffolding alone.
       organizers.
 - [x] Link, refresh, and check an event's local Git source and release branch
       through the CLI. Verify that the deployed API imports the linked source.
-- [ ] Configure signed push delivery and protected answers through the CLI.
+- [x] Configure signed push delivery and protected answers through the CLI.
 - [ ] Implement the `kit orchestrate` command group to configure and verify
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
       player-facing routing, and runtime secret references without editing

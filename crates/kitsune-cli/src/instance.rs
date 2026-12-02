@@ -1,7 +1,7 @@
 //! Local instance scaffolding and Compose lifecycle.
 
 use std::{
-    fs::{self, DirBuilder, OpenOptions},
+    fs::{self, DirBuilder, File, OpenOptions},
     io::{self, BufRead, IsTerminal as _, Write},
     num::NonZeroU16,
     path::{Path, PathBuf},
@@ -18,6 +18,7 @@ use crate::database::parse_dotenv_content;
 
 const COMPOSE: &str = include_str!("instance/compose.yaml");
 const SCALE_COMPOSE: &str = include_str!("instance/compose.scale.yaml");
+pub(crate) const CHALLENGE_ENV: &str = ".challenge.env";
 const CONFIG: &str = "profile = \"lean\"\nlisten = \"0.0.0.0:3001\"\ndata_dir = \"/data\"\n";
 const DEFAULT_PORT: NonZeroU16 = NonZeroU16::new(3000).unwrap();
 const VARIABLES: &[&str] = &[
@@ -221,9 +222,14 @@ fn scaffold(
         .with_context(|| format!("create a new instance directory at {}", directory.display()))?;
 
     let mut files = vec![
-        (".gitignore", ".env\n/sources/\n/.kit-config.lock\n", 0o644),
+        (
+            ".gitignore",
+            ".env\n/.challenge.env\n/.challenge.env.*\n/sources/\n/.kit-config.lock\n",
+            0o644,
+        ),
         ("kit.toml", CONFIG, 0o644),
         (".env", environment.as_str(), 0o600),
+        (CHALLENGE_ENV, "", 0o600),
         ("compose.yaml", COMPOSE, 0o644),
         (
             "git-sources.conf",
@@ -333,6 +339,7 @@ fn pull_image(image: &str) -> Result<()> {
 
 pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     let directory = instance_directory(directory)?;
+    let _lock = lock_configuration(&directory)?;
     let configuration =
         fs::read(directory.join("kit.toml")).context("read the instance configuration")?;
     let mut command = Command::new("docker");
@@ -363,6 +370,17 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
         "Docker Compose could not start the Kitsune instance ({status})"
     );
     Ok(())
+}
+
+pub(crate) fn lock_configuration(directory: &Path) -> Result<File> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(".kit-config.lock"))?;
+    lock.lock().context("lock the instance configuration")?;
+    Ok(lock)
 }
 
 pub(crate) fn instance_directory(directory: &Path) -> Result<PathBuf> {

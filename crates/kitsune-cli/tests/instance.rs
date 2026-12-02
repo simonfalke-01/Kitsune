@@ -1,7 +1,8 @@
 use std::{
     fs,
+    io::Write as _,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 use uuid::Uuid;
@@ -47,7 +48,13 @@ fn init_writes_a_private_instance_and_preserves_existing_files() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let files = ["kit.toml", "compose.yaml", ".env", ".gitignore"];
+    let files = [
+        "kit.toml",
+        "compose.yaml",
+        ".env",
+        ".gitignore",
+        ".challenge.env",
+    ];
     let read = |name: &str| fs::read_to_string(instance.0.join(name)).expect("read instance file");
     let before = files.map(read);
     let environment = &before[2];
@@ -60,12 +67,16 @@ fn init_writes_a_private_instance_and_preserves_existing_files() {
     assert!(!String::from_utf8_lossy(&result.stdout).contains(secret));
     assert!(environment.contains("KIT_INSTANCE_PORT=53100"));
     assert!(environment.contains(image));
+    assert!(before[3].contains("/.challenge.env\n"));
+    assert!(before[4].is_empty());
     assert!(!instance.0.join("compose.scale.yaml").exists());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let metadata = fs::metadata(instance.0.join(".env")).unwrap();
-        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        for file in [".env", ".challenge.env"] {
+            let metadata = fs::metadata(instance.0.join(file)).unwrap();
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        }
     }
 
     let second = instance.init("another-api:0.2.0");
@@ -156,38 +167,7 @@ fn init_pulls_selected_images_and_preserves_the_path_on_pull_failure() {
 fn source_link_and_refresh_read_only_committed_branch_objects() {
     let instance = Instance::new();
     assert!(instance.init("kitsune-api:0.1.0").status.success());
-    let repository = Instance::new();
-    fs::create_dir(&repository.0).unwrap();
-    let git = |arguments: &[&str]| {
-        let result = Command::new("git")
-            .current_dir(&repository.0)
-            .args([
-                "-c",
-                "user.name=Kitsune tests",
-                "-c",
-                "user.email=test@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        String::from_utf8_lossy(&result.stdout).trim().to_owned()
-    };
-    git(&["init", "--quiet", "--initial-branch=release"]);
-    fs::write(
-        repository.0.join("event.yml"),
-        "version: 1\nchallenges: []\n",
-    )
-    .unwrap();
-    git(&["add", "event.yml"]);
-    git(&["commit", "--quiet", "-m", "Add event catalog"]);
-    let first = git(&["rev-parse", "HEAD"]);
+    let (repository, first) = release_repository();
     let event = Uuid::new_v4().to_string();
     let source = |operation: &str, arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_kit"))
@@ -222,8 +202,11 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
     let before = source("check", &[]);
     let parsed: serde_json::Value = serde_json::from_slice(&before.stdout).unwrap();
     assert_eq!(parsed["commit"], first);
-    git(&["commit", "--quiet", "--allow-empty", "-m", "Update release"]);
-    let second = git(&["rev-parse", "HEAD"]);
+    git(
+        &repository,
+        &["commit", "--quiet", "--allow-empty", "-m", "Update release"],
+    );
+    let second = git(&repository, &["rev-parse", "HEAD"]);
     fs::write(repository.0.join("event.yml"), "invalid worktree text\n").unwrap();
     let fetched = source("refresh", &[]);
     assert!(
@@ -234,4 +217,134 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
     let after = source("check", &[]);
     let parsed: serde_json::Value = serde_json::from_slice(&after.stdout).unwrap();
     assert_eq!(parsed["commit"], second);
+}
+
+#[test]
+fn source_settings_are_private_and_updates_preserve_each_other() {
+    let instance = Instance::new();
+    assert!(instance.init("kitsune-api:0.1.0").status.success());
+    let (repository, _) = release_repository();
+    let event = Uuid::new_v4();
+    let second_event = Uuid::new_v4();
+    let source = |operation: &str, event: Uuid| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kit"));
+        command
+            .args(["challenge", "source", operation, "--directory"])
+            .arg(&instance.0)
+            .arg("--event")
+            .arg(event.to_string());
+        command
+    };
+    for event in [event, second_event] {
+        assert!(
+            source("link", event)
+                .arg("--repository")
+                .arg(&repository.0)
+                .args(["--branch", "release"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let run = |operation: &str, event, args: &[&str], input: &str| {
+        let mut child = source(operation, event)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child
+    };
+    let sign = "a-long-literal-$github=push#secret";
+    let answer = "  answer$with\\punctuation=\"quotes\" # ☃  ";
+    let answer_args = ["--name", "PAPER_TRAIL_FLAG"];
+    let signed = run("webhook", event, &["--repository-id", "12345"], sign);
+    let answered = run("answer", event, &answer_args, &format!("{answer}\r\n"));
+    for (child, value) in [(signed, sign), (answered, answer)] {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "setting command failed");
+        assert!(output.stderr.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(value));
+    }
+    let path = instance.0.join(".challenge.env");
+    let contents = fs::read_to_string(&path).unwrap();
+    let event_key = event.simple().to_string().to_ascii_uppercase();
+    assert!(contents.contains(&format!("KITSUNE_GIT_WEBHOOK_{event_key}={sign}\n")));
+    assert!(contents.contains(&format!(
+        "KITSUNE_IMPORT_{event_key}_PAPER_TRAIL_FLAG={answer}\n"
+    )));
+    assert!(contents.contains(&format!(
+        "KITSUNE__CHALLENGE_SOURCES__{event}__GITHUB_REPOSITORY_ID=12345\n"
+    )));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    for invalid in [
+        run("webhook", second_event, &["--repository-id", "67890"], sign),
+        run("answer", event, &answer_args, "another\nSECRET=value\n"),
+        run("answer", Uuid::new_v4(), &answer_args, answer),
+    ] {
+        let output = invalid.wait_with_output().unwrap();
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(sign));
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(answer));
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+}
+
+fn release_repository() -> (Instance, String) {
+    let repository = Instance::new();
+    fs::create_dir(&repository.0).unwrap();
+    git(
+        &repository,
+        &["init", "--quiet", "--initial-branch=release"],
+    );
+    fs::write(
+        repository.0.join("event.yml"),
+        "version: 1\nchallenges: []\n",
+    )
+    .unwrap();
+    git(&repository, &["add", "event.yml"]);
+    git(
+        &repository,
+        &["commit", "--quiet", "-m", "Add event catalog"],
+    );
+    let commit = git(&repository, &["rev-parse", "HEAD"]);
+    (repository, commit)
+}
+
+fn git(repository: &Instance, arguments: &[&str]) -> String {
+    let result = Command::new("git")
+        .current_dir(&repository.0)
+        .args([
+            "-c",
+            "user.name=Kitsune tests",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    String::from_utf8_lossy(&result.stdout).trim().to_owned()
 }

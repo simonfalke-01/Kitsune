@@ -267,7 +267,7 @@ fn validate_challenge(path: &str, challenge: &ChallengeManifest) -> Result<(), R
         ));
     }
     if let Verification::Secret { secret } = &challenge.verification
-        && !secret_name(secret)
+        && !valid_secret_name(secret)
     {
         return Err(ReleaseError::at(
             path,
@@ -442,7 +442,7 @@ fn validate_managed(
     }
     let mut secret_names = BTreeSet::new();
     for (index, name) in runtime.secrets.iter().enumerate() {
-        if !secret_name(name) || !secret_names.insert(name) {
+        if !valid_secret_name(name) || !secret_names.insert(name) {
             return Err(ReleaseError::at(
                 path,
                 &format!("delivery.secrets[{index}]"),
@@ -552,7 +552,9 @@ fn identifier(value: &str) -> bool {
         && !value.ends_with('-')
 }
 
-fn secret_name(value: &str) -> bool {
+/// Check whether a name can be used in a release secret reference.
+#[must_use]
+pub fn valid_secret_name(value: &str) -> bool {
     value.len() <= 128
         && value.starts_with(|character: char| character.is_ascii_uppercase())
         && value

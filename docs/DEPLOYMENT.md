@@ -33,10 +33,10 @@ Players and organizers
 
 ### Create a local stack with `kit`
 
-Install Docker with the Compose plugin. From a published Kitsune release,
-download `kit-linux-x86_64.tar.gz` and `SHA256SUMS` to the same directory,
-then run the commands below. If the image packages are private, run
-`docker login ghcr.io` before initializing the instance.
+Install Docker with the Compose plugin (version 2.30 or later). From a published
+Kitsune release, download `kit-linux-x86_64.tar.gz` and `SHA256SUMS` to the
+same directory, then run the commands below. If the image packages are
+private, run `docker login ghcr.io` before initializing the instance.
 
 ```sh
 sha256sum --check SHA256SUMS
@@ -73,8 +73,10 @@ checksums to the release. The tag must match the Cargo workspace and web
 package versions. A manual workflow run produces a test artifact in Actions
 without pushing any Docker images.
 
-`kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
-generated database password. Pick a new directory for each installation.
+`kit init` writes `kit.toml`, `compose.yaml`, a private `.env` with a
+generated database password, and a private `.challenge.env` for
+[challenge source settings](CHALLENGE_RELEASES.md#set-up-challenge-delivery).
+Pick a new directory for each installation.
 Pick a free web port with `kit init --port` if port 3000 is occupied. The
 generated stack keeps database and API ports inside the Compose network and
 binds the web port to loopback.

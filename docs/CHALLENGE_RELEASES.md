@@ -15,8 +15,8 @@ GitHub push delivery.
    file or field reported in the output before proceeding.
 3. [Link the Git source with `kit`](#link-a-git-source-with-kit) for a
    CLI-created instance, or [configure the API directly](#configure-a-git-source)
-   for other deployments. Put required answer values in the
-   [API environment](#supply-exact-answers-to-the-api).
+   for other deployments. Supply the required values for
+   [protected answers](#supply-exact-answers-to-the-api).
 4. To validate pushes automatically, [set up the GitHub
    webhook](#queue-validation-from-a-github-push). Push to the release branch,
    update the API's mirror, and check **Admin → Challenges → Git validation**.
@@ -172,18 +172,27 @@ kit challenge source refresh --directory ./my-event --event "$event_id"
 kit challenge source check --directory ./my-event --event "$event_id"
 ```
 
-The CLI links the repository and branch. GitHub push delivery and protected
-answer values still use the API configuration described below.
-
 ### Queue validation from a GitHub push
 
-Add `github_repository_id` to the event's source configuration. Use the
-numeric `id` from GitHub's repository API or a push payload. Generate a
-unique signing secret for the event, for example with `openssl rand -hex 32`,
-and set it in the API process environment as
-`KITSUNE_GIT_WEBHOOK_018F42CA7E307FC1A67DABCD12345678`. Replace the UUID with
-the destination event UUID in uppercase without hyphens. Use the same secret
-in the GitHub repository's webhook settings. Configure the endpoint
+Find the numeric `id` from GitHub's repository API or a push payload.
+Generate a unique signing secret for each event, for example with
+`openssl rand -hex 32`, and store it in your secrets manager. Provide the
+value on standard input to configure a linked source in a CLI-created instance.
+This example reads from a private file containing the signing secret.
+
+```sh
+kit challenge source webhook --directory ./my-event --event "$event_id" \
+  --repository-id "$github_repository_id" < "$signing_secret_file"
+kit up --directory ./my-event
+```
+
+For a directly configured API deployment, add `github_repository_id` to the
+event's source configuration and set the signing secret in the API process
+environment as `KITSUNE_GIT_WEBHOOK_018F42CA7E307FC1A67DABCD12345678`. Replace
+the UUID with the destination event UUID in uppercase without hyphens.
+
+Use the same secret in the GitHub repository's webhook settings. Configure
+the endpoint
 `https://your-kitsune-host/api/v1/events/{event_id}/challenge-source/webhook`,
 the `application/json` content type, and push events.
 
@@ -204,9 +213,24 @@ existing import workflow to add challenge records to the catalog.
 
 ### Supply exact answers to the API
 
-For `verification: { kind: secret, secret: PAPER_TRAIL_FLAG }`, set the
-following variable in the **API process** environment. Replace the answer
-with the private answer for your event.
+For `verification: { kind: secret, secret: PAPER_TRAIL_FLAG }`, supply the
+answer to the linked source before importing the challenge. This example
+reads the answer from a private file.
+
+```sh
+kit challenge source answer --directory ./my-event --event "$event_id" \
+  --name PAPER_TRAIL_FLAG < "$answer_file"
+kit up --directory ./my-event
+```
+
+Each `kit` command reads one UTF-8 value of up to 4096 bytes on standard input.
+Compose passes the values from the private, Git-ignored `.challenge.env` file
+to the API. A later invocation replaces the named setting. Updating an answer
+here affects future imports. For a challenge already imported into the
+catalog, change its answer in challenge administration.
+
+For a directly configured API deployment, set the following variable in the
+**API process** environment with the private answer for your event.
 
 ```dotenv
 KITSUNE_IMPORT_018F42CA7E307FC1A67DABCD12345678_PAPER_TRAIL_FLAG=replace-with-the-private-answer

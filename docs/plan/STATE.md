@@ -124,6 +124,12 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- A fresh Compose instance applied `kit challenge source webhook` and
+  `kit challenge source answer` without hand-editing configuration. Correctly
+  signed pushes validated the exact commit and redelivery returned the same job
+  ID. A wrong signature and repository ID returned 401. An imported answer
+  containing punctuation and Unicode produced the expected SHA-256 digest.
+  CLI tests cover concurrent settings updates and private file permissions.
 - `kit orchestrate preview` executed a pinned multi-service Docker Compose
   workload with Caddy, Next.js, PostgreSQL, and Redis on a private network.
   The declared HTTP readiness route passed. A later revision with a failing

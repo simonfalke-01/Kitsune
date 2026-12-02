@@ -160,6 +160,26 @@ enum SourceCommand {
         #[arg(long)]
         event: Uuid,
     },
+    /// Enable GitHub push validation for a linked event. Pipe the signing secret on stdin.
+    Webhook {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        /// Numeric repository ID from GitHub.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        repository_id: i64,
+    },
+    /// Set a manifest's protected exact answer. Pipe the answer on stdin.
+    Answer {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        /// Secret reference name from the challenge manifest.
+        #[arg(long)]
+        name: String,
+    },
 }
 
 #[tokio::main]
@@ -239,6 +259,16 @@ async fn main() -> Result<()> {
                 } => source::link(&directory, event, &repository, &branch)?,
                 SourceCommand::Refresh { directory, event } => source::refresh(&directory, event)?,
                 SourceCommand::Check { directory, event } => source::check(&directory, event)?,
+                SourceCommand::Webhook {
+                    directory,
+                    event,
+                    repository_id,
+                } => source::secrets::webhook(&directory, event, repository_id)?,
+                SourceCommand::Answer {
+                    directory,
+                    event,
+                    name,
+                } => source::secrets::answer(&directory, event, &name)?,
             },
             ChallengeCommand::Validate {
                 repository,

@@ -22,6 +22,9 @@ services:
     working_dir: /data
     labels:
       dev.kitsune.config-sha: ${KIT_INSTANCE_CONFIG_SHA:-}
+    env_file:
+      - path: ./.challenge.env
+        format: raw
     environment:
       KITSUNE__DATABASE_URL: postgres://kitsune:${KIT_INSTANCE_DATABASE_PASSWORD:?run kit init}@db:5432/kitsune
       KITSUNE__PUBLIC_ORIGIN: ${KIT_INSTANCE_PUBLIC_ORIGIN:?run kit init}

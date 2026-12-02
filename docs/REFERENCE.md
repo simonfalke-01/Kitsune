@@ -54,6 +54,8 @@ SQLX_OFFLINE=true cargo build --release --locked -p kitsune-cli
 | `kit challenge source link`             | Links a local Git checkout or mirror and release branch to an event in a CLI-created instance |
 | `kit challenge source refresh`          | Fetches the selected branch into the instance's mirror |
 | `kit challenge source check`            | Validates the mirrored branch and reports its pinned commit |
+| `kit challenge source webhook`          | Sets the linked event's numeric GitHub repository ID and reads its webhook signing secret from standard input |
+| `kit challenge source answer`           | Reads the linked event's protected answer from standard input for a named manifest secret reference |
 | `kit orchestrate preview`               | Runs a disposable Compose stack from an exact Git revision, checks the declared service route, and removes the preview resources |
 | `kit openapi --output web/openapi.json` | Regenerates the OpenAPI 3.1 JSON consumed by the web client. This maintenance command is hidden from the default help listing           |
 
