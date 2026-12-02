@@ -6,7 +6,7 @@ mod instance;
 mod seed;
 mod source;
 
-use std::{num::NonZeroU16, path::PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -24,25 +24,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Create an instance directory with configuration and deployment files.
-    Init {
-        /// New directory for this Kitsune instance.
-        directory: PathBuf,
-        /// Kitsune API release image name, tag or digest.
-        #[arg(long, env = "KITSUNE_API_IMAGE")]
-        api_image: Option<String>,
-        /// Matching Kitsune web release image built for http://api:3001.
-        #[arg(long, env = "KITSUNE_WEB_IMAGE")]
-        web_image: Option<String>,
-        /// Create the instance files without pulling the images first.
-        #[arg(long)]
-        skip_pull: bool,
-        /// Local HTTP port for the web app.
-        #[arg(long, default_value_t = NonZeroU16::new(3000).unwrap())]
-        port: NonZeroU16,
-        /// Public HTTPS origin when the host manages its own reverse proxy.
-        #[arg(long)]
-        public_origin: Option<String>,
-    },
+    Init(instance::InitOptions),
     /// Start a configured Kitsune instance and wait for readiness.
     Up {
         /// Directory created by kit init.
@@ -162,35 +144,7 @@ enum SourceCommand {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Init {
-            directory,
-            api_image,
-            web_image,
-            skip_pull,
-            port,
-            public_origin,
-        } => {
-            let api_image = api_image
-                .as_deref()
-                .or(option_env!("KIT_BUILD_API_IMAGE"))
-                .context(
-                    "no API release image embedded. Supply --api-image or KITSUNE_API_IMAGE.",
-                )?;
-            let web_image = web_image
-                .as_deref()
-                .or(option_env!("KIT_BUILD_WEB_IMAGE"))
-                .context(
-                    "no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.",
-                )?;
-            instance::init(
-                &directory,
-                api_image,
-                web_image,
-                port,
-                public_origin.as_deref(),
-                skip_pull,
-            )?;
-        }
+        Command::Init(options) => instance::init(options)?,
         Command::Up {
             directory,
             wait_seconds,

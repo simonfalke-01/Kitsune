@@ -101,7 +101,7 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          ./kit init release-smoke --port 53000
+          ./kit init release-smoke --yes --profile lean --port 53000
           ./kit up --directory release-smoke
           ./kit doctor --directory release-smoke
           openssl rand -hex 24 | ./kit admin create --directory release-smoke \

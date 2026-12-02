@@ -44,7 +44,7 @@ SQLX_OFFLINE=true cargo build --release --locked -p kitsune-cli
 | Command                                 | Behavior                                                                                                                                |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit version`                           | Prints the installed CLI version, OpenAPI version, and latest embedded PostgreSQL migration                                             |
-| `kit init <directory>`                  | Pulls the release's pinned images from GHCR and creates a local instance directory with Compose and API configuration. Use `--skip-pull` with images already loaded locally |
+| `kit init [directory]`                  | Guides instance setup in a terminal and pulls the pinned release images. Use `--yes --profile scale` to script setup with Redis and NATS JetStream, or `--skip-pull` for images already loaded locally |
 | `kit up --directory <directory>`        | Starts the configured instance with Docker Compose and waits for readiness |
 | `kit admin create`                      | Creates the first administrator on the local instance. Reads the password from standard input |
 | `kit doctor`                            | Checks API and PostgreSQL readiness and reports whether first-run setup is required |

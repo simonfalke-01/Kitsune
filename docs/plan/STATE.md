@@ -124,6 +124,10 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- The `kit init` wizard was exercised in a real terminal, including recovery
+  from invalid choices. A scale instance started private Redis and NATS
+  JetStream services, used Redis for rate limits, and persisted an event in
+  JetStream. CLI tests cover both Lean and scripted Scale setup.
 - `kit challenge source link`, `check`, and `refresh` manage a local Git mirror
   from the instance directory. A fresh Compose rehearsal imported the linked
   commit through the API and picked up the next pinned commit after refresh.

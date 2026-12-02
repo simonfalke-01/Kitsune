@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, DirBuilder, OpenOptions},
-    io::Write,
+    io::{self, BufRead, IsTerminal as _, Write},
     num::NonZeroU16,
     path::{Path, PathBuf},
     process::Command,
@@ -17,7 +17,9 @@ use uuid::Uuid;
 use crate::database::parse_dotenv_content;
 
 const COMPOSE: &str = include_str!("instance/compose.yaml");
+const SCALE_COMPOSE: &str = include_str!("instance/compose.scale.yaml");
 const CONFIG: &str = "profile = \"lean\"\nlisten = \"0.0.0.0:3001\"\ndata_dir = \"/data\"\n";
+const DEFAULT_PORT: NonZeroU16 = NonZeroU16::new(3000).unwrap();
 const VARIABLES: &[&str] = &[
     "KIT_INSTANCE_ID",
     "KIT_INSTANCE_DATABASE_PASSWORD",
@@ -29,13 +31,150 @@ const VARIABLES: &[&str] = &[
     "COMPOSE_PROJECT_NAME",
 ];
 
-pub(crate) fn init(
+#[derive(Debug, clap::Args)]
+pub(crate) struct InitOptions {
+    /// New directory for the Kitsune instance. Prompts when omitted in a terminal.
+    directory: Option<PathBuf>,
+    /// Kitsune API release image name, tag or digest.
+    #[arg(long, env = "KITSUNE_API_IMAGE")]
+    api_image: Option<String>,
+    /// Matching Kitsune web release image built for http://api:3001.
+    #[arg(long, env = "KITSUNE_WEB_IMAGE")]
+    web_image: Option<String>,
+    /// Create the instance files without pulling the images first.
+    #[arg(long)]
+    skip_pull: bool,
+    /// Local HTTP port for the web app.
+    #[arg(long)]
+    port: Option<NonZeroU16>,
+    /// Public HTTPS origin when the host manages its own reverse proxy.
+    #[arg(long)]
+    public_origin: Option<String>,
+    /// Lean uses local adapters. Scale enables Redis and NATS JetStream.
+    #[arg(long, value_enum)]
+    profile: Option<PerformanceProfile>,
+    /// Skip prompts and use the default for any omitted option.
+    #[arg(short, long)]
+    yes: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum PerformanceProfile {
+    #[default]
+    Lean,
+    Scale,
+}
+
+pub(crate) fn init(mut options: InitOptions) -> Result<()> {
+    let stdin = io::stdin();
+    let stderr = io::stderr();
+    if !options.yes && stdin.is_terminal() && stderr.is_terminal() {
+        setup_prompts(&mut options, &mut stdin.lock(), &mut stderr.lock())?;
+    }
+    let directory = options
+        .directory
+        .as_deref()
+        .context("specify an instance directory with kit init <directory>")?;
+    let api_image = options
+        .api_image
+        .as_deref()
+        .or(option_env!("KIT_BUILD_API_IMAGE"))
+        .context("no API release image embedded. Supply --api-image or KITSUNE_API_IMAGE.")?;
+    let web_image = options
+        .web_image
+        .as_deref()
+        .or(option_env!("KIT_BUILD_WEB_IMAGE"))
+        .context("no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.")?;
+    scaffold(
+        directory,
+        api_image,
+        web_image,
+        options.port.unwrap_or(DEFAULT_PORT),
+        options.public_origin.as_deref(),
+        options.skip_pull,
+        options.profile.unwrap_or_default(),
+    )
+}
+
+fn setup_prompts(
+    options: &mut InitOptions,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<()> {
+    if options.directory.is_none() {
+        let directory = prompt(input, output, "Instance directory [kitsune]", "kitsune")?;
+        options.directory = Some(directory.into());
+    }
+    if options.profile.is_none() {
+        writeln!(output, "Performance profiles")?;
+        writeln!(output, "  1. Lean   Built-in cache and event bus")?;
+        writeln!(output, "  2. Scale  Redis cache and NATS JetStream")?;
+        loop {
+            let choice = prompt(input, output, "Performance profile [1]", "1")?;
+            options.profile = match choice.to_ascii_lowercase().as_str() {
+                "1" | "lean" => Some(PerformanceProfile::Lean),
+                "2" | "scale" => Some(PerformanceProfile::Scale),
+                _ => None,
+            };
+            if options.profile.is_some() {
+                break;
+            }
+            writeln!(output, "Choose lean or scale.")?;
+        }
+    }
+    while options.port.is_none() {
+        let port = prompt(input, output, "Local web port [3000]", "3000")?;
+        match port.parse() {
+            Ok(port) => options.port = Some(port),
+            Err(_) => writeln!(output, "Enter a port from 1 to 65535.")?,
+        }
+    }
+    if options.public_origin.is_none() {
+        loop {
+            let origin = prompt(input, output, "Public HTTPS origin [local only]", "")?;
+            if origin.is_empty() {
+                break;
+            }
+            match https_origin(&origin) {
+                Ok(origin) => {
+                    options.public_origin = Some(origin);
+                    break;
+                }
+                Err(_) => writeln!(
+                    output,
+                    "Enter an HTTPS origin such as https://ctf.example.org."
+                )?,
+            }
+        }
+    }
+    Ok(())
+}
+
+fn prompt(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    label: &str,
+    default: &str,
+) -> Result<String> {
+    write!(output, "{label}: ")?;
+    output.flush()?;
+    let mut answer = String::new();
+    ensure!(
+        input.read_line(&mut answer)? > 0,
+        "setup cancelled before all choices were provided"
+    );
+    let answer = answer.trim();
+    Ok(if answer.is_empty() { default } else { answer }.to_owned())
+}
+
+fn scaffold(
     directory: &Path,
     api_image: &str,
     web_image: &str,
     port: NonZeroU16,
     public_origin: Option<&str>,
     skip_pull: bool,
+    profile: PerformanceProfile,
 ) -> Result<()> {
     validate_image(api_image)?;
     validate_image(web_image)?;
@@ -81,7 +220,7 @@ pub(crate) fn init(
         .create(directory)
         .with_context(|| format!("create a new instance directory at {}", directory.display()))?;
 
-    let files = [
+    let mut files = vec![
         (".gitignore", ".env\n/sources/\n/.kit-config.lock\n", 0o644),
         ("kit.toml", CONFIG, 0o644),
         (".env", environment.as_str(), 0o600),
@@ -92,6 +231,9 @@ pub(crate) fn init(
             0o644,
         ),
     ];
+    if matches!(profile, PerformanceProfile::Scale) {
+        files.push(("compose.scale.yaml", SCALE_COMPOSE, 0o644));
+    }
     let mut created = Vec::new();
     let result: Result<()> = (|| {
         fs::create_dir(directory.join("sources")).context("create the Git source directory")?;
@@ -139,6 +281,9 @@ pub(crate) fn init(
     );
     if secure_cookies {
         println!("Host reverse proxy upstream is http://127.0.0.1:{port}");
+    }
+    if matches!(profile, PerformanceProfile::Scale) {
+        println!("Scale profile enables Redis and NATS JetStream");
     }
     Ok(())
 }
@@ -194,7 +339,7 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     for key in VARIABLES {
         command.env_remove(key);
     }
-    let status = command
+    command
         .env(
             "KIT_INSTANCE_CONFIG_SHA",
             hex::encode(Sha256::digest(configuration)),
@@ -202,16 +347,12 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
         .current_dir(&directory)
         .args(["compose", "--project-directory"])
         .arg(&directory)
-        .args([
-            "--file",
-            "compose.yaml",
-            "--env-file",
-            ".env",
-            "up",
-            "--detach",
-            "--wait",
-            "--wait-timeout",
-        ])
+        .args(["--file", "compose.yaml", "--env-file", ".env"]);
+    if directory.join("compose.scale.yaml").is_file() {
+        command.args(["--file", "compose.scale.yaml"]);
+    }
+    let status = command
+        .args(["up", "--detach", "--wait", "--wait-timeout"])
         .arg(wait_seconds.to_string())
         .status()
         .context(

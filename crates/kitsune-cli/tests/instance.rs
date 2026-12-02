@@ -60,6 +60,7 @@ fn init_writes_a_private_instance_and_preserves_existing_files() {
     assert!(!String::from_utf8_lossy(&result.stdout).contains(secret));
     assert!(environment.contains("KIT_INSTANCE_PORT=53100"));
     assert!(environment.contains(image));
+    assert!(!instance.0.join("compose.scale.yaml").exists());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -70,6 +71,36 @@ fn init_writes_a_private_instance_and_preserves_existing_files() {
     let second = instance.init("another-api:0.2.0");
     assert!(!second.status.success());
     assert_eq!(before, files.map(read));
+}
+
+#[test]
+fn scripted_init_can_select_scale_without_prompting() {
+    let instance = Instance::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_kit"))
+        .arg("init")
+        .arg(&instance.0)
+        .args([
+            "--yes",
+            "--profile",
+            "scale",
+            "--skip-pull",
+            "--api-image",
+            "example.test/kitsune-api:0.1.0",
+            "--web-image",
+            "example.test/kitsune-web:0.1.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let overlay = fs::read_to_string(instance.0.join("compose.scale.yaml")).unwrap();
+    assert!(overlay.contains("KITSUNE__REDIS_URL: redis://redis:6379"));
+    assert!(overlay.contains("KITSUNE__NATS_URL: nats://nats:4222"));
+    assert!(overlay.contains("--jetstream"));
 }
 
 #[test]

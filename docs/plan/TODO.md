@@ -310,6 +310,8 @@ or scaffolding alone.
 
 ## Milestone 11 profile configuration
 
+- [x] Guide terminal setup in `kit init` and start Redis and NATS JetStream
+      automatically for the Compose scale profile. Preserve scripted choices.
 - [x] Apply configuration overrides per feature after resolving the selected
       profile defaults. Verify that environment overrides take precedence over
       `kit.toml` without re-defaulting omitted features to lean.

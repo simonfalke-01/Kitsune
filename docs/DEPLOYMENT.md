@@ -53,6 +53,20 @@ instance directory. For images already loaded locally, pass `--skip-pull`
 with `--api-image` and `--web-image` to select their tags or digests. Build
 the web image with `KITSUNE_API_ORIGIN=http://api:3001`.
 
+Run `kit init` in a terminal for guided setup. Choose the new instance
+directory, web port, and whether to configure a public HTTPS origin. Choose
+**Lean** for the built-in cache and event bus or **Scale** to run Redis and
+NATS JetStream alongside Kitsune. The scale services use private Compose
+network addresses and persistent volumes. `kit up` starts the services
+selected during setup and waits for them to be healthy.
+
+For a scripted scale installation, pass the choices directly:
+
+```sh
+kit init ./my-event --yes --profile scale --port 3000
+kit up --directory ./my-event
+```
+
 CI builds images for pull requests and main. Publishing a GitHub release with
 the tag `v<version>` pushes both images to GHCR and attaches the binary and
 checksums to the release. The tag must match the Cargo workspace and web

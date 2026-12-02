@@ -29,6 +29,8 @@ Each exit criterion requires passing focused tests and ledger evidence.
 - [ ] 10 — Component Model plugin host, WIT SDK, capability sandbox, two plugins,
   alternate theme, installs, registry, and management UX work.
 - [ ] 11 — Lean/full profiles and zero-configuration bootstrap work.
+  Interactive `kit init` offers built-in cache and event bus or a scale
+  profile with configured Redis and NATS JetStream.
 - [ ] 12 — All player/admin/auth surfaces, including a polished live-ops and
   system/instance-health workspace, design library, theming, i18n, responsive
   behavior, and WCAG AA pass with neutral mascot slots.
