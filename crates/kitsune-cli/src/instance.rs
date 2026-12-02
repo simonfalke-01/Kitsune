@@ -4,12 +4,16 @@ use std::{
     fs::{self, DirBuilder, OpenOptions},
     io::Write,
     num::NonZeroU16,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
+use reqwest::Client;
 use uuid::Uuid;
+
+use crate::database::parse_dotenv_content;
 
 const COMPOSE: &str = include_str!("instance/compose.yaml");
 const CONFIG: &str = "profile = \"lean\"\nlisten = \"0.0.0.0:3001\"\ndata_dir = \"/data\"\n";
@@ -103,13 +107,7 @@ fn validate_image(image: &str) -> Result<()> {
 }
 
 pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
-    let directory = fs::canonicalize(directory).context("find the instance directory")?;
-    ensure!(
-        directory.join("compose.yaml").is_file()
-            && directory.join("kit.toml").is_file()
-            && directory.join(".env").is_file(),
-        "expected an instance directory created by kit init"
-    );
+    let directory = instance_directory(directory)?;
     let mut command = Command::new("docker");
     for key in VARIABLES {
         command.env_remove(key);
@@ -137,5 +135,72 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
         status.success(),
         "Docker Compose could not start the Kitsune instance ({status})"
     );
+    Ok(())
+}
+
+fn instance_directory(directory: &Path) -> Result<PathBuf> {
+    let directory = fs::canonicalize(directory).context("find the instance directory")?;
+    ensure!(
+        directory.join("compose.yaml").is_file()
+            && directory.join("kit.toml").is_file()
+            && directory.join(".env").is_file(),
+        "expected an instance directory created by kit init"
+    );
+    Ok(directory)
+}
+
+pub(crate) fn origin(directory: &Path) -> Result<String> {
+    let environment = fs::read_to_string(instance_directory(directory)?.join(".env"))
+        .context("read the instance environment")?;
+    let values = parse_dotenv_content(&environment);
+    let port: NonZeroU16 = values
+        .get("KIT_INSTANCE_PORT")
+        .context("the instance environment is missing KIT_INSTANCE_PORT")?
+        .parse()
+        .context("the instance web port must be an integer from 1 to 65535")?;
+    Ok(format!("http://localhost:{port}"))
+}
+
+pub(crate) fn client() -> Result<Client> {
+    Ok(Client::builder()
+        .timeout(Duration::from_secs(15))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?)
+}
+
+pub(crate) async fn doctor(directory: &Path) -> Result<()> {
+    let origin = origin(directory)?;
+    let client = client()?;
+    let ready = client
+        .get(format!("{origin}/ready"))
+        .send()
+        .await
+        .context("reach the local Kitsune instance. Start it with kit up.")?;
+    ensure!(
+        ready.status().is_success(),
+        "Kitsune readiness check returned HTTP {}. Check the API and PostgreSQL containers.",
+        ready.status()
+    );
+    let ready: serde_json::Value = ready.json().await.context("read the readiness report")?;
+    ensure!(
+        ready["status"] == "ready" && ready["postgres"] == "ready",
+        "Kitsune readiness did not confirm PostgreSQL is ready."
+    );
+    println!("Kitsune API and PostgreSQL are ready at {origin}");
+    let setup = client
+        .get(format!("{origin}/api/v1/setup"))
+        .send()
+        .await?
+        .error_for_status()?;
+    let setup: serde_json::Value = setup.json().await.context("read first-run setup status")?;
+    let required = setup["required"]
+        .as_bool()
+        .context("invalid first-run setup status")?;
+    if required {
+        println!("First-run setup is required. Run kit admin create.");
+    } else {
+        println!("First-run setup is complete.");
+    }
     Ok(())
 }

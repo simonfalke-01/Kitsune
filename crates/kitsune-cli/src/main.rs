@@ -1,5 +1,6 @@
 //! `kit` operator command.
 
+mod admin;
 mod database;
 mod instance;
 mod seed;
@@ -43,6 +44,17 @@ enum Command {
         #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u32).range(1..))]
         wait_seconds: u32,
     },
+    /// Verify a local instance and check whether first-run setup is needed.
+    Doctor {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+    },
+    /// Manage the Kitsune administrator.
+    Admin {
+        #[command(subcommand)]
+        command: AdminCommand,
+    },
     /// Print build and schema versions.
     Version,
     /// Apply the embedded PostgreSQL schema migrations.
@@ -65,6 +77,24 @@ enum Command {
     Challenge {
         #[command(subcommand)]
         command: ChallengeCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AdminCommand {
+    /// Create the first administrator using a password piped on standard input.
+    Create {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        organization_name: String,
+        #[arg(long)]
+        organization_slug: String,
+        #[arg(long)]
+        display_name: String,
+        #[arg(long)]
+        email: String,
     },
 }
 
@@ -102,6 +132,26 @@ async fn main() -> Result<()> {
             directory,
             wait_seconds,
         } => instance::up(&directory, wait_seconds)?,
+        Command::Doctor { directory } => instance::doctor(&directory).await?,
+        Command::Admin {
+            command:
+                AdminCommand::Create {
+                    directory,
+                    organization_name,
+                    organization_slug,
+                    display_name,
+                    email,
+                },
+        } => {
+            admin::create(
+                &directory,
+                &organization_name,
+                &organization_slug,
+                &display_name,
+                &email,
+            )
+            .await?;
+        }
         Command::Version => {
             println!(
                 "kit {} (OpenAPI 3.1, schema {})",

@@ -130,6 +130,9 @@ Updated: 2026-12-02 (Asia/Singapore)
   PostgreSQL, API, and web passed readiness, and the fresh instance reported
   that first-run setup was required. CLI tests confirm the generated secret
   stays private and reruns preserve the existing files.
+- On that fresh instance, `kit doctor` reported readiness before and after
+  `kit admin create`. The CLI created the administrator through the setup API,
+  a repeat request was rejected, and the organizer signed in successfully.
 - The opt-in Prometheus listener exposes API request, WebSocket and SSE,
   and submission measurements. A loopback scrape returned the expected
   Prometheus format, while the public API returned 404 for `/metrics`.

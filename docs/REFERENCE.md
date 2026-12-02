@@ -46,6 +46,8 @@ SQLX_OFFLINE=true cargo build --release --locked -p kitsune-cli
 | `kit version`                           | Prints the installed CLI version, OpenAPI version, and latest embedded PostgreSQL migration                                             |
 | `kit init <directory>`                  | Creates a local instance directory with Docker Compose and the API configuration. Supply matching API and web images |
 | `kit up --directory <directory>`        | Starts the configured instance with Docker Compose and waits for readiness |
+| `kit admin create`                      | Creates the first administrator on the local instance. Reads the password from standard input |
+| `kit doctor`                            | Checks API and PostgreSQL readiness and reports whether first-run setup is required |
 | `kit migrate`                           | Applies outstanding PostgreSQL migrations. Uses the same database selection as `kit seed`                                               |
 | `kit seed`                              | Migrates and populates a local practice database with the deterministic Foxden Invitational                                             |
 | `kit challenge validate`                | Validates an exact local Git commit or branch tip and emits JSON. Add `--previous-commit` for an added, changed, and removed comparison |

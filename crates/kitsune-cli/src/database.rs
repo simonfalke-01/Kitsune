@@ -36,7 +36,7 @@ fn parse_dotenv(path: &str) -> BTreeMap<String, String> {
 }
 
 /// Parses dotenv file content into key/value pairs.
-fn parse_dotenv_content(content: &str) -> BTreeMap<String, String> {
+pub(crate) fn parse_dotenv_content(content: &str) -> BTreeMap<String, String> {
     let mut values = BTreeMap::new();
     for line in content.lines() {
         let line = line.trim();

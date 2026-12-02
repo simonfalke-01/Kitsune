@@ -319,9 +319,9 @@ or scaffolding alone.
       required local secrets with restricted permissions. Preserve existing
       files on rerun and allow the operator to point `kit up` at the directory
       from another working directory.
-- [ ] Expose first-administrator creation and deployment diagnostics in `kit`.
-      Verify the full CLI path from installation through a healthy deployment
-      and organizer sign-in.
+- [x] Expose first-administrator creation and readiness diagnostics in `kit`.
+      Verify from a fresh instance with supplied OCI images through organizer
+      sign-in.
 - [x] Build the Compose API and web images and exercise the single-host
       competition workflow from first-run setup through final standings.
 - [x] Document stack setup, staff and player workflows, optional services,

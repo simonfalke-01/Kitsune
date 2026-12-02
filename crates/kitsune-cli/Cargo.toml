@@ -19,6 +19,7 @@ kitsune-api = { path = "../kitsune-api" }
 kitsune-core = { path = "../kitsune-core" }
 kitsune-db = { path = "../kitsune-db" }
 kitsune-orchestrator = { path = "../kitsune-orchestrator" }
+reqwest.workspace = true
 secrecy.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

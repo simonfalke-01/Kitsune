@@ -41,15 +41,31 @@ you built or loaded locally. Supply your own tags or digests.
 ```sh
 kit init ./my-event --api-image kitsune-api:local --web-image kitsune-web:local
 kit up --directory ./my-event
+kit doctor --directory ./my-event
 ```
 
 `kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
 generated database password. Pick a new directory for each installation.
-Pick a free web port with `kit init --port` if port 3000 is occupied. After
-`kit up` reports the services ready, open `http://localhost:3000` using
-the chosen port and complete first-run setup. The generated stack keeps
-database and API ports inside the Compose network and binds the web port
-to loopback.
+Pick a free web port with `kit init --port` if port 3000 is occupied. The
+generated stack keeps database and API ports inside the Compose network and
+binds the web port to loopback.
+
+Create the first administrator after the instance is ready. Pipe the owner
+password from your password manager or use a silent shell prompt. For example,
+in Bash:
+
+```bash
+read -r -s -p 'Owner password: ' kit_owner_password
+printf '\n'
+printf '%s\n' "$kit_owner_password" | kit admin create --directory ./my-event \
+  --organization-name 'Example CTF' --organization-slug example-ctf \
+  --display-name 'Event Organizer' --email organizer@example.org
+unset kit_owner_password
+kit doctor --directory ./my-event
+```
+
+Use the organization slug and the new credentials to sign in at
+`http://localhost:3000` using the chosen port.
 
 ### Single host with Docker Compose
 
