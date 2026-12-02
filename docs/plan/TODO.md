@@ -320,6 +320,8 @@ or scaffolding alone.
       both images and attach a checksummed `kit` binary with the matching
       immutable image references. Install that artifact and verify `kit init`
       and `kit up` from outside the source checkout.
+  - [x] Define the CI and release workflows and deployment instructions.
+  - [ ] Verify the published GitHub release, GHCR image pulls, and its binary.
 - [x] Implement `kit init <directory>` with supplied OCI images to create a self-contained instance
       directory with usable `kit.toml` and deployment files. Generate the
       required local secrets with restricted permissions. Preserve existing

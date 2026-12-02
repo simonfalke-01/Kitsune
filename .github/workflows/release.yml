@@ -1,0 +1,106 @@
+name: Release artifacts
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kitsune-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  api-image:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      component: api
+      tag: ${{ github.event.release.tag_name || '' }}
+      publish: ${{ github.event_name == 'release' }}
+
+  web-image:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      component: web
+      tag: ${{ github.event.release.tag_name || '' }}
+      publish: ${{ github.event_name == 'release' }}
+
+  cli:
+    name: kit (Linux x86-64)
+    needs: [api-image, web-image]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      packages: read
+    env:
+      SQLX_OFFLINE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: 'false'
+      - name: Build kit with the release image digests
+        env:
+          API_IMAGE: ${{ needs.api-image.outputs.reference }}
+          WEB_IMAGE: ${{ needs.web-image.outputs.reference }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$API_IMAGE" == *@sha256:* && "$WEB_IMAGE" == *@sha256:* ]]
+            export KIT_BUILD_API_IMAGE="$API_IMAGE" KIT_BUILD_WEB_IMAGE="$WEB_IMAGE"
+          fi
+          cargo build --locked --release -p kitsune-cli
+      - name: Package and test the standalone binary
+        shell: bash
+        run: |
+          install -D -m 0755 target/release/kit dist/package/kit
+          install -m 0644 LICENSE NOTICE dist/package/
+          cd dist
+          tar -czf kit-linux-x86_64.tar.gz -C package kit LICENSE NOTICE
+          sha256sum kit-linux-x86_64.tar.gz > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          tar -xzf kit-linux-x86_64.tar.gz -C "$RUNNER_TEMP" kit
+          "$RUNNER_TEMP/kit" version
+      - uses: docker/login-action@v3
+        if: github.event_name == 'release'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start a clean instance from the published images
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          ./kit init release-smoke --port 53000
+          ./kit up --directory release-smoke
+          ./kit doctor --directory release-smoke
+          openssl rand -hex 24 | ./kit admin create --directory release-smoke \
+            --organization-name 'Release Smoke' --organization-slug release-smoke \
+            --display-name 'Release Owner' --email release-owner@example.invalid
+          ./kit doctor --directory release-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-linux-x86_64
+          if-no-files-found: error
+          path: |
+            dist/kit-linux-x86_64.tar.gz
+            dist/SHA256SUMS
+      - name: Attach the verified binary and checksums to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: gh release upload "$RELEASE_TAG" dist/kit-linux-x86_64.tar.gz dist/SHA256SUMS --clobber

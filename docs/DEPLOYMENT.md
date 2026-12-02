@@ -33,16 +33,24 @@ Players and organizers
 
 ### Create a local stack with `kit`
 
-Install the `kit` binary and Docker with the Compose plugin. Use matching
-Kitsune API and web OCI images. The web image needs to be built with
-`KITSUNE_API_ORIGIN=http://api:3001`. The example names below are for images
-you built or loaded locally. Supply your own tags or digests.
+Install Docker with the Compose plugin. From a published Kitsune release,
+download `kit-linux-x86_64.tar.gz` and `SHA256SUMS` to the same directory,
+then run:
 
 ```sh
-kit init ./my-event --api-image kitsune-api:local --web-image kitsune-web:local
+sha256sum --check SHA256SUMS
+tar -xzf kit-linux-x86_64.tar.gz
+install -Dm0755 kit "$HOME/.local/bin/kit"
+kit init ./my-event
 kit up --directory ./my-event
 kit doctor --directory ./my-event
 ```
+
+Keep `$HOME/.local/bin` on your PATH. The release binary supplies the
+matching GHCR image digests. If the packages are private, authenticate with
+`docker login ghcr.io` before running `kit up`. When using a local build of
+`kit`, supply `--api-image` and `--web-image` with your image tags or
+digests. Build the web image with `KITSUNE_API_ORIGIN=http://api:3001`.
 
 `kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
 generated database password. Pick a new directory for each installation.

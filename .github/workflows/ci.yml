@@ -13,6 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  images:
+    name: OCI image (${{ matrix.component }})
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, web]
+    uses: ./.github/workflows/build-image.yml
+    with:
+      component: ${{ matrix.component }}
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

@@ -29,10 +29,10 @@ enum Command {
         directory: PathBuf,
         /// Kitsune API release image name, tag or digest.
         #[arg(long, env = "KITSUNE_API_IMAGE")]
-        api_image: String,
+        api_image: Option<String>,
         /// Matching Kitsune web release image built for http://api:3001.
         #[arg(long, env = "KITSUNE_WEB_IMAGE")]
-        web_image: String,
+        web_image: Option<String>,
         /// Local HTTP port for the web app.
         #[arg(long, default_value_t = NonZeroU16::new(3000).unwrap())]
         port: NonZeroU16,
@@ -162,7 +162,19 @@ async fn main() -> Result<()> {
             web_image,
             port,
         } => {
-            instance::init(&directory, &api_image, &web_image, port)?;
+            let api_image = api_image
+                .as_deref()
+                .or(option_env!("KIT_BUILD_API_IMAGE"))
+                .context(
+                    "no API release image embedded. Supply --api-image or KITSUNE_API_IMAGE.",
+                )?;
+            let web_image = web_image
+                .as_deref()
+                .or(option_env!("KIT_BUILD_WEB_IMAGE"))
+                .context(
+                    "no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.",
+                )?;
+            instance::init(&directory, api_image, web_image, port)?;
         }
         Command::Up {
             directory,
