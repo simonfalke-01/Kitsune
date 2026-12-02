@@ -1,12 +1,14 @@
 # Current State
 
-Updated: 2026-12-01 (Asia/Singapore)
+Updated: 2026-12-02 (Asia/Singapore)
 
 ## Cursor
 
 - Current milestone: declarative challenge deployment. The committed source
-  validator is implemented. Event source registration, durable webhook jobs,
-  provider validation, previews, and publishing are open.
+  validator, operator-configured Git import, and signed GitHub push queue are
+  implemented. The queue validates exact commits and exposes tenant-scoped
+  history through OpenAPI. Organizer history, provider policy checks, previews,
+  and publishing remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -117,12 +119,16 @@ Updated: 2026-12-01 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: persist the event source and initial sync
-  jobs before adding provider-side build and preview execution. The cross-route
-  responsive and accessibility audit also remains open.
+- Next for challenge deployment: expose Git validation jobs in challenge
+  administration and add provider-side build and preview execution. The
+  cross-route responsive and accessibility audit also remains open.
 
 ## Verified
 
+- The signed Git push API passes PostgreSQL tests for repository and branch
+  matching, concurrent redelivery, permission-scoped history, expired worker
+  claims, exact revisions, and validation results. The full all-feature Rust
+  suite and strict Clippy pass. OpenAPI and the TypeScript client are generated.
 - `PROMPT.md` read and treated as the source specification.
 - CTFd reference inspected only for externally visible features and schema
   concepts; no source or assets copied.

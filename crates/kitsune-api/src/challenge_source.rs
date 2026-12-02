@@ -1,5 +1,7 @@
 //! Preview and import a server-configured, pinned Git release.
 
+pub mod sync;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

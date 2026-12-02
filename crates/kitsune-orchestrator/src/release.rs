@@ -105,6 +105,17 @@ pub struct SourceChanges<'a> {
 }
 
 impl ReleaseSource {
+    /// Check that a delivered SHA is in the configured local release branch.
+    /// The branch may already have advanced past the pushed revision.
+    pub fn verify_branch_revision(
+        repository: &Path,
+        branch: &str,
+        commit: &str,
+    ) -> Result<(), ReleaseError> {
+        let tip = git::branch_tip(repository, branch)?;
+        git::GitRevision::open(repository, commit)?.verify_ancestor_of(&tip)
+    }
+
     /// Resolve a local release branch once, then validate its immutable commit.
     pub fn validate_branch(repository: &Path, branch: &str) -> Result<Self, ReleaseError> {
         Self::validate(repository, &git::branch_tip(repository, branch)?)

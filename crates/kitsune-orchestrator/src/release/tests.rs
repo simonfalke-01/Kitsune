@@ -250,6 +250,10 @@ fn resolves_only_the_named_local_branch_in_a_bare_repository() {
     let stable = ReleaseSource::validate_branch(&mirror, "release/stable").unwrap();
     assert_eq!(stable.commit, first);
     assert_ne!(stable.commit, second);
+    assert!(ReleaseSource::verify_branch_revision(&mirror, "release/stable", &second).is_err());
+    let current_branch = repository.git(&["branch", "--show-current"]);
+    ReleaseSource::verify_branch_revision(&mirror, &current_branch, &first).unwrap();
+    ReleaseSource::verify_branch_revision(&mirror, &current_branch, &second).unwrap();
     assert!(ReleaseSource::validate_branch(&mirror, "release/latest").is_err());
     assert!(ReleaseSource::validate_branch(&mirror, "../release/stable").is_err());
     assert!(ReleaseSource::validate(&repository.0.join("relay"), &first).is_err());

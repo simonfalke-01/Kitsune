@@ -41,6 +41,11 @@ impl<'a> GitRevision<'a> {
         Ok(revision)
     }
 
+    pub fn verify_ancestor_of(&self, tip: &str) -> Result<(), ReleaseError> {
+        self.read(["merge-base", "--is-ancestor", self.commit, tip])
+            .map(|_| ())
+    }
+
     pub fn file(&self, path: &str) -> Result<String, ReleaseError> {
         self.object(path, false)
     }

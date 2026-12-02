@@ -499,3 +499,7 @@ Format: `YYYY-MM-DD — decision — rationale`.
 - 2026-12-01 — Bind browser WebSocket handshakes to the configured public
   origin. The browser may attach a valid session cookie to a connection opened
   from a sibling origin, so cookie authentication alone is insufficient.
+- 2026-12-02 — Queue signed GitHub push revisions against an operator-managed
+  local mirror. Repository ID and branch scope each delivery, PostgreSQL
+  deduplicates the commit, and workers validate the delivered SHA after mirror
+  updates without giving the API remote Git credentials.

@@ -3154,6 +3154,7 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "futures",
  "hex",
+ "hmac 0.13.0",
  "http-body-util",
  "jsonwebtoken",
  "kitsune-automation",

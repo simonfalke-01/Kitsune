@@ -214,7 +214,8 @@ async fn main() -> Result<()> {
     .with_oidc(oidc, features.external_auth, public_origin)
     .with_passkeys(passkeys)
     .with_saml(saml)
-    .with_challenge_sources(challenge_source::loaders(config.challenge_sources));
+    .with_challenge_sources(challenge_source::loaders(&config.challenge_sources))
+    .with_challenge_sync_sources(challenge_source::webhook_sources(config.challenge_sources)?);
     if features.plugins {
         let plugins = PluginHost::new(PluginTrustStore::default(), PluginBudgets::default())
             .context("initialize Component Model plugin host")?;
@@ -230,7 +231,6 @@ async fn main() -> Result<()> {
     } else if config.smtp.is_some() {
         warn!("SMTP configuration is present while the feature is disabled; configuration ignored");
     }
-    let app = kitsune_api::router(state);
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("bind {}", config.listen))?;
@@ -240,10 +240,15 @@ async fn main() -> Result<()> {
         features = ?features,
         "Kitsune is ready"
     );
-    axum::serve(listener, app)
+    let worker = tokio::spawn(kitsune_api::challenge_source::sync::run_worker(
+        state.clone(),
+    ));
+    let result = axum::serve(listener, kitsune_api::router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .context("serve HTTP")
+        .context("serve HTTP");
+    worker.abort();
+    result
 }
 
 fn parse_public_origin(value: &str, secure_cookies: bool) -> Result<url::Url> {

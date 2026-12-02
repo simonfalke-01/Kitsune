@@ -270,8 +270,11 @@ or scaffolding alone.
       commit or a pinned local branch tip. Report added, changed, and removed
       challenges. Check delivery fields, declared input files, and enabled
       provider pools through `kit challenge validate`.
-- [ ] Persist each event's Git source and branch, authenticate inbound Git
-      deliveries, and queue tenant-scoped sync jobs with replay protection.
+- [x] Configure each event's Git source and branch and import new challenge
+      records from the commit reviewed in the organizer preview.
+- [x] Authenticate GitHub push deliveries and persist tenant-scoped validation
+      jobs with commit deduplication, worker recovery, and OpenAPI history.
+- [ ] Show Git validation results in challenge administration.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the

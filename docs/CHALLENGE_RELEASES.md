@@ -89,6 +89,33 @@ bare mirror maintained by its operator can receive `git remote update`.
 The import reads committed objects and validates the same declarations as
 the CLI.
 
+### Queue validation from a GitHub push
+
+Add `github_repository_id` to the event's source configuration. Use the
+numeric `id` from GitHub's repository API or a push payload. Generate a
+unique signing secret for the event, for example with `openssl rand -hex 32`,
+and set it in the API process environment as
+`KITSUNE_GIT_WEBHOOK_018F42CA7E307FC1A67DABCD12345678`. Replace the UUID with
+the destination event UUID in uppercase without hyphens. Use the same secret
+in the GitHub repository's webhook settings. Configure the endpoint
+`https://your-kitsune-host/api/v1/events/{event_id}/challenge-source/webhook`,
+the `application/json` content type, and push events.
+
+Kitsune authenticates the raw request and queues the commit before returning
+`202`. Redelivery returns the original job ID for the same commit and source.
+Branch deletions and deliveries for other branches return `204`. Keep the
+local mirror current with your Git tooling. Kitsune checks that the exact
+delivered commit belongs to the mirrored release branch and retries up to five
+times while waiting for it. Validation compares the old and new committed
+trees from the delivery and reports added, changed, and removed challenges.
+
+With `challenge_manage` for the event, use
+`GET /api/v1/events/{event_id}/challenge-source/syncs` to see the latest 30
+jobs and their results. A job can be queued, validating, validated, or failed.
+If the previous commit is missing or invalid, the job reports that comparison
+was unavailable. These jobs validate manifests and produce reports. Use the
+existing import workflow to add challenge records to the catalog.
+
 ### Supply exact answers to the API
 
 For `verification: { kind: secret, secret: PAPER_TRAIL_FLAG }`, set the

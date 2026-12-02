@@ -1,10 +1,16 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
 
 use kitsune_api::challenge_source::{
-    GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification,
+    GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification, sync::GitSyncSource,
 };
 use kitsune_core::{DomainError, DomainResult};
+use kitsune_db::challenge_sync::{SyncChanges, SyncReport};
 use kitsune_orchestrator::release::{DeliveryMode, Provider, ReleaseSource, Verification};
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -13,21 +19,107 @@ use uuid::Uuid;
 pub(crate) struct GitSourceConfig {
     repository: PathBuf,
     branch: String,
+    github_repository_id: Option<i64>,
 }
 
 pub(crate) fn loaders(
-    sources: BTreeMap<Uuid, GitSourceConfig>,
+    sources: &BTreeMap<Uuid, GitSourceConfig>,
 ) -> BTreeMap<Uuid, GitChallengeLoader> {
     sources
-        .into_iter()
-        .map(|(event, source)| {
+        .iter()
+        .map(|(&event, source)| {
+            let source = source.clone();
             let loader: GitChallengeLoader = Arc::new(move || source.read(event));
             (event, loader)
         })
         .collect()
 }
 
+pub(crate) fn webhook_sources(
+    sources: BTreeMap<Uuid, GitSourceConfig>,
+) -> anyhow::Result<BTreeMap<Uuid, GitSyncSource>> {
+    let bindings: BTreeMap<_, _> = sources
+        .into_iter()
+        .filter_map(|(event, source)| {
+            let repository_id = source.github_repository_id?;
+            Some(bind_webhook(event, source, repository_id).map(|binding| (event, binding)))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    let mut secrets = BTreeSet::new();
+    for (event, binding) in &bindings {
+        anyhow::ensure!(
+            secrets.insert(binding.secret.expose_secret()),
+            "webhook signing secret for event {event} must be unique"
+        );
+    }
+    Ok(bindings)
+}
+
+fn bind_webhook(
+    event: Uuid,
+    source: GitSourceConfig,
+    repository_id: i64,
+) -> anyhow::Result<GitSyncSource> {
+    anyhow::ensure!(
+        repository_id > 0,
+        "invalid GitHub repository ID for event {event}"
+    );
+    let key = format!(
+        "KITSUNE_GIT_WEBHOOK_{}",
+        event.simple().to_string().to_ascii_uppercase()
+    );
+    let secret = std::env::var(&key).unwrap_or_default();
+    anyhow::ensure!(
+        secret.len() >= 32 && secret.len() <= 4096 && secret == secret.trim(),
+        "set {key} to a webhook secret of 32 to 4096 bytes without surrounding whitespace"
+    );
+    Ok(GitSyncSource {
+        repository_id,
+        branch: source.branch.clone(),
+        secret: secret.into(),
+        validate: Arc::new(move |commit, previous| source.validate_push(commit, previous)),
+    })
+}
+
 impl GitSourceConfig {
+    fn validate_push(&self, commit: &str, previous: Option<&str>) -> DomainResult<SyncReport> {
+        ReleaseSource::verify_branch_revision(&self.repository, &self.branch, commit).map_err(|_| {
+            DomainError::Unavailable("The commit is missing from the mirrored release branch. Update the mirror and push a new revision.".into())
+        })?;
+        let release = ReleaseSource::validate(&self.repository, commit)
+            .map_err(|error| DomainError::Validation(error.to_string()))?;
+        let report = match previous {
+            None => SyncReport {
+                changes: Some(SyncChanges {
+                    added: release.challenges.keys().cloned().collect(),
+                    ..SyncChanges::default()
+                }),
+                comparison_problem: None,
+            },
+            Some(previous) => match ReleaseSource::validate(&self.repository, previous) {
+                Ok(previous) => {
+                    let changes = release.changes_since(&previous);
+                    let to_owned = |ids: Vec<&str>| ids.into_iter().map(str::to_owned).collect();
+                    SyncReport {
+                        changes: Some(SyncChanges {
+                            added: to_owned(changes.added),
+                            changed: to_owned(changes.changed),
+                            removed: to_owned(changes.removed),
+                        }),
+                        comparison_problem: None,
+                    }
+                }
+                Err(error) => SyncReport {
+                    changes: None,
+                    comparison_problem: Some(format!(
+                        "Previous commit could not be compared. {error}"
+                    )),
+                },
+            },
+        };
+        Ok(report)
+    }
+
     fn read(&self, event: Uuid) -> DomainResult<GitChallengeSource> {
         let release = ReleaseSource::validate_branch(&self.repository, &self.branch)
             .map_err(|error| DomainError::Validation(error.to_string()))?;

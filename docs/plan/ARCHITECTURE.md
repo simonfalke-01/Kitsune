@@ -34,6 +34,13 @@ couple to command handlers.
 
 ## Data and consistency
 
+Git push validation uses operator-configured event, repository ID, and branch
+bindings. The API checks the GitHub HMAC before decoding the payload and
+records one PostgreSQL job per binding and commit. Workers claim jobs with
+expiring leases and fence result writes with a claim token. They read local
+committed Git objects and compare the signed before and after SHAs. Results
+are scoped by the parent event's organization.
+
 Commands execute in database transactions, persist state plus an outbox event,
 then publish. Consumers are idempotent by event ID. Scores are derived by pure
 strategies and persisted as append-only score entries for historical graphs.

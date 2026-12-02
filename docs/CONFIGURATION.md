@@ -48,6 +48,7 @@ as arrays in TOML.
 | `saml_trusted_origins`           | Set in TOML                         | Array of exact HTTPS origins that may resolve to private addresses for SAML. Default `[]`                                                            |
 | `features.<name>`                | `KITSUNE__FEATURES__<NAME>`         | Boolean override for one feature                                                                                                                     |
 | `challenge_sources.<event-uuid>` | Set in TOML                         | Optional map keyed by destination event UUID. Each source requires a local Git `repository` path and a local `branch` name. See the Git source guide |
+| `challenge_sources.<event-uuid>.github_repository_id` | Set in TOML    | Optional numeric GitHub repository ID. Enables push validation when the event's webhook signing secret is configured. [Git webhook setup](CHALLENGE_RELEASES.md#queue-validation-from-a-github-push) |
 | `smtp`                           | `KITSUNE__SMTP__<FIELD>`            | Optional relay settings. See the table below                                                                                                         |
 
 `RUST_LOG` controls log filtering separately. Use a level such as `info`

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub mod audit;
 pub mod auth;
+pub mod challenge_sync;
 pub mod engagement;
 pub mod identity_admin;
 pub mod instances;

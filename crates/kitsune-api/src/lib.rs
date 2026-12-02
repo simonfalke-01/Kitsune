@@ -30,7 +30,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{FromRef, State},
+    extract::{DefaultBodyLimit, FromRef, State},
     http::{HeaderName, HeaderValue, Method},
     routing::{get, post},
 };
@@ -94,6 +94,7 @@ pub struct AppState {
     /// Canonical browser-facing origin used for authentication callbacks.
     pub public_origin: url::Url,
     challenge_sources: Arc<BTreeMap<Uuid, challenge_source::GitChallengeLoader>>,
+    challenge_sync_sources: Arc<BTreeMap<Uuid, challenge_source::sync::GitSyncSource>>,
     challenge_source_reads: Arc<tokio::sync::Semaphore>,
     started_at: Instant,
 }
@@ -138,6 +139,7 @@ impl AppState {
             public_origin: url::Url::parse("http://localhost:3000")
                 .expect("static public origin is valid"),
             challenge_sources: Arc::default(),
+            challenge_sync_sources: Arc::default(),
             challenge_source_reads: Arc::new(tokio::sync::Semaphore::new(1)),
             started_at: Instant::now(),
         }
@@ -188,6 +190,16 @@ impl AppState {
         sources: BTreeMap<Uuid, challenge_source::GitChallengeLoader>,
     ) -> Self {
         self.challenge_sources = Arc::new(sources);
+        self
+    }
+
+    /// Installs verified webhook bindings for explicitly enabled Git sources.
+    #[must_use]
+    pub fn with_challenge_sync_sources(
+        mut self,
+        sources: BTreeMap<Uuid, challenge_source::sync::GitSyncSource>,
+    ) -> Self {
+        self.challenge_sync_sources = Arc::new(sources);
         self
     }
 }
@@ -303,6 +315,8 @@ pub struct ReadinessResponse {
         resources::create_challenge,
         challenge_source::preview_git_challenges,
         challenge_source::import_git_challenges,
+        challenge_source::sync::receive_push,
+        challenge_source::sync::recent_syncs,
         engagement::get_writeup,
         engagement::save_writeup,
         engagement::list_writeups,
@@ -387,6 +401,9 @@ pub struct ReadinessResponse {
         challenge_source::GitChallengeSourcePreview,
         challenge_source::ImportGitChallengesRequest,
         challenge_source::ImportGitChallengesResponse,
+        challenge_source::sync::GitHubPush,
+        challenge_source::sync::GitSyncReceipt,
+        challenge_source::sync::GitSyncResponse,
         engagement::SaveWriteupRequest,
         engagement::WriteupReviewStateInput,
         engagement::ReviewWriteupRequest,
@@ -705,6 +722,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/events/{event_id}/challenge-import",
             get(challenge_source::preview_git_challenges)
                 .post(challenge_source::import_git_challenges),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/webhook",
+            post(challenge_source::sync::receive_push).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/syncs",
+            get(challenge_source::sync::recent_syncs),
         )
         .route(
             "/api/v1/teams",
@@ -1058,6 +1083,187 @@ mod tests {
         .await;
         assert_eq!(catalog.as_array().unwrap().len(), 1);
         assert_eq!(catalog[0]["state"], "draft");
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn signed_git_pushes_are_durable_scoped_and_pinned(pool: PgPool) {
+        use crate::challenge_source::sync::{GitSyncSource, process_next};
+        use hmac::{Hmac, KeyInit, Mac};
+        use kitsune_core::DomainError;
+        use kitsune_db::challenge_sync::{SyncChanges, SyncReport};
+        use sha2::Sha256;
+
+        const SECRET: &str = "first-test-github-webhook-signing-key";
+        let state = test_state(pool.clone());
+        let app = router(state.clone());
+        let admin = setup_test_admin(
+            &app,
+            "Git delivery",
+            "git-delivery",
+            "Organizer",
+            "admin@delivery.test",
+        )
+        .await;
+        let player =
+            register_test_player(&app, "git-delivery", "Player", "player@delivery.test").await;
+        let event = create_test_event(&app, &admin, "Practice", "practice").await;
+        let event = event["id"].as_str().unwrap();
+        let commit = "a".repeat(40);
+        let previous = "b".repeat(40);
+        let state = state.with_challenge_sync_sources(BTreeMap::from([(
+            event.parse().unwrap(),
+            GitSyncSource {
+                repository_id: 123,
+                branch: "release".into(),
+                secret: SECRET.into(),
+                validate: Arc::new({
+                    let commit = commit.clone();
+                    let previous = previous.clone();
+                    move |revision, before| {
+                        if revision != commit {
+                            return Err(DomainError::Validation(
+                                "event.yml: version must be 1".into(),
+                            ));
+                        }
+                        assert_eq!(before, Some(previous.as_str()));
+                        Ok(SyncReport {
+                            changes: Some(SyncChanges {
+                                changed: vec!["paper-trail".into()],
+                                ..SyncChanges::default()
+                            }),
+                            comparison_problem: None,
+                        })
+                    }
+                }),
+            },
+        )]));
+        let app = router(state.clone());
+        let hook = format!("/api/v1/events/{event}/challenge-source/webhook");
+        let history = format!("/api/v1/events/{event}/challenge-source/syncs");
+        let push = |reference: &str, after: &str, repo_id: i64| {
+            serde_json::json!({"ref": reference, "before": previous, "after": after, "repository": {"id": repo_id}}).to_string()
+        };
+        let send = |payload: String, secret: &str| {
+            let mut signer = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+            signer.update(payload.as_bytes());
+            app.clone().oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(&hook)
+                    .header("x-github-event", "push")
+                    .header(
+                        "x-hub-signature-256",
+                        format!("sha256={}", hex::encode(signer.finalize().into_bytes())),
+                    )
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+        };
+        let payload = push("refs/heads/release", &commit.to_uppercase(), 123);
+        assert_eq!(
+            send(payload.clone(), "wrong").await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(push("refs/heads/release", &commit, 456), SECRET)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(push("refs/heads/main", &commit, 123), SECRET)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(push("refs/heads/release", &"0".repeat(40), 123), SECRET)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let initially_empty = authorized_json_request(&app, "GET", &history, &admin, None).await;
+        assert_eq!(initially_empty, serde_json::json!([]));
+
+        let (first, duplicate) =
+            tokio::join!(send(payload.clone(), SECRET), send(payload.clone(), SECRET));
+        let first = first.unwrap();
+        let duplicate = duplicate.unwrap();
+        assert_eq!(first.status(), StatusCode::ACCEPTED);
+        assert_eq!(duplicate.status(), StatusCode::ACCEPTED);
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&first.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let replay: serde_json::Value =
+            serde_json::from_slice(&duplicate.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(receipt, replay);
+        let queued = authorized_json_request(&app, "GET", &history, &admin, None).await;
+        assert_eq!(queued.as_array().unwrap().len(), 1);
+        assert_eq!(queued[0]["status"], "queued");
+        assert_eq!(queued[0]["id"], receipt["id"]);
+        assert_eq!(queued[0]["commit"], commit);
+
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&history)
+                    .header(header::COOKIE, &player.cookies)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+        let repository = kitsune_db::challenge_sync::SyncRepository::new(&pool);
+        let parsed = event.parse().unwrap();
+        let token = Uuid::new_v4();
+        let claimed = repository
+            .claim(&[parsed], &[123], &["release"], token)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(claimed.attempts, 1);
+        process_next(&state).await.unwrap();
+        let running = authorized_json_request(&app, "GET", &history, &admin, None).await;
+        assert_eq!(running[0]["status"], "validating");
+        sqlx::query("UPDATE challenge_git_syncs SET claimed_until = now() WHERE id = $1")
+            .bind(claimed.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(repository.resolve(claimed.id, token, None).await.is_err());
+
+        let next = "c".repeat(40);
+        assert_eq!(
+            send(push("refs/heads/release", &next, 123), SECRET)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::ACCEPTED
+        );
+        let (worker_a, worker_b) = tokio::join!(process_next(&state), process_next(&state));
+        worker_a.unwrap();
+        worker_b.unwrap();
+        let records = authorized_json_request(&app, "GET", &history, &admin, None).await;
+        assert_eq!(records[0]["status"], "failed");
+        assert_eq!(records[0]["problem"], "event.yml: version must be 1");
+        assert_eq!(records[1]["status"], "validated");
+        assert_eq!(records[1]["attempts"], 2);
+        assert_eq!(
+            records[1]["changes"]["changed"],
+            serde_json::json!(["paper-trail"])
+        );
+        let replay = send(payload, SECRET).await.unwrap();
+        assert_eq!(replay.status(), StatusCode::ACCEPTED);
+        assert_eq!(
+            authorized_json_request(&app, "GET", &history, &admin, None).await,
+            records
+        );
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]
