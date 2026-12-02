@@ -15,7 +15,7 @@ use kitsune_core::{
 };
 use kitsune_db::runtime::{
     PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeInventoryEntry, RuntimeMutation,
-    RuntimeOutcome, RuntimeRepository,
+    RuntimeOutcome, RuntimeRepository, RuntimeStatistics,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,75 @@ pub struct ManagedInventoryResponse {
     instances: Vec<ManagedInventoryEntry>,
     /// Pass this value as before to retrieve the next page.
     next_before: Option<Uuid>,
+}
+
+/// Counts for the selected challenge, across all its pinned releases.
+#[derive(Serialize, ToSchema)]
+pub struct ManagedRuntimeCounts {
+    queued: i64,
+    starting: i64,
+    ready: i64,
+    unhealthy: i64,
+    stopping: i64,
+    /// Expired workloads or requests awaiting the transition to cleanup.
+    expired: i64,
+}
+
+/// Occupancy across the event, shown against the selected challenge's release limits.
+#[derive(Serialize, ToSchema)]
+pub struct ManagedPoolStatistics {
+    id: String,
+    provider: String,
+    enabled: bool,
+    /// Includes starting, ready, unhealthy, and stopping workloads until cleanup is confirmed.
+    reserved: i64,
+    /// Requests awaiting a claim, including those which can use a free slot.
+    queued: i64,
+    max_active: u32,
+    /// Backlog allowance beyond free active slots.
+    max_queued: u32,
+    /// Capacity permits another request under these release limits.
+    accepts_requests: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ManagedStatisticsResponse {
+    observed_at: DateTime<Utc>,
+    release_id: Option<Uuid>,
+    instances: ManagedRuntimeCounts,
+    pools: Vec<ManagedPoolStatistics>,
+}
+
+impl From<RuntimeStatistics> for ManagedStatisticsResponse {
+    fn from(stats: RuntimeStatistics) -> Self {
+        let counts = stats.instances;
+        Self {
+            observed_at: stats.observed_at,
+            release_id: stats.release_id,
+            instances: ManagedRuntimeCounts {
+                queued: counts.queued,
+                starting: counts.starting,
+                ready: counts.ready,
+                unhealthy: counts.unhealthy,
+                stopping: counts.stopping,
+                expired: counts.expired,
+            },
+            pools: stats
+                .pools
+                .into_iter()
+                .map(|entry| ManagedPoolStatistics {
+                    id: entry.pool.id,
+                    provider: entry.pool.provider.as_str().to_owned(),
+                    enabled: entry.pool.enabled,
+                    reserved: entry.reserved,
+                    queued: entry.queued,
+                    max_active: entry.pool.max_active,
+                    max_queued: entry.pool.max_queued,
+                    accepts_requests: entry.accepts_requests,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -250,6 +319,29 @@ pub(crate) async fn inventory(
         instances: page.instances.into_iter().map(Into::into).collect(),
         next_before: page.next_before,
     }))
+}
+
+/// Read stored challenge lifecycle counts and event pool occupancy. Requires instance_manage.
+#[utoipa::path(
+    get, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = ManagedStatisticsResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody))
+)]
+pub(crate) async fn statistics(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<ManagedStatisticsResponse>> {
+    actor.require("instance_manage")?;
+    let snapshot = RuntimeRepository::new(state.db.pool())
+        .statistics(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+        )
+        .await?;
+    Ok(Json(snapshot.into()))
 }
 
 #[utoipa::path(

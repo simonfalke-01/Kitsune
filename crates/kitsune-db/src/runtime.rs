@@ -1,5 +1,7 @@
 //! Durable admission and provider work for managed challenge instances.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
@@ -10,7 +12,7 @@ use kitsune_core::{
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -71,6 +73,46 @@ pub struct RuntimeInventoryEntry {
 pub struct RuntimeInventory {
     pub instances: Vec<RuntimeInventoryEntry>,
     pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct RuntimeCounts {
+    pub queued: i64,
+    pub starting: i64,
+    pub ready: i64,
+    pub unhealthy: i64,
+    pub stopping: i64,
+    pub expired: i64,
+}
+
+#[derive(Debug, Default)]
+struct PoolUsage {
+    reserved: i64,
+    queued: i64,
+}
+
+impl PoolUsage {
+    fn available_slots(&self, pool: &RuntimePool) -> i64 {
+        (i64::from(pool.max_active) - self.reserved).max(0)
+    }
+
+    fn accepts_requests(&self, pool: &RuntimePool) -> bool {
+        pool.enabled && self.queued < self.available_slots(pool) + i64::from(pool.max_queued)
+    }
+}
+
+pub struct RuntimePoolStatistics {
+    pub pool: RuntimePool,
+    pub reserved: i64,
+    pub queued: i64,
+    pub accepts_requests: bool,
+}
+
+pub struct RuntimeStatistics {
+    pub observed_at: DateTime<Utc>,
+    pub release_id: Option<Uuid>,
+    pub instances: RuntimeCounts,
+    pub pools: Vec<RuntimePoolStatistics>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -267,17 +309,7 @@ impl<'a> RuntimeRepository<'a> {
     ) -> DomainResult<RuntimeInventory> {
         const PAGE_SIZE: u16 = 25;
         let mut tx = self.0.begin().await.map_err(unavailable)?;
-        sqlx::query_scalar::<_, Uuid>(
-            "SELECT c.id FROM challenges c JOIN events e ON e.id = c.event_id
-             WHERE c.id = $1 AND e.id = $2 AND e.organization_id = $3",
-        )
-        .bind(challenge.0)
-        .bind(event.0)
-        .bind(organization.0)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(DomainError::NotFound)?;
+        catalogue_source(&mut tx, organization, event, challenge).await?;
         let mut instances = sqlx::query_as::<_, RuntimeInventoryEntry>(
             "SELECT i.id,i.release_id,i.pool_id,i.orchestrator AS provider,i.user_id,i.team_id,
                     COALESCE(t.name,u.display_name) AS owner_name,i.state,i.runtime_failure AS failure,i.expires_at
@@ -298,6 +330,75 @@ impl<'a> RuntimeRepository<'a> {
         Ok(RuntimeInventory {
             instances,
             next_before,
+        })
+    }
+
+    /// Observe a challenge and the event-wide pools of its latest release in one snapshot.
+    pub async fn statistics(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        challenge: ChallengeId,
+    ) -> DomainResult<RuntimeStatistics> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let source = catalogue_source(&mut tx, organization, event, challenge).await?;
+        let release = match source {
+            Some(source) => current_release(&mut tx, event, &source).await?,
+            None => None,
+        };
+        let observed_at: DateTime<Utc> = sqlx::query_scalar("SELECT transaction_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let instances = sqlx::query_as(
+                "SELECT count(*) FILTER (WHERE state = 'requested' AND expires_at > $3) AS queued,
+                        count(*) FILTER (WHERE state = 'provisioning' AND expires_at > $3) AS starting,
+                        count(*) FILTER (WHERE state = 'ready' AND expires_at > $3) AS ready,
+                        count(*) FILTER (WHERE state = 'unhealthy' AND expires_at > $3) AS unhealthy,
+                        count(*) FILTER (WHERE state = 'stopping') AS stopping,
+                        count(*) FILTER (WHERE state <> 'stopping' AND expires_at <= $3) AS expired
+                 FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL
+                   AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
+            ).bind(event.0).bind(challenge.0).bind(observed_at)
+                .fetch_one(&mut *tx).await.map_err(unavailable)?;
+        let (release_id, pools) = if let Some(release) = release {
+            let policy: ReleasePolicy =
+                serde_json::from_value(release.artifact.0).map_err(unavailable)?;
+            let compatible = policy
+                .pools
+                .into_iter()
+                .filter(|pool| pool.provider == policy.provider);
+            let ids = compatible
+                .clone()
+                .map(|pool| pool.id.clone())
+                .collect::<Vec<_>>();
+            let mut usage = pool_usage(&mut tx, event, &ids).await?;
+            let pools = compatible
+                .map(|pool| {
+                    let usage = usage.remove(&pool.id).unwrap_or_default();
+                    let accepts_requests = usage.accepts_requests(&pool);
+                    RuntimePoolStatistics {
+                        pool,
+                        reserved: usage.reserved,
+                        queued: usage.queued,
+                        accepts_requests,
+                    }
+                })
+                .collect();
+            (Some(release.id), pools)
+        } else {
+            (None, Vec::new())
+        };
+        tx.commit().await.map_err(unavailable)?;
+        Ok(RuntimeStatistics {
+            observed_at,
+            release_id,
+            instances,
+            pools,
         })
     }
 
@@ -507,29 +608,74 @@ async fn choose_pool(
     event: EventId,
     policy: &ReleasePolicy,
 ) -> DomainResult<String> {
-    let mut eligible = Vec::new();
-    for pool in policy
+    let compatible = policy
         .pools
         .iter()
-        .filter(|pool| pool.enabled && pool.provider == policy.provider)
-    {
-        let (active, queued): (i64, i64) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE state <> 'requested'), count(*) FILTER (WHERE state = 'requested')
-             FROM instances WHERE event_id = $1 AND pool_id = $2
-                AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
-        ).bind(event.0).bind(&pool.id).fetch_one(&mut **tx).await.map_err(unavailable)?;
-        let remaining = (i64::from(pool.max_active) - active).max(0);
-        if queued < remaining + i64::from(pool.max_queued) {
-            eligible.push((queued >= remaining, active + queued, &pool.id));
-        }
-    }
-    eligible
-        .into_iter()
+        .filter(|pool| pool.enabled && pool.provider == policy.provider);
+    let ids = compatible
+        .clone()
+        .map(|pool| pool.id.clone())
+        .collect::<Vec<_>>();
+    let mut usage = pool_usage(tx, event, &ids).await?;
+    compatible
+        .filter_map(|pool| {
+            let usage = usage.remove(&pool.id).unwrap_or_default();
+            usage.accepts_requests(pool).then(|| {
+                (
+                    usage.queued >= usage.available_slots(pool),
+                    usage.reserved + usage.queued,
+                    &pool.id,
+                )
+            })
+        })
         .min()
         .map(|(_, _, pool)| pool.clone())
         .ok_or_else(|| {
             DomainError::LimitExceeded("All compatible runtime pools are at capacity.".into())
         })
+}
+
+async fn catalogue_source(
+    connection: &mut PgConnection,
+    organization: OrganizationId,
+    event: EventId,
+    challenge: ChallengeId,
+) -> DomainResult<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT git.source_id FROM challenges c JOIN events e ON e.id = c.event_id
+         LEFT JOIN challenge_git_imports git ON git.event_id = c.event_id AND git.challenge_id = c.id
+         WHERE c.id = $1 AND e.id = $2 AND e.organization_id = $3",
+    )
+    .bind(challenge.0)
+    .bind(event.0)
+    .bind(organization.0)
+    .fetch_optional(connection)
+    .await
+    .map_err(unavailable)?
+    .ok_or(DomainError::NotFound)
+}
+
+async fn pool_usage(
+    connection: &mut PgConnection,
+    event: EventId,
+    ids: &[String],
+) -> DomainResult<HashMap<String, PoolUsage>> {
+    let usage = sqlx::query_as::<_, (String, i64, i64)>(
+        "SELECT pool_id, count(*) FILTER (WHERE state <> 'requested') AS reserved,
+                count(*) FILTER (WHERE state = 'requested') AS queued
+         FROM instances WHERE event_id = $1 AND pool_id = ANY($2) AND release_id IS NOT NULL
+           AND state IN ('requested','provisioning','ready','unhealthy','stopping')
+         GROUP BY pool_id",
+    )
+    .bind(event.0)
+    .bind(ids)
+    .fetch_all(connection)
+    .await
+    .map_err(unavailable)?;
+    Ok(usage
+        .into_iter()
+        .map(|(id, reserved, queued)| (id, PoolUsage { reserved, queued }))
+        .collect())
 }
 
 async fn stop_instances(
@@ -674,6 +820,7 @@ mod tests {
             .release;
         let second_instance = repo.request(player(second)).await.unwrap().instance;
         assert_eq!(second_instance.release_id, new_release.id);
+        let stats = || repo.statistics(organization, event, challenge);
         assert!(matches!(
             repo.request(player(third)).await,
             Err(DomainError::LimitExceeded(_))
@@ -796,6 +943,39 @@ mod tests {
         assert_eq!(entry.team_id, Some(first_team));
         assert_eq!(entry.release_id, first_release.id);
         assert_eq!(entry.state, "ready");
+        let running = stats().await.unwrap();
+        assert_eq!(running.release_id, Some(new_release.id));
+        assert_eq!(
+            running.instances,
+            RuntimeCounts {
+                ready: 1,
+                queued: 1,
+                ..RuntimeCounts::default()
+            }
+        );
+        assert_eq!(running.pools[0].reserved, 1);
+        assert_eq!(running.pools[0].queued, 1);
+        assert!(!running.pools[0].accepts_requests);
+        sqlx::query("UPDATE instances SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(one.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let expired = stats().await.unwrap();
+        assert_eq!(expired.instances.expired, 1);
+        assert_eq!(expired.instances.ready, 0);
+        assert_eq!(expired.pools[0].reserved, 1);
+        sqlx::query("UPDATE instances SET expires_at = $2 WHERE id = $1")
+            .bind(one.id)
+            .bind(one.expires_at)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            repo.statistics(OrganizationId(Uuid::now_v7()), event, challenge)
+                .await,
+            Err(DomainError::NotFound)
+        ));
         assert!(matches!(
             repo.inventory(OrganizationId(Uuid::now_v7()), event, challenge, None)
                 .await,
@@ -835,6 +1015,11 @@ mod tests {
         assert_eq!(count, 1);
         let stopped = repo.current(player(teammate)).await.unwrap().unwrap();
         assert_eq!(stopped.state, "stopping");
+        let stopping = stats().await.unwrap();
+        assert_eq!(stopping.instances.stopping, 1);
+        assert_eq!(stopping.instances.ready, 0);
+        assert_eq!(stopping.pools[0].reserved, 1);
+        assert!(!stopping.pools[0].accepts_requests);
         assert!(matches!(
             repo.relay_target(player(user)).await,
             Err(DomainError::NotFound)
@@ -866,6 +1051,48 @@ mod tests {
             .await
             .unwrap();
         assert!(repo.current(player(teammate)).await.unwrap().is_none());
+        let cleaned = stats().await.unwrap();
+        assert_eq!(
+            cleaned.instances,
+            RuntimeCounts {
+                queued: 1,
+                ..RuntimeCounts::default()
+            }
+        );
+        assert_eq!(cleaned.pools[0].reserved, 0);
+        assert!(cleaned.pools[0].accepts_requests);
+
+        // A second challenge sharing the same pool should see its own zero activity
+        // and the existing reservation demand from this event.
+        let another = ChallengeId(Uuid::now_v7());
+        sqlx::query("INSERT INTO challenges (id,event_id,name,category,description,kind,state,scoring,visibility,created_at,updated_at)
+            SELECT $1,event_id,'Workbench',category,description,kind,state,scoring,visibility,now(),now()
+            FROM challenges WHERE id = $2")
+            .bind(another.0).bind(challenge.0).execute(&pool).await.unwrap();
+        let unpublished = repo.statistics(organization, event, another).await.unwrap();
+        assert_eq!(unpublished.instances, RuntimeCounts::default());
+        assert!(unpublished.pools.is_empty());
+        assert!(unpublished.release_id.is_none());
+        sqlx::query("INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path)
+            VALUES ($1,'workbench',$2,$3,'workbench/challenge.yml')")
+            .bind(event.0).bind(another.0).bind(&source_commit).execute(&pool).await.unwrap();
+        releases
+            .publish(PublishRelease {
+                organization,
+                event,
+                actor: owner,
+                challenge: "workbench",
+                source_commit: &source_commit,
+                artifact_sha256: &"c".repeat(64),
+                artifact: &artifact,
+                expected_previous: None,
+            })
+            .await
+            .unwrap();
+        let other_stats = repo.statistics(organization, event, another).await.unwrap();
+        assert_eq!(other_stats.instances, RuntimeCounts::default());
+        assert_eq!(other_stats.pools[0].queued, 1);
+        assert_eq!(other_stats.pools[0].reserved, 0);
         let failed_start = Uuid::new_v4();
         assert_eq!(
             repo.claim(other_agent, &["docker"], failed_start)

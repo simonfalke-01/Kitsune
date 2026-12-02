@@ -372,6 +372,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         let event = api_event;
         let inventory =
             format!("GET /api/v1/events/{event}/challenges/{challenge}/instances HTTP/1.1");
+        let statistics =
+            format!("GET /api/v1/events/{event}/challenges/{challenge}/runtime-stats HTTP/1.1");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -386,7 +388,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 String::new(),
             ),
             (inventory.clone(), "200 OK", r#"{"instances":[]}"#.into()),
+            (statistics.clone(), "200 OK", r#"{"pools":[]}"#.into()),
             (inventory, "200 OK", r#"{"instances":[]}"#.into()),
+            (statistics, "200 OK", r#"{"pools":[]}"#.into()),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -442,20 +446,22 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         with_token(entry);
     }
     for directory in [&instance.0, &publisher.0] {
-        let mut entry = command();
-        entry
-            .current_dir(directory)
-            .args([
-                "orchestrate",
-                "challenge",
-                "instances",
-                "--event",
-                &event,
-                "--challenge",
-            ])
-            .arg(challenge.to_string());
-        let inventory: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
-        assert_eq!(inventory["instances"], serde_json::json!([]));
+        for (action, field) in [("instances", "instances"), ("stats", "pools")] {
+            let mut entry = command();
+            entry
+                .current_dir(directory)
+                .args([
+                    "orchestrate",
+                    "challenge",
+                    action,
+                    "--event",
+                    &event,
+                    "--challenge",
+                ])
+                .arg(challenge.to_string());
+            let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+            assert_eq!(response[field], serde_json::json!([]));
+        }
     }
     api.join().unwrap();
 

@@ -48,6 +48,8 @@ pub(crate) enum ChallengeCommand {
         #[arg(long)]
         before: Option<Uuid>,
     },
+    /// Read challenge activity and event pool capacity. Pipe an event token with instance_manage on stdin.
+    Stats(InstanceTarget),
     /// Revoke an instance and request cleanup. Pipe an event token with instance_manage on stdin.
     Stop {
         #[command(flatten)]
@@ -133,6 +135,9 @@ pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
         }
         ChallengeCommand::Stop { target, instance } => {
             client.delete(format!("{}/instances/{instance}", target.challenge_url()?))
+        }
+        ChallengeCommand::Stats(target) => {
+            client.get(format!("{}/runtime-stats", target.challenge_url()?))
         }
     };
     let token = source::secrets::read_secret()?;

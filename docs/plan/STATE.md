@@ -12,6 +12,7 @@ Updated: 2026-12-02 (Asia/Singapore)
   agent can run private on-demand instances and relay their TCP gateways to
   owning competitors through `kit`. Organizers can list and stop instances in
   the challenge admin view or from either VPS using its saved platform URL.
+  Both show challenge lifecycle counts and event-wide release pool occupancy.
   Direct browser routing, shared workloads, and native provider connections
   remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
@@ -124,11 +125,15 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add shared workload controls, runtime
-  statistics, and logs. The cross-route responsive and accessibility audit
+- Next for challenge deployment: add shared workload controls, provider
+  resource usage, and logs. The cross-route responsive and accessibility audit
   also remains open.
 
 ## Verified
+
+- PostgreSQL tests verify challenge stats across releases, event-wide pool
+  counts, admission at the queue limit, and reservations held through expiry
+  and cleanup. The CLI reads the same stats from both setup directories.
 
 - A checksummed CLI archive used the saved platform URL from both generated
   directories. A local split-host rehearsal with PostgreSQL, Docker, Caddy,

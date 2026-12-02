@@ -2182,6 +2182,56 @@
         ],
         "type": "object"
       },
+      "ManagedPoolStatistics": {
+        "description": "Occupancy across the event, shown against the selected challenge's release limits.",
+        "properties": {
+          "accepts_requests": {
+            "description": "Capacity permits another request under these release limits.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "max_active": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_queued": {
+            "description": "Backlog allowance beyond free active slots.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "queued": {
+            "description": "Requests awaiting a claim, including those which can use a free slot.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reserved": {
+            "description": "Includes starting, ready, unhealthy, and stopping workloads until cleanup is confirmed.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "enabled",
+          "reserved",
+          "queued",
+          "max_active",
+          "max_queued",
+          "accepts_requests"
+        ],
+        "type": "object"
+      },
       "ManagedReleaseResponse": {
         "properties": {
           "artifact_sha256": {
@@ -2236,6 +2286,75 @@
           "name",
           "permissions",
           "built_in"
+        ],
+        "type": "object"
+      },
+      "ManagedRuntimeCounts": {
+        "description": "Counts for the selected challenge, across all its pinned releases.",
+        "properties": {
+          "expired": {
+            "description": "Expired workloads or requests awaiting the transition to cleanup.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "queued": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ready": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "starting": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stopping": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unhealthy": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued",
+          "starting",
+          "ready",
+          "unhealthy",
+          "stopping",
+          "expired"
+        ],
+        "type": "object"
+      },
+      "ManagedStatisticsResponse": {
+        "properties": {
+          "instances": {
+            "$ref": "#/components/schemas/ManagedRuntimeCounts"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedPoolStatistics"
+            },
+            "type": "array"
+          },
+          "release_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "observed_at",
+          "instances",
+          "pools"
         ],
         "type": "object"
       },
@@ -9860,6 +9979,73 @@
             }
           }
         },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats": {
+      "get": {
+        "operationId": "statistics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedStatisticsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read stored challenge lifecycle counts and event pool occupancy. Requires instance_manage.",
         "tags": [
           "challenges"
         ]

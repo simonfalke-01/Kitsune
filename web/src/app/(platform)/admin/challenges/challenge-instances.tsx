@@ -7,6 +7,7 @@ import {
   AlertDialog,
   Button,
   DialogTrigger,
+  Disclosure,
   EmptyState,
   Skeleton,
   StatusIndicator,
@@ -21,6 +22,7 @@ import { useSession } from '../../../session-context';
 type Target = { event_id: string; challenge_id: string };
 type Instance = components['schemas']['ManagedInventoryEntry'];
 type Inventory = components['schemas']['ManagedInventoryResponse'];
+type Statistics = components['schemas']['ManagedStatisticsResponse'];
 
 const states: Partial<
   Record<
@@ -43,6 +45,75 @@ const states: Partial<
 
 const expiry = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const listPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/instances';
+const statisticsPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats';
+const counts = [
+  { key: 'ready', label: 'Ready' },
+  { key: 'queued', label: 'Queued' },
+  { key: 'starting', label: 'Starting' },
+  { key: 'unhealthy', label: 'Unhealthy' },
+  { key: 'stopping', label: 'Stopping' },
+  { key: 'expired', label: 'Expired' }
+] as const;
+
+function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
+  if (!statistics.release_id && !counts.some(({ key }) => statistics.instances[key] > 0)) {
+    return <p className="m-0 text-sm text-text-muted">No managed release</p>;
+  }
+
+  return (
+    <div className="grid min-w-0 gap-2">
+      <dl aria-label="Challenge activity" className="m-0 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+        {counts.map(({ key, label }) => {
+          const value = statistics.instances[key];
+          if (value === 0 && key !== 'ready' && key !== 'queued') return null;
+          return (
+            <div className="flex items-baseline gap-2" key={key}>
+              <dt className="text-text-muted">{label}</dt>
+              <dd className="m-0 font-medium tabular-nums">{value}</dd>
+            </div>
+          );
+        })}
+      </dl>
+      {statistics.pools.length > 0 ? (
+        <Disclosure
+          className="border-b border-border-subtle"
+          density="compact"
+          headingLevel={4}
+          title="Event pool capacity"
+        >
+          <ul className="m-0 list-none divide-y divide-border-subtle px-3" role="list">
+            {statistics.pools.map((pool) => (
+              <li className="grid min-w-0 gap-1 py-2 text-sm" key={pool.id}>
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className="font-medium text-text wrap-anywhere">{pool.id}</span>
+                  {pool.enabled ? (
+                    pool.accepts_requests ? null : (
+                      <StatusIndicator label="Admission full" tone="warning" />
+                    )
+                  ) : (
+                    <StatusIndicator label="Disabled" />
+                  )}
+                </div>
+                <dl className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  <div className="flex items-baseline gap-2">
+                    <dt>Slots reserved</dt>
+                    <dd className="m-0 tabular-nums">
+                      {pool.reserved} of {pool.max_active}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <dt>Requests queued</dt>
+                    <dd className="m-0 tabular-nums">{pool.queued}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+    </div>
+  );
+}
 
 function StopInstance({
   id,
@@ -179,10 +250,12 @@ export function ChallengeInstances({
   eventId: string;
 }) {
   const [page, setPage] = useState<Inventory | null>(null);
+  const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [cursors, setCursors] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [statisticsFailed, setStatisticsFailed] = useState(false);
   const refreshId = useId();
   const restoreFocus = useRef(false);
   const before = cursors.at(-1);
@@ -191,19 +264,22 @@ export function ChallengeInstances({
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      try {
-        const { data } = await api.GET(listPath, {
-          params: { path: { event_id: eventId, challenge_id: challengeId }, query: { before } },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
-        });
-        if (controller.signal.aborted) return;
-        if (data) setPage(data);
-        setFailed(!data);
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
+      const path = { event_id: eventId, challenge_id: challengeId };
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+      const [inventoryResult, statisticsResult] = await Promise.allSettled([
+        api.GET(listPath, { params: { path, query: { before } }, signal }),
+        api.GET(statisticsPath, { params: { path }, signal })
+      ]);
+      if (controller.signal.aborted) return;
+      const inventoryData =
+        inventoryResult.status === 'fulfilled' ? inventoryResult.value.data : undefined;
+      const statisticsData =
+        statisticsResult.status === 'fulfilled' ? statisticsResult.value.data : undefined;
+      if (inventoryData) setPage(inventoryData);
+      if (statisticsData) setStatistics(statisticsData);
+      setFailed(!inventoryData);
+      setStatisticsFailed(!statisticsData);
+      setLoading(false);
     }
 
     void load();
@@ -251,6 +327,18 @@ export function ChallengeInstances({
           Refresh
         </Button>
       </div>
+      {statisticsFailed ? (
+        <Alert
+          title={
+            statistics
+              ? 'Runtime statistics may be out of date'
+              : 'Runtime statistics are unavailable'
+          }
+          description="Check your connection, then refresh."
+          tone="warning"
+        />
+      ) : null}
+      {statistics ? <RuntimeStatistics statistics={statistics} /> : null}
       {failed ? (
         <Alert
           title={

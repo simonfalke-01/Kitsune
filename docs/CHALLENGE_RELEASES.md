@@ -382,6 +382,12 @@ the challenge. The **Instances** section shows the owner, status, pool, pinned
 release, and expiry. Use **Stop instance** to revoke access and request cleanup.
 Use **Refresh** to check whether cleanup has finished.
 
+The summary shows activity for the selected challenge across its releases.
+Expand **Event pool capacity** to see how many slots and queue entries the
+whole event uses in each pool of the current release. A reserved slot may
+belong to a workload that is starting, ready, unhealthy, or stopping. A
+queued request can use a free slot, or wait within the configured backlog.
+
 Run the equivalent commands from the platform VPS or challenge VPS. Set
 `runtime_directory` to the directory created by `kit init` on the platform VPS
 or `kit orchestrate init` on the challenge VPS. The CLI reads the saved
@@ -391,6 +397,9 @@ token with `instance_manage`.
 
 ```sh
 kit orchestrate challenge instances --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
+
+kit orchestrate challenge stats --directory "$runtime_directory" \
   --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
 
 kit orchestrate challenge stop --directory "$runtime_directory" \
@@ -409,8 +418,11 @@ instance. The assigned challenge agent removes the workload and its data.
 The pool retains the capacity reservation until cleanup succeeds. Repeating
 the same stop request is safe.
 
-The [API reference](API_ENDPOINTS.md) covers the event- and challenge-scoped
-inventory and stop endpoints.
+The statistics response timestamps the database snapshot in `observed_at`.
+`pools[].accepts_requests` describes admission capacity under the current
+release. It can be true while the challenge host is offline. Use
+`kit orchestrate doctor` from the agent directory to check the provider
+connection. The [API reference](API_ENDPOINTS.md) covers these operations.
 
 ## Run release validation
 

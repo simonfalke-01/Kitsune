@@ -1018,6 +1018,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read stored challenge lifecycle counts and event pool occupancy. Requires instance_manage. */
+        get: operations["statistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/submissions": {
         parameters: {
             query?: never;
@@ -2400,6 +2417,31 @@ export interface components {
              */
             next_before?: string | null;
         };
+        /** @description Occupancy across the event, shown against the selected challenge's release limits. */
+        ManagedPoolStatistics: {
+            /** @description Capacity permits another request under these release limits. */
+            accepts_requests: boolean;
+            enabled: boolean;
+            id: string;
+            /** Format: int32 */
+            max_active: number;
+            /**
+             * Format: int32
+             * @description Backlog allowance beyond free active slots.
+             */
+            max_queued: number;
+            provider: string;
+            /**
+             * Format: int64
+             * @description Requests awaiting a claim, including those which can use a free slot.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Includes starting, ready, unhealthy, and stopping workloads until cleanup is confirmed.
+             */
+            reserved: number;
+        };
         ManagedReleaseResponse: {
             artifact_sha256: string;
             /** Format: uuid */
@@ -2416,6 +2458,32 @@ export interface components {
             key: string;
             name: string;
             permissions: string[];
+        };
+        /** @description Counts for the selected challenge, across all its pinned releases. */
+        ManagedRuntimeCounts: {
+            /**
+             * Format: int64
+             * @description Expired workloads or requests awaiting the transition to cleanup.
+             */
+            expired: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            ready: number;
+            /** Format: int64 */
+            starting: number;
+            /** Format: int64 */
+            stopping: number;
+            /** Format: int64 */
+            unhealthy: number;
+        };
+        ManagedStatisticsResponse: {
+            instances: components["schemas"]["ManagedRuntimeCounts"];
+            /** Format: date-time */
+            observed_at: string;
+            pools: components["schemas"]["ManagedPoolStatistics"][];
+            /** Format: uuid */
+            release_id?: string | null;
         };
         /** @description Safe organizer account document. */
         ManagedUserResponse: {
@@ -7449,6 +7517,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    statistics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedStatisticsResponse"];
+                };
             };
             401: {
                 headers: {

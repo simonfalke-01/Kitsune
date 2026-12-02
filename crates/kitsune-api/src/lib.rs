@@ -270,6 +270,7 @@ pub struct ReadinessResponse {
         runtime::request,
         runtime::stop,
         runtime::inventory,
+        runtime::statistics,
         runtime::stop_managed,
         runtime::claim,
         runtime::complete,
@@ -448,6 +449,9 @@ pub struct ReadinessResponse {
         runtime::ManagedInstanceResponse,
         runtime::ManagedInventoryEntry,
         runtime::ManagedInventoryResponse,
+        runtime::ManagedRuntimeCounts,
+        runtime::ManagedPoolStatistics,
+        runtime::ManagedStatisticsResponse,
         runtime::RuntimeClaimRequest,
         runtime::RuntimeClaimResponse,
         runtime::RuntimeReportRequest,
@@ -814,6 +818,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instances",
             get(runtime::inventory),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats",
+            get(runtime::statistics),
         )
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}",
