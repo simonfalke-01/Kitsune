@@ -124,6 +124,9 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit status`, `kit logs`, and `kit down` operated on a fresh Compose instance
+  started by `kit up`. Status showed the stopped services, their logs remained
+  readable, and the administrator account survived the restart.
 - A fresh Compose instance applied `kit challenge source webhook` and
   `kit challenge source answer` without hand-editing configuration. Correctly
   signed pushes validated the exact commit and redelivery returned the same job

@@ -43,14 +43,18 @@ Each exit criterion requires passing focused tests and ledger evidence.
   `kit init` pulls the release's pinned images from GHCR. An operator
   can start the instance, create the first administrator, and verify the
   deployment without a source checkout, browser setup, or hand-edited
-  configuration. CI builds the API and web OCI images. A published release
-  delivers both images and a downloadable `kit` binary pinned to the matching
-  image digests. Every CLI command works and is documented.
+  configuration. Non-development infrastructure and lifecycle operations use
+  the installed CLI, including platform configuration, upgrades, rollback,
+  backups, recovery, diagnostics, and shutdown. CI builds the API and web OCI
+  images. A published release delivers both images and a downloadable `kit`
+  binary pinned to the matching image digests. Every CLI command works and is
+  documented.
 - [ ] 14 — Unit, integration, contract, component, and 10k load tests meet
   gates. CI builds the API and web OCI images, and the release workflow builds
   the `kit` binary. Scans, coverage, and performance budgets pass.
-- [ ] 15 — Starlight documentation and generated API reference are accurate and
-  build; rich seed data works.
+- [ ] 15 — The searchable mdBook and generated API reference are accurate,
+  build with the web image, and are available through the web interface.
+  Rich seed data works.
 - [ ] 16 — Original hand-authored Kon state art, restrained animation, identity,
   tone/de-brand/white-label behavior, and lore polish are complete.
 - [ ] 17 — Every §14 box is independently audited green; no forbidden placeholder

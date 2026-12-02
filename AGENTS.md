@@ -37,6 +37,15 @@ and builds every artifact from the same revision. The packaged CLI references
 the matching API and web image digests. Only a published release pushes
 Kitsune images to GHCR.
 
+### Operator CLI
+
+Use the installed `kit` CLI for non-development infrastructure and lifecycle
+operations. Ship any new operator workflow with commands, help, and a
+release-artifact verification path. Keep source builds, direct Compose recipes,
+and hand-edited Kitsune configuration in developer documentation. Operators
+manage their host Caddyfile and the infrastructure that provides Kubernetes,
+Nomad, or a container engine.
+
 ## 1. Stack — locked, do not substitute
 
 | Concern | Choice |

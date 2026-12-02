@@ -327,6 +327,13 @@ or scaffolding alone.
 - [ ] Provide an installable `kit` release and a CLI-only path to initialize,
       start, and verify a fresh Kitsune instance using release artifacts. Make
       the default Compose path work without a source checkout or manual edits.
+- [ ] Operate non-development deployments through the installed `kit` CLI.
+      Cover platform configuration and integrations, upgrades and rollback,
+      backup and restore, diagnostics, and shutdown. Keep direct Compose
+      recipes and source builds in developer documentation. Document the
+      external prerequisites and leave host Caddyfile changes to the operator.
+  - [x] Inspect service state and logs, stop a stack while retaining data,
+        and bring it back with the CLI.
 - [ ] Provide native Kubernetes and Nomad setup and deployment paths. Verify
       instance readiness and administrator bootstrap independently for each
       target.

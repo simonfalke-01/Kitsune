@@ -35,6 +35,20 @@ enum Command {
         #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u32).range(1..))]
         wait_seconds: u32,
     },
+    /// Stop a Kitsune instance and retain its persistent volumes.
+    Down {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+    },
+    /// Show the state and health of a Kitsune instance's services.
+    Status {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+    },
+    /// Read logs from a Kitsune instance.
+    Logs(instance::LogsOptions),
     /// Verify a local instance and check whether first-run setup is needed.
     Doctor {
         /// Directory created by kit init.
@@ -190,6 +204,9 @@ async fn main() -> Result<()> {
             directory,
             wait_seconds,
         } => instance::up(&directory, wait_seconds)?,
+        Command::Down { directory } => instance::down(&directory)?,
+        Command::Status { directory } => instance::status(&directory)?,
+        Command::Logs(options) => instance::logs(options)?,
         Command::Doctor { directory } => instance::doctor(&directory).await?,
         Command::Orchestrate {
             command:

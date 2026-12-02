@@ -59,6 +59,25 @@ pub(crate) struct InitOptions {
     yes: bool,
 }
 
+#[derive(Debug, clap::Args)]
+pub(crate) struct LogsOptions {
+    /// Directory created by kit init.
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Show logs for this service. Repeat to select multiple services.
+    #[arg(long)]
+    service: Vec<String>,
+    /// Recent lines to show per service.
+    #[arg(long, default_value_t = 100)]
+    tail: u32,
+    /// Follow new log entries.
+    #[arg(long)]
+    follow: bool,
+    /// Show logs since a timestamp or duration such as 15m.
+    #[arg(long)]
+    since: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
 enum PerformanceProfile {
     #[default]
@@ -342,32 +361,72 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     let _lock = lock_configuration(&directory)?;
     let configuration =
         fs::read(directory.join("kit.toml")).context("read the instance configuration")?;
+    run_compose(
+        compose(&directory)
+            .env(
+                "KIT_INSTANCE_CONFIG_SHA",
+                hex::encode(Sha256::digest(configuration)),
+            )
+            .args(["up", "--detach", "--wait", "--wait-timeout"])
+            .arg(wait_seconds.to_string()),
+        "start",
+    )
+}
+
+pub(crate) fn down(directory: &Path) -> Result<()> {
+    let directory = instance_directory(directory)?;
+    let _lock = lock_configuration(&directory)?;
+    run_compose(compose(&directory).arg("stop"), "stop")
+}
+
+pub(crate) fn status(directory: &Path) -> Result<()> {
+    let directory = instance_directory(directory)?;
+    run_compose(
+        compose(&directory).args(["ps", "--all"]),
+        "read the status of",
+    )
+}
+
+pub(crate) fn logs(options: LogsOptions) -> Result<()> {
+    let directory = instance_directory(&options.directory)?;
+    let mut command = compose(&directory);
+    command
+        .args(["logs", "--tail"])
+        .arg(options.tail.to_string());
+    if options.follow {
+        command.arg("--follow");
+    }
+    if let Some(since) = options.since {
+        command.arg(format!("--since={since}"));
+    }
+    command.arg("--").args(options.service);
+    run_compose(&mut command, "read logs for")
+}
+
+fn compose(directory: &Path) -> Command {
     let mut command = Command::new("docker");
     for key in VARIABLES {
         command.env_remove(key);
     }
     command
-        .env(
-            "KIT_INSTANCE_CONFIG_SHA",
-            hex::encode(Sha256::digest(configuration)),
-        )
-        .current_dir(&directory)
+        .env_remove("KIT_INSTANCE_CONFIG_SHA")
+        .current_dir(directory)
         .args(["compose", "--project-directory"])
-        .arg(&directory)
+        .arg(directory)
         .args(["--file", "compose.yaml", "--env-file", ".env"]);
     if directory.join("compose.scale.yaml").is_file() {
         command.args(["--file", "compose.scale.yaml"]);
     }
-    let status = command
-        .args(["up", "--detach", "--wait", "--wait-timeout"])
-        .arg(wait_seconds.to_string())
-        .status()
-        .context(
-            "run Docker Compose. Install Docker with the Compose plugin and start its engine.",
-        )?;
+    command
+}
+
+fn run_compose(command: &mut Command, operation: &str) -> Result<()> {
+    let status = command.status().context(
+        "run Docker Compose. Install Docker with the Compose plugin and start its engine.",
+    )?;
     ensure!(
         status.success(),
-        "Docker Compose could not start the Kitsune instance ({status})"
+        "Docker Compose could not {operation} the Kitsune instance ({status})"
     );
     Ok(())
 }
