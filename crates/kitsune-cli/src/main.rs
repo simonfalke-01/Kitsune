@@ -122,6 +122,8 @@ enum OrchestrateCommand {
     },
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
+    /// Build committed challenge images on an isolated builder and publish their digests.
+    Build(orchestrate::build::BuildOptions),
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
         #[arg(long, default_value = ".")]
@@ -292,6 +294,7 @@ async fn main() -> Result<()> {
                 orchestrate::publisher::doctor(&directory).await?;
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
             OrchestrateCommand::Preview {
                 repository,
                 commit,

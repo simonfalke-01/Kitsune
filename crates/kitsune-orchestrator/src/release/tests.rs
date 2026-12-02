@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::{DeliveryMode, Provider, ReleaseSource};
+use super::{DeliveryMode, ImageBuildPlan, Provider, ReleaseSource};
 
 const EVENT: &str = "\
 version: 1
@@ -162,6 +162,27 @@ impl Drop for Repository {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn build_inputs_reject_symlinks_in_the_committed_tree() {
+    let repository = Repository::new();
+    let first = repository.commit();
+    let build = ImageBuildPlan::load(&repository.0, &first, "relay").unwrap();
+    assert_eq!(build.inputs[0].dockerfile, "Dockerfile");
+    std::os::unix::fs::symlink("/etc/hosts", repository.0.join("relay/gateway/host.txt")).unwrap();
+    let second = repository.commit();
+    let output = repository.0.join("build.tar");
+    build.inputs[0]
+        .archive(&repository.0, &first, fs::File::create(&output).unwrap())
+        .unwrap();
+    assert!(fs::metadata(&output).unwrap().len() > 0);
+    let error = build.inputs[0]
+        .archive(&repository.0, &second, fs::File::create(&output).unwrap())
+        .unwrap_err();
+    assert!(error.to_string().contains("only regular committed files"));
+    assert_eq!(fs::metadata(&output).unwrap().len(), 0);
 }
 
 #[test]

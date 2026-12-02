@@ -1,5 +1,6 @@
 //! Validation of declarative release inputs from immutable Git trees.
 
+mod build;
 mod compose_preview;
 mod git;
 mod manifest;
@@ -22,6 +23,7 @@ use self::{
 };
 
 pub use self::manifest::{Provider, Readiness, Verification};
+pub use build::{ImageBuildInput, ImageBuildPlan};
 pub use compose_preview::ComposePreview;
 
 const EVENT_MANIFEST: &str = "event.yml";

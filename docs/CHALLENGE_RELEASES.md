@@ -31,11 +31,35 @@ GitHub push delivery.
 | Declare a shared stack           | `shared`      | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 | Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
-Image builds, managed instance startup, provider connections, and autoscaling
-are pending. The CLI preview uses a local Compose provider.
+The CLI can [build OCI images from a pinned commit](#build-a-challenge-image).
+Automatic build-to-release integration, managed instance startup, and
+autoscaling are pending. The CLI preview uses a local Compose provider.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
+
+## Build a challenge image
+
+In `challenge.yml`, list each image key, its committed context directory, and
+the Dockerfile relative to that context under `delivery.builds`. For example,
+`{ image: gateway, context: gateway, dockerfile: Dockerfile }` builds the
+`gateway` directory beside the challenge manifest.
+
+Run the build on a host with Docker Buildx and an existing `docker-container`
+builder. Give the builder access to an OCI registry namespace you control and
+configure registry authentication under the account running `kit`. Use a
+dedicated builder and its own network and resource policy for challenge authors.
+
+```sh
+kit orchestrate build --repository ./event-source --commit "$commit" \\
+  --challenge relay --builder challenge-builder --registry registry.example.org/event
+```
+
+The command uploads the image and prints the Git commit and immutable OCI
+references as JSON. Build inputs come from the commit tree. Uncommitted files
+and changes do not enter the context. To preview or publish a Compose release
+today, put the reported `image@sha256:...` reference in the Compose workload
+and remove the corresponding `delivery.builds` entry before committing it.
 
 ## Preview a Compose workload
 

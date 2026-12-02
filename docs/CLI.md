@@ -61,6 +61,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate up`             | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
 | `kit orchestrate down`           | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |
 | `kit orchestrate run`            | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
+| `kit orchestrate build`          | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
 | `kit orchestrate preview`        | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 For example, validate the local `release` branch and check a linked event

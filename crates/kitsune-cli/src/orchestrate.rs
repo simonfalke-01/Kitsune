@@ -1,5 +1,6 @@
 //! Run disposable previews of pinned challenge releases.
 
+pub(crate) mod build;
 pub(crate) mod publisher;
 pub(crate) mod service;
 

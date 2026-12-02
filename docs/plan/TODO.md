@@ -286,6 +286,8 @@ or scaffolding alone.
 - [x] Queue publication for the validated Compose release branch tip after a
       signed push. Resume abandoned jobs and remove orphaned preview resources
       when the host publisher restarts.
+- [x] Build challenge images from committed Dockerfiles and contexts with an
+      isolated builder, upload them, and report pullable OCI digests.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the

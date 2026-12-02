@@ -1,6 +1,10 @@
-use std::{path::Path, process::Command};
+use std::{
+    fs::File,
+    path::Path,
+    process::{Command, Stdio},
+};
 
-use super::ReleaseError;
+use super::{ReleaseError, relative_path};
 
 pub(super) struct GitRevision<'a> {
     repository: &'a Path,
@@ -81,6 +85,66 @@ impl<'a> GitRevision<'a> {
         Ok((contents, blob))
     }
 
+    pub fn archive(&self, path: &str, output: File) -> Result<(), ReleaseError> {
+        let tree = self.directory(path)?;
+        let entries = self.read(["ls-tree", "-r", "-l", "-z", &tree])?;
+        let mut total = 0_u64;
+        for (index, entry) in entries
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .enumerate()
+        {
+            let separator = entry
+                .iter()
+                .position(|byte| *byte == b'\t')
+                .ok_or_else(|| ReleaseError::at(path, "", "invalid Git tree entry"))?;
+            let (metadata, name_with_tab) = entry.split_at(separator);
+            let name = &name_with_tab[1..];
+            if !std::str::from_utf8(name).is_ok_and(relative_path) {
+                return Err(ReleaseError::at(
+                    path,
+                    "",
+                    "build contexts require regular relative paths",
+                ));
+            }
+            let mut fields = metadata
+                .split(u8::is_ascii_whitespace)
+                .filter(|field| !field.is_empty());
+            let mode = fields.next();
+            if !matches!(mode, Some(b"100644" | b"100755")) {
+                return Err(ReleaseError::at(
+                    path,
+                    "",
+                    "build contexts can contain only regular committed files",
+                ));
+            }
+            let bytes = fields
+                .nth(2)
+                .and_then(|field| std::str::from_utf8(field).ok())
+                .and_then(|field| field.parse::<u64>().ok())
+                .ok_or_else(|| ReleaseError::at(path, "", "could not measure the build context"))?;
+            total = total.saturating_add(bytes);
+            if index >= 4096 || total > 256 * 1024 * 1024 {
+                return Err(ReleaseError::at(
+                    path,
+                    "",
+                    "build context exceeds 4096 files or 256 MiB",
+                ));
+            }
+        }
+        let status = git(self.repository)
+            .args(["archive", "--format=tar", &tree])
+            .stdout(Stdio::from(output))
+            .status()
+            .map_err(|error| {
+                ReleaseError::git(format!("could not archive the build context: {error}"))
+            })?;
+        if !status.success() {
+            return Err(ReleaseError::git("could not archive the build context"));
+        }
+        Ok(())
+    }
+
     fn object(&self, path: &str, directory: bool) -> Result<String, ReleaseError> {
         let entry = self.read(["ls-tree", "-z", "--full-tree", self.commit, "--", path])?;
         let Some(separator) = entry.iter().position(|byte| *byte == b'\t') else {
@@ -127,19 +191,7 @@ fn check_repository(repository: &Path) -> Result<(), ReleaseError> {
 }
 
 fn read<const N: usize>(repository: &Path, args: [&str; N]) -> Result<Vec<u8>, ReleaseError> {
-    let mut command = Command::new("git");
-    command.current_dir(repository);
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("GIT_") {
-            command.env_remove(key);
-        }
-    }
-    let result = command
-        .args([
-            "--no-replace-objects",
-            "--no-lazy-fetch",
-            "--literal-pathspecs",
-        ])
+    let result = git(repository)
         .args(args)
         .output()
         .map_err(|error| ReleaseError::git(format!("could not run Git: {error}")))?;
@@ -147,4 +199,20 @@ fn read<const N: usize>(repository: &Path, args: [&str; N]) -> Result<Vec<u8>, R
         return Err(ReleaseError::git(format!("git {} failed", args[0])));
     }
     Ok(result.stdout)
+}
+
+fn git(repository: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(repository);
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    command.args([
+        "--no-replace-objects",
+        "--no-lazy-fetch",
+        "--literal-pathspecs",
+    ]);
+    command
 }
