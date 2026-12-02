@@ -16,7 +16,10 @@ use kitsune_core::{
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-use crate::{Actor, ApiResult, AppState, ErrorBody};
+use crate::{
+    Actor, ApiResult, AppState, ErrorBody,
+    telemetry::{StreamObservation, Transport},
+};
 
 const REALTIME_PERMISSIONS: [&str; 10] = [
     "audit_read",
@@ -68,7 +71,11 @@ pub(crate) async fn websocket(
     }
     let audience = RealtimeAudience::from_actor(&actor);
     let mut events = state.event_bus.subscribe(&[]).await?;
+    let recorder = state.telemetry;
     Ok(upgrade.on_upgrade(move |socket| async move {
+        let observation = recorder
+            .as_ref()
+            .map(|recorder| StreamObservation::start(recorder, Transport::WebSocket));
         let (mut sender, mut receiver) = socket.split();
         loop {
             tokio::select! {
@@ -84,6 +91,9 @@ pub(crate) async fn websocket(
                     };
                     if sender.send(Message::Text(serialized.into())).await.is_err() {
                         break;
+                    }
+                    if let Some(observation) = &observation {
+                        observation.dispatched(event.occurred_at);
                     }
                 }
                 message = receiver.next() => {
@@ -132,6 +142,10 @@ pub(crate) async fn sse(
         .subscribe(&[])
         .await
         .map_err(crate::ApiError::from)?;
+    let observation = state
+        .telemetry
+        .as_ref()
+        .map(|recorder| StreamObservation::start(recorder, Transport::Sse));
     let stream = events
         .filter_map(move |envelope| future::ready(audience.allows(&envelope).then_some(envelope)))
         .map(move |envelope| {
@@ -141,9 +155,16 @@ pub(crate) async fn sse(
             } else {
                 event.event(envelope.kind())
             };
-            let event = event
-                .json_data(envelope)
-                .unwrap_or_else(|_| Event::default().event("serialization_error"));
+            let timestamp = envelope.occurred_at;
+            let event = match event.json_data(envelope) {
+                Ok(event) => {
+                    if let Some(observation) = &observation {
+                        observation.dispatched(timestamp);
+                    }
+                    event
+                }
+                Err(_) => Event::default().event("serialization_error"),
+            };
             Ok::<_, Infallible>(event)
         });
     Ok(Sse::new(stream).keep_alive(

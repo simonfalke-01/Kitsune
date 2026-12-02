@@ -331,6 +331,11 @@ pub(crate) async fn submit_answer(
         })
         .await
         .map_err(ApiError::from)?;
+    if !result.replayed
+        && let Some(recorder) = state.telemetry.as_ref()
+    {
+        crate::telemetry::submission(recorder, &result.record.outcome);
+    }
     for envelope in &result.events {
         state
             .event_bus

@@ -124,6 +124,11 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- The opt-in Prometheus listener exposes API request, WebSocket and SSE,
+  and submission measurements. A loopback scrape returned the expected
+  Prometheus format, while the public API returned 404 for `/metrics`.
+  PostgreSQL-backed tests verify bounded endpoint labels, authorized realtime
+  dispatch counts, and fresh submission counts without replay inflation.
 - `kit migrate` applies every embedded migration to a fresh PostgreSQL
   database and can be rerun. The CLI integration test checks the applied
   migration list against the embedded versions. CLI tests and strict Clippy pass.

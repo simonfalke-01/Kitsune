@@ -1,6 +1,7 @@
 //! Kitsune dependency composition and server process.
 
 mod challenge_source;
+mod telemetry;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -50,6 +51,7 @@ struct ServerConfig {
     nats_url: Option<SecretString>,
     nats_namespace: String,
     smtp: Option<SmtpConfig>,
+    metrics_listen: Option<SocketAddr>,
     challenge_sources: BTreeMap<uuid::Uuid, challenge_source::GitSourceConfig>,
 }
 
@@ -89,6 +91,7 @@ impl Default for ServerConfig {
             nats_url: None,
             nats_namespace: "kitsune".into(),
             smtp: None,
+            metrics_listen: None,
             challenge_sources: BTreeMap::new(),
         }
     }
@@ -234,6 +237,14 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("bind {}", config.listen))?;
+    let metrics = match config.metrics_listen {
+        Some(address) => {
+            let (recorder, server) = telemetry::start(address).await?;
+            state = state.with_metrics(recorder);
+            Some(server)
+        }
+        None => None,
+    };
     info!(
         address = %config.listen,
         profile = ?config.profile,
@@ -248,6 +259,9 @@ async fn main() -> Result<()> {
         .await
         .context("serve HTTP");
     worker.abort();
+    if let Some(metrics) = metrics {
+        metrics.abort();
+    }
     result
 }
 

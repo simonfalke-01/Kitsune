@@ -20,6 +20,7 @@ mod saml_routes;
 mod scoreboard_cache;
 mod submissions;
 mod teams;
+mod telemetry;
 mod tokens;
 
 use std::{
@@ -96,6 +97,7 @@ pub struct AppState {
     challenge_sources: Arc<BTreeMap<Uuid, challenge_source::GitChallengeLoader>>,
     challenge_sync_sources: Arc<BTreeMap<Uuid, challenge_source::sync::GitSyncSource>>,
     challenge_source_reads: Arc<tokio::sync::Semaphore>,
+    telemetry: Option<telemetry::Recorder>,
     started_at: Instant,
 }
 
@@ -141,6 +143,7 @@ impl AppState {
             challenge_sources: Arc::default(),
             challenge_sync_sources: Arc::default(),
             challenge_source_reads: Arc::new(tokio::sync::Semaphore::new(1)),
+            telemetry: None,
             started_at: Instant::now(),
         }
     }
@@ -200,6 +203,17 @@ impl AppState {
         sources: BTreeMap<Uuid, challenge_source::sync::GitSyncSource>,
     ) -> Self {
         self.challenge_sync_sources = Arc::new(sources);
+        self
+    }
+
+    /// Records aggregate service metrics with an explicitly installed recorder.
+    #[must_use]
+    pub fn with_metrics(
+        mut self,
+        recorder: impl metrics::Recorder + Send + Sync + 'static,
+    ) -> Self {
+        telemetry::describe(&recorder);
+        self.telemetry = Some(Arc::new(recorder));
         self
     }
 }
@@ -538,7 +552,7 @@ pub fn router(state: AppState) -> Router {
         .layer(CompressionLayer::new())
         .layer(cors);
 
-    Router::new()
+    let router = Router::new()
         .route("/health", get(health))
         .route("/ready", get(readiness))
         .route("/api/v1/audit", get(audit::list_audit))
@@ -823,8 +837,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/realtime/ws", get(realtime::websocket))
         .route("/api/v1/realtime/sse", get(realtime::sse))
         .merge(SwaggerUi::new("/api/docs").url("/api/openapi.json", ApiDoc::openapi()))
-        .layer(middleware)
-        .with_state(state)
+        .layer(middleware);
+    let router = match state.telemetry.clone() {
+        Some(recorder) => router.layer(axum::middleware::from_fn_with_state(
+            recorder,
+            telemetry::http,
+        )),
+        None => router,
+    };
+    router.with_state(state)
 }
 
 #[utoipa::path(
@@ -2512,7 +2533,12 @@ mod tests {
             String::from_utf8(frame).unwrap()
         }
 
-        let state = test_state(pool);
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new()
+            .set_buckets(&[0.1, 0.25, 1.0])
+            .unwrap()
+            .build_recorder();
+        let scrape = recorder.handle();
+        let state = test_state(pool).with_metrics(recorder);
         let bus = state.event_bus.clone();
         let app = router(state);
         let admin = setup_test_admin(
@@ -2582,8 +2608,19 @@ mod tests {
         assert_eq!(sse.status(), StatusCode::OK);
         assert_eq!(browser_sse.status(), StatusCode::OK);
         assert_eq!(sse.headers()[header::CONTENT_TYPE], "text/event-stream");
+        assert!(
+            scrape
+                .render()
+                .contains("kitsune_realtime_connections{transport=\"sse\"} 2")
+        );
 
         let event_id = EventId::new();
+        let private_path =
+            format!("http://{address}/api/v1/events/{event_id}/challenges?sample=private-query");
+        assert_eq!(
+            client.get(private_path).send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
         let envelope = |organization_id| {
             EventEnvelope::new(
                 organization_id,
@@ -2621,6 +2658,22 @@ mod tests {
             let received: EventEnvelope = serde_json::from_str(data).unwrap();
             assert_eq!(received, expected);
         }
+        let samples = scrape.render();
+        assert!(
+            samples.contains("kitsune_realtime_dispatched_events_total{transport=\"websocket\"} 1")
+        );
+        assert!(samples.contains("kitsune_realtime_dispatched_events_total{transport=\"sse\"} 2"));
+        assert!(samples.contains("kitsune_http_response_seconds_bucket{kind=\"read\",le=\"0.1\"}"));
+        assert!(
+            samples
+                .lines()
+                .any(|line| line.starts_with("kitsune_http_requests_total{")
+                    && line.contains("route=\"/api/v1/events/{event_id}/challenges\""))
+        );
+        assert!(!samples.contains(&event_id.0.to_string()));
+        assert!(!samples.contains(&organization_id.0.to_string()));
+        assert!(!samples.contains("?format="));
+        assert!(!samples.contains("private-query"));
         server.abort();
     }
 
@@ -3133,7 +3186,13 @@ mod tests {
     #[sqlx::test(migrator = "MIGRATOR")]
     async fn event_and_challenge_resources_are_tenant_scoped_and_rbac_guarded(pool: PgPool) {
         let plugins = test_plugin_host();
-        let app = router(test_state(pool.clone()).with_plugins(Arc::clone(&plugins)));
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let scrape = recorder.handle();
+        let app = router(
+            test_state(pool.clone())
+                .with_plugins(Arc::clone(&plugins))
+                .with_metrics(recorder),
+        );
         let setup = Request::builder()
             .method("POST")
             .uri("/api/v1/setup")
@@ -3977,6 +4036,9 @@ mod tests {
         let replayed: serde_json::Value = serde_json::from_slice(&body).expect("replayed receipt");
         assert_eq!(replayed["id"], solved["id"]);
         assert_eq!(replayed["replayed"], true);
+        let samples = scrape.render();
+        assert!(samples.contains("kitsune_submissions_total{outcome=\"correct\"} 1\n"));
+        assert!(samples.contains("kitsune_submissions_total{outcome=\"incorrect\"} 1\n"));
 
         let duplicate = Request::builder()
             .method("POST")

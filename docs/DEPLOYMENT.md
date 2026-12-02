@@ -460,8 +460,26 @@ from real competitions. The example API image ships the server binary.
 API logs are structured JSON written to stdout. Set `RUST_LOG` for module
 verbosity and use `docker compose logs --since 15m api web` or your
 supervisor's journal for diagnosis. The current stack exposes health and
-readiness. Prometheus, OpenTelemetry, and Grafana provisioning are tracked
-in milestone 05. [Milestones](plan/MILESTONES.md)
+readiness. Set `KITSUNE__METRICS_LISTEN=127.0.0.1:9091` for a Prometheus
+collector on the same host. Scrape `/metrics` on that port. On Compose,
+bind the metrics port inside the API container and keep it on the private
+collector network. The browser-facing API serves its normal routes on a
+separate listener.
+
+Start with these queries. The API histogram measures time to response headers.
+Realtime dispatch measures from event creation to the server's stream write
+or yield. Verify browser delivery separately when measuring user-visible lag.
+
+| Signal | PromQL |
+| --- | --- |
+| API p99 by read or write | `histogram_quantile(0.99, sum by (le, kind) (rate(kitsune_http_response_seconds_bucket[5m])))` |
+| Request errors by route | `sum by (route) (rate(kitsune_http_requests_total{status="5xx"}[5m]))` |
+| Open realtime subscriptions | `sum by (transport) (kitsune_realtime_connections)` |
+| Server dispatch p99 by transport | `histogram_quantile(0.99, sum by (le, transport) (rate(kitsune_realtime_dispatch_seconds_bucket[5m])))` |
+| Submitted answers by outcome | `sum by (outcome) (rate(kitsune_submissions_total[5m]))` |
+
+OpenTelemetry and Grafana provisioning are tracked in milestone 05.
+[Milestones](plan/MILESTONES.md)
 
 ### Scale API and web nodes
 

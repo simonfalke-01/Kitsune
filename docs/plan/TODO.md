@@ -254,8 +254,10 @@ or scaffolding alone.
 
 ## Milestone 05 observability and integration detail
 
-- [ ] Expose bounded Prometheus metrics for API, realtime, game ticks,
-      submissions, automation, and orchestration without tenant-cardinality leaks.
+- [ ] Expose bounded Prometheus metrics without tenant-cardinality leaks.
+  - [x] Ship opt-in API request, realtime stream, and submission metrics.
+  - [ ] Instrument game ticks, automation, and orchestration as their runtime
+        workers become available.
 - [ ] Export traces and logs through configurable OpenTelemetry endpoints while
       preserving a zero-configuration local default.
 - [ ] Ship Grafana provisioning definitions for Prometheus and an OTLP-capable

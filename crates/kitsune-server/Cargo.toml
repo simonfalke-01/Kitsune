@@ -19,6 +19,7 @@ kitsune-db = { path = "../kitsune-db" }
 kitsune-integrations = { path = "../kitsune-integrations" }
 kitsune-orchestrator = { path = "../kitsune-orchestrator" }
 kitsune-plugins = { path = "../kitsune-plugins" }
+metrics-exporter-prometheus = { workspace = true, default-features = false }
 rand.workspace = true
 secrecy.workspace = true
 serde.workspace = true
