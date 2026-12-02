@@ -289,6 +289,17 @@ or scaffolding alone.
 - [ ] Reap expired or abandoned instances, rotate flags without cross-team
       exposure, and report lifecycle/capacity state in realtime to players and
       organizers.
+- [ ] Add CLI commands to link an event to its challenge Git repository and
+      release branch, configure signed push delivery, and verify the source.
+- [ ] Add CLI commands to configure and check Kubernetes, Docker/Podman, and
+      Nomad connections, runtime pools, player-facing routing, and runtime
+      secret references without hand-editing Kitsune configuration.
+- [ ] Add CLI commands to configure instance quotas, warm capacity, and
+      autoscaling limits, and inspect runtime health, demand, and capacity.
+- [ ] Document and exercise the complete CLI setup for each provider, starting
+      from a freshly installed `kit` binary and ending with a ready instance
+      and bounded scaling under demand. List external provider prerequisites,
+      credentials, and recovery commands.
 
 ## Milestone 11 profile configuration
 
@@ -298,6 +309,12 @@ or scaffolding alone.
 
 ## Milestone 13 competition deployment
 
+- [ ] Provide an installable `kit` release and a CLI-only path to initialize,
+      start, and verify a fresh Kitsune instance using release artifacts. Make
+      the default Compose path work without a source checkout or manual edits.
+- [ ] Expose first-administrator creation and deployment diagnostics in `kit`.
+      Verify the full CLI path from installation through a healthy deployment
+      and organizer sign-in.
 - [x] Build the Compose API and web images and exercise the single-host
       competition workflow from first-run setup through final standings.
 - [x] Document stack setup, staff and player workflows, optional services,
