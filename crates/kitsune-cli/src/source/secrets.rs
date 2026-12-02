@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
-    io::{self, IsTerminal as _, Read as _, Write as _},
+    io::{self, IsTerminal as _, Read, Write as _},
     path::Path,
 };
 
@@ -72,6 +72,10 @@ pub(crate) fn read_secret() -> Result<SecretString> {
         !input.is_terminal(),
         "Pipe the secret to kit on standard input."
     );
+    read_value(input)
+}
+
+pub(crate) fn read_value(input: impl Read) -> Result<SecretString> {
     let mut value = String::new();
     input
         .take(4099)

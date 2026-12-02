@@ -103,6 +103,25 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum OrchestrateCommand {
+    /// Create a publisher connection on the challenge host.
+    Init(orchestrate::publisher::InitOptions),
+    /// Enable and start the challenge host agent. Pipe a scoped API token on first start.
+    Up(orchestrate::service::UpOptions),
+    /// Stop the challenge host agent and disable automatic startup.
+    Down {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        /// Challenge host SSH destination when issuing the command remotely.
+        #[arg(long)]
+        ssh: Option<String>,
+    },
+    /// Verify the platform connection and declared Compose engines. Pipe a scoped API token on stdin.
+    Doctor {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+    },
+    /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
+    Run(orchestrate::publisher::PublisherOptions),
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
         #[arg(long, default_value = ".")]
@@ -143,10 +162,9 @@ enum ChallengeCommand {
     },
     /// Preview and publish a managed workload. Pipe a scoped API token on stdin.
     Publish {
+        /// Directory created by kit orchestrate init on the challenge host.
         #[arg(long, default_value = ".")]
         directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
         #[arg(long)]
         commit: String,
         #[arg(long)]
@@ -164,8 +182,6 @@ enum ChallengeCommand {
         #[arg(long)]
         challenge: String,
     },
-    /// Run signed-push publication jobs on the local provider. Pipe a scoped API token on stdin.
-    Publisher(orchestrate::publisher::PublisherOptions),
     /// List recent automatic publication jobs. Pipe a scoped API token on stdin.
     PublicationJobs {
         #[arg(long, default_value = ".")]
@@ -214,6 +230,15 @@ enum SourceCommand {
         #[arg(long)]
         event: Uuid,
     },
+    /// Keep the platform API's Git mirror current on the platform host.
+    Watch {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=300))]
+        poll_seconds: u64,
+    },
     /// Validate the mirrored release branch and print its pinned commit.
     Check {
         #[arg(long, default_value = ".")]
@@ -257,15 +282,23 @@ async fn main() -> Result<()> {
         Command::Backup { directory, output } => instance::recovery::backup(&directory, &output)?,
         Command::Restore(options) => instance::recovery::restore(options)?,
         Command::Doctor { directory } => instance::doctor(&directory).await?,
-        Command::Orchestrate {
-            command:
-                OrchestrateCommand::Preview {
-                    repository,
-                    commit,
-                    challenge,
-                    wait_seconds,
-                },
-        } => orchestrate::preview(&repository, &commit, &challenge, wait_seconds).await?,
+        Command::Orchestrate { command } => match command {
+            OrchestrateCommand::Init(options) => orchestrate::publisher::init(options)?,
+            OrchestrateCommand::Up(options) => orchestrate::service::up(&options)?,
+            OrchestrateCommand::Down { directory, ssh } => {
+                orchestrate::service::down(&directory, ssh.as_deref())?;
+            }
+            OrchestrateCommand::Doctor { directory } => {
+                orchestrate::publisher::doctor(&directory).await?;
+            }
+            OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Preview {
+                repository,
+                commit,
+                challenge,
+                wait_seconds,
+            } => orchestrate::preview(&repository, &commit, &challenge, wait_seconds).await?,
+        },
         Command::Admin {
             command:
                 AdminCommand::Create {
@@ -318,12 +351,11 @@ async fn main() -> Result<()> {
         Command::Challenge { command } => match command {
             ChallengeCommand::Publish {
                 directory,
-                event,
                 commit,
                 challenge,
                 wait_seconds,
             } => {
-                orchestrate::publish(&directory, event, &commit, &challenge, wait_seconds).await?;
+                orchestrate::publish(&directory, &commit, &challenge, wait_seconds).await?;
             }
             ChallengeCommand::Release {
                 directory,
@@ -332,7 +364,6 @@ async fn main() -> Result<()> {
             } => {
                 orchestrate::current_release(&directory, event, &challenge).await?;
             }
-            ChallengeCommand::Publisher(options) => orchestrate::publisher::run(options).await?,
             ChallengeCommand::PublicationJobs { directory, event } => {
                 orchestrate::publisher::recent(&directory, event).await?;
             }
@@ -351,6 +382,11 @@ async fn main() -> Result<()> {
                     source::link(&directory, event, origin, &branch)?;
                 }
                 SourceCommand::Refresh { directory, event } => source::refresh(&directory, event)?,
+                SourceCommand::Watch {
+                    directory,
+                    event,
+                    poll_seconds,
+                } => source::watch(&directory, event, poll_seconds).await?,
                 SourceCommand::Check { directory, event } => source::check(&directory, event)?,
                 SourceCommand::Webhook {
                     directory,

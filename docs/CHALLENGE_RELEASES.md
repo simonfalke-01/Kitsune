@@ -137,15 +137,21 @@ flowchart TB
 
 ## Publish a Compose workload
 
-Link the Git source to the event and apply that binding with `kit up`.
-Create an event-scoped API token under **Account security** with
-`challenge_manage` and `instance_manage`. Store the token privately and
-pass it on standard input. This example reads from a private token file.
+Configure the [platform and challenge hosts](#publish-compose-workloads-from-pushes).
+Use a private event API token with `challenge_manage` and `instance_manage`.
+Stop the resident agent before a manual publication so it can use the publisher
+directory. Run the preview and publication on the challenge host.
 
 ```sh
-kit challenge source refresh --directory ./my-event --event "$event_id"
-kit challenge publish --directory ./my-event --event "$event_id" \
+kit orchestrate down --directory ./publisher
+kit challenge publish --directory ./publisher \
   --commit "$commit" --challenge relay < "$operator_token_file"
+kit orchestrate up --directory ./publisher
+```
+
+Read the release from the platform host.
+
+```sh
 kit challenge release --directory ./my-event --event "$event_id" \
   --challenge relay < "$operator_token_file"
 ```
@@ -165,48 +171,75 @@ in a new commit, refresh the mirror, and publish the new commit.
 
 ### Publish Compose workloads from pushes
 
-Start with a [CLI-installed Kitsune instance](DEPLOYMENT.md#create-an-instance)
-and a destination event. Commit the [digest-pinned Compose example](#try-a-digest-pinned-compose-challenge)
-to your release branch for the first rehearsal. Run the publisher on the Linux
-host that holds the instance directory and can reach the Compose network.
+Run the CTF platform and its API on one VPS. Run the agent and the local
+Compose engine on the challenge VPS. Install the same release of `kit` on
+both hosts. Each host fetches its own mirror of the same release branch.
 
-1. [Link the Git source](#link-a-git-source-with-kit) to the event UUID. The
-   same UUID identifies the source, the webhook, and the publisher's event.
-2. [Configure GitHub push delivery](#queue-validation-from-a-github-push).
-   Use `kit up --directory ./my-event` to apply the Git binding and signing
-   secret to the running API.
-3. Open **Account security → API tokens**. Create a token restricted to the
-   event with `challenge_manage` and `instance_manage`, and store it in a
-   private file or secrets manager. The token authenticates the publisher's
-   API calls. The webhook has its own signing secret.
-4. Start the publisher in a terminal, then push a new commit to the release
-   branch. For a first run, push the example after the worker starts or make
-   another commit on that branch.
+### On the platform VPS
+
+1. [Start Kitsune](DEPLOYMENT.md#create-an-instance) and create an event.
+2. [Link the Git source](#link-a-git-source-with-kit) and [configure the GitHub
+   webhook](#queue-validation-from-a-github-push). Use `kit up` to apply the
+   source and signing secret. Start the platform mirror watcher under your
+   service supervisor.
+3. Under **Account security → API tokens**, create a token restricted to the
+   event with `challenge_manage` and `instance_manage`. Store it privately.
 
 ```sh
-kit challenge publisher --directory ./my-event --event "$event_id" \
-  < "$operator_token_file"
+kit challenge source watch --directory ./my-event --event "$event_id"
 ```
 
-The publisher uses the local web listener configured by `kit init`, normally
-`http://localhost:3000`. The web app forwards `/api/v1` to Kitsune. GitHub
-reaches that same API through the public HTTPS origin you configure on the host.
-The publisher fetches the release branch into the instance mirror, claims work
-from the API, and reports the result after testing the private Compose endpoint.
+### On the challenge VPS
+
+Use the same event UUID, Git remote, and release branch as on the platform.
+Configure Git credentials and the container engine for the account that runs
+the agent. The service commands use the account's systemd user manager. Keep
+that manager running after the account logs out and at system startup.
+
+```sh
+kit orchestrate init ./publisher --api-origin https://ctf.example.org \
+  --event "$event_id" --remote https://github.com/example/event-source.git \
+  --branch release
+kit orchestrate doctor --directory ./publisher < "$operator_token_file"
+kit orchestrate up --directory ./publisher < "$operator_token_file"
+```
+
+`up` saves the event token in the agent's private directory and enables the user
+service. Use `up --replace-token` with a new token on standard input to rotate
+it. To run or stop the user service from the platform VPS, use `--ssh` with the
+challenge account and the publisher's absolute path on that host. The SSH
+account needs `kit` on its noninteractive `PATH`.
+
+```sh
+kit orchestrate down --directory /srv/kitsune/publisher --ssh kit@challenge.example.org
+kit orchestrate up --directory /srv/kitsune/publisher --ssh kit@challenge.example.org
+```
+
+The agent connects outbound to the platform's HTTPS API. The platform receives
+GitHub webhooks and queues jobs. The agent claims those jobs, fetches Git, and
+reports results after checking the private Compose endpoint.
 
 ```mermaid
 flowchart LR
-    accTitle: GitHub push through Compose publication
-    accDescr: GitHub sends a signed webhook through the public web listener to the Kitsune API. The host publisher fetches Git objects into the instance mirror, which the API reads. The publisher claims work through the local web listener and checks a disposable Compose preview.
-    git["GitHub"] -->|"Signed push over HTTPS"| proxy["Host Caddy"]
-    proxy --> web["Kitsune web listener"]
-    web -->|"/api/v1"| api["Kitsune API"]
-    publisher["kit challenge publisher"] -->|"Event API token"| web
-    publisher -->|"Fetch release branch"| git
-    publisher --> mirror["Instance Git mirror"]
-    api -->|"Validate exact commit"| mirror
-    publisher -->|"Check readiness"| preview["Disposable Compose project"]
+    accTitle: Challenge publication across two hosts
+    accDescr: The platform receives a signed push, reads its own Git mirror, and queues work. The challenge agent claims work over HTTPS, reads its separate mirror, and runs a disposable Compose preview.
+    git["Git host"]
+    subgraph platform["Platform VPS"]
+        proxy["Host Caddy"] --> web["Kitsune web"] --> api["Kitsune API"]
+        api --> mirror["Platform Git mirror"]
+    end
+    subgraph challenge["Challenge VPS"]
+        agent["Kitsune challenge agent"] --> local["Agent Git mirror"]
+        agent --> compose["Compose engine"]
+    end
+    git -->|"Signed push"| proxy
+    mirror -->|"Fetch release branch"| git
+    local -->|"Fetch release branch"| git
+    agent -->|"Claim jobs and report results over HTTPS"| proxy
 ```
+
+Push a new commit to the linked branch after both hosts are running. For the
+first rehearsal, use the [digest-pinned Compose example](#try-a-digest-pinned-compose-challenge).
 
 A signed push whose exact commit validates at the mirrored tip queues previews
 for the Compose challenges declared in that revision. The publisher checks
@@ -214,11 +247,10 @@ readiness and cleans up each preview before Kitsune records the release.
 If the branch advances or a preview fails, the current release stays available.
 Push a corrected commit or use `kit challenge publish` to retry the current tip.
 
-Run the publisher under a service supervisor for continuous operation. Keep
-the same instance directory and runtime connection on restart so the worker can
-remove previews left by an interrupted run. Once an abandoned claim expires,
-the job can be claimed again. For a scheduled run, pass `--once` to check for
-and process at most one job.
+Keep the same publisher directory and local runtime on restart so the agent can
+remove an interrupted preview. Once an abandoned claim expires, the API can
+lease the job again. For a foreground run, use `kit orchestrate run`. Pass
+`--once` to process at most one job.
 
 ```sh
 kit challenge publication-jobs --directory ./my-event --event "$event_id" \
@@ -373,8 +405,8 @@ the `application/json` content type, and push events.
 Kitsune authenticates the raw request and queues the commit before returning
 `202`. Redelivery returns the original job ID for the same commit and source.
 Branch deletions and deliveries for other branches return `204`. Run
-`kit challenge source refresh` or keep the publisher running so Kitsune sees
-the updated branch. Kitsune checks that the exact
+`kit challenge source refresh` or keep `kit challenge source watch` running
+on the platform host so the API sees the updated branch. Kitsune checks that the exact
 delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
 trees from the delivery and reports added, changed, and removed challenges.

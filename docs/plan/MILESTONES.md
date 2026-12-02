@@ -20,7 +20,11 @@ Each exit criterion requires passing focused tests and ledger evidence.
   backpressure. An operator can configure and verify the same workflow from
   the installed `kit` CLI. Use `kit challenge` for Git sources and releases
   and `kit orchestrate` for provider connections, runtime pools, routing, and
-  autoscaling.
+  autoscaling. The challenge host runs a resident agent that pulls work from the
+  platform API, with `kit orchestrate up` and `kit orchestrate down` for agent
+  lifecycle. Verify start, stop, replicas, statistics, and logs for individual
+  challenges through both the CLI and the organizer web interface. Operators
+  can issue CLI controls from either the platform VPS or the challenge VPS.
 - [ ] 07 — KotH ticks, claims, defense, scoring, and realtime UX work.
 - [ ] 08 — A&D rounds, vulnboxes, flags, submissions, checkers, SLA, anti-abuse,
   and score breakdown work.

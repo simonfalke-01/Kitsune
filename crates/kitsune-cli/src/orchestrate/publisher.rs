@@ -2,13 +2,12 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io::ErrorKind,
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use kitsune_orchestrator::release::{ComposePreview, ReleaseSource};
+use kitsune_orchestrator::release::{ComposePreview, Provider, ReleaseSource};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -20,10 +19,12 @@ use super::{PreviewStack, checked_response, print_release};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct PublisherOptions {
+    /// Directory created by kit orchestrate init.
     #[arg(long, default_value = ".")]
     directory: PathBuf,
+    /// Read the API token from a private file instead of standard input.
     #[arg(long)]
-    event: Uuid,
+    token_file: Option<PathBuf>,
     /// Seconds to wait for preview readiness.
     #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
     wait_seconds: u32,
@@ -33,6 +34,173 @@ pub(crate) struct PublisherOptions {
     /// Process at most one available job, then exit.
     #[arg(long)]
     once: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct InitOptions {
+    /// New directory on the challenge host.
+    directory: PathBuf,
+    /// HTTPS origin of the Kitsune platform.
+    #[arg(long)]
+    api_origin: String,
+    #[arg(long)]
+    event: Uuid,
+    /// HTTPS or SSH Git remote configured for the event on the platform.
+    #[arg(long)]
+    remote: String,
+    #[arg(long)]
+    branch: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Connection {
+    pub(super) api_origin: String,
+    pub(super) event: Uuid,
+    pub(super) branch: String,
+}
+
+const CONFIG: &str = "publisher.json";
+const MIRROR: &str = "mirror.git";
+
+pub(crate) fn init(options: InitOptions) -> Result<()> {
+    let connection = Connection {
+        api_origin: api_origin(&options.api_origin)?,
+        event: options.event,
+        branch: options.branch,
+    };
+    let config = serde_json::to_vec_pretty(&connection)?;
+    let directory = options.directory;
+    instance::create_private_directory(&directory).context("create a new publisher directory")?;
+    let result = (|| {
+        source::clone_mirror(
+            source::Origin::Remote(options.remote),
+            &connection.branch,
+            &directory.join(MIRROR),
+        )?;
+        fs::write(directory.join(CONFIG), config).context("save the publisher connection")
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(directory.join(CONFIG));
+        let _ = fs::remove_dir_all(directory.join(MIRROR));
+        let _ = fs::remove_dir(&directory);
+        return Err(error);
+    }
+    println!(
+        "Configured publisher at {} for event {} on {}.",
+        directory.display(),
+        connection.event,
+        connection.api_origin
+    );
+    Ok(())
+}
+
+impl Connection {
+    pub(super) fn read(directory: &Path) -> Result<(PathBuf, Self)> {
+        let directory = fs::canonicalize(directory).context("find the publisher directory")?;
+        let mut connection: Self = serde_json::from_slice(
+            &fs::read(directory.join(CONFIG))
+                .context("open the connection created by kit orchestrate init")?,
+        )
+        .context("read the publisher connection")?;
+        connection.api_origin = api_origin(&connection.api_origin)?;
+        ensure!(
+            directory.join(MIRROR).is_dir(),
+            "the publisher's Git mirror is missing"
+        );
+        Ok((directory, connection))
+    }
+
+    pub(super) fn mirror(directory: &Path) -> PathBuf {
+        directory.join(MIRROR)
+    }
+}
+
+#[derive(Deserialize)]
+struct PlatformSource {
+    branch: String,
+    commit: String,
+}
+
+pub(crate) async fn doctor(directory: &Path) -> Result<()> {
+    let (directory, connection) = Connection::read(directory)?;
+    let token = source::secrets::read_secret()?;
+    let client = instance::client()?;
+    let url = format!(
+        "{}/api/v1/events/{}/challenge-import",
+        connection.api_origin, connection.event
+    );
+    let response = client
+        .get(url)
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+        .context("reach the Kitsune API")?;
+    let linked: PlatformSource = checked_response(response)
+        .await?
+        .json()
+        .await
+        .context("read the event's linked source")?;
+    let mirror = Connection::mirror(&directory);
+    let source = ReleaseSource::validate_branch(&mirror, &connection.branch)?;
+    ensure!(
+        linked.branch == connection.branch,
+        "the platform uses release branch {}. Configure the same branch on both hosts",
+        linked.branch
+    );
+    ensure!(
+        linked.commit == source.commit,
+        "the platform mirror is at {} and the publisher mirror is at {}. Check the Git mirror on each host",
+        linked.commit,
+        source.commit
+    );
+    for (provider, program) in [(Provider::Docker, "docker"), (Provider::Podman, "podman")] {
+        if source
+            .challenges
+            .values()
+            .any(|challenge| challenge.provider == Some(provider))
+        {
+            for args in [&["info"][..], &["compose", "version"][..]] {
+                let output = tokio::time::timeout(Duration::from_secs(15), tokio::process::Command::new(program).kill_on_drop(true).args(args).output()).await
+                    .with_context(|| format!("{program} connection check timed out"))?
+                    .with_context(|| format!("run {program}. Install the engine and its Compose integration on the challenge host"))?;
+                ensure!(
+                    output.status.success(),
+                    "{program} {} failed. {}",
+                    args.join(" "),
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            println!("{program} engine and Compose are reachable.");
+        }
+    }
+    println!(
+        "Connected to {} for event {} at {}.",
+        connection.api_origin, connection.event, source.commit
+    );
+    Ok(())
+}
+
+fn api_origin(input: &str) -> Result<String> {
+    let url = reqwest::Url::parse(input).context("parse the Kitsune API origin")?;
+    let local = url.host_str().is_some_and(|host| {
+        host == "localhost"
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    ensure!(
+        url.host().is_some()
+            && (url.scheme() == "https" || url.scheme() == "http" && local)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "provide an HTTPS origin without credentials or a path. HTTP is available on loopback for development"
+    );
+    Ok(url.origin().ascii_serialization())
 }
 
 #[derive(Deserialize)]
@@ -65,22 +233,17 @@ enum Outcome {
 }
 
 pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
-    let directory = instance::instance_directory(&options.directory)?;
-    source::binding(&directory, options.event)?;
-    let token = source::secrets::read_secret()?;
-    let url = jobs_url(&directory, options.event)?;
-    let root = directory.join(".kit-publisher");
-    private_directory(&root)?;
-    let workspace = root.join(options.event.to_string());
-    private_directory(&workspace)?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(workspace.join("lock"))?;
-    lock.try_lock()
-        .context("this event already has a local publisher")?;
+    let (workspace, connection) = Connection::read(&options.directory)?;
+    let mirror = Connection::mirror(&workspace);
+    let branch = connection.branch;
+    let token = match options.token_file {
+        Some(path) => source::secrets::read_value(
+            fs::File::open(path).context("open the publisher token file")?,
+        )?,
+        None => source::secrets::read_secret()?,
+    };
+    let url = jobs_url(&connection.api_origin, connection.event);
+    let _lock = lock(&workspace)?;
     recover_previews(&workspace).await?;
     let client = instance::client()?;
     let (shutdown, mut shutdown_requested) = watch::channel(false);
@@ -92,11 +255,11 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     });
     let result = async {
         while !*shutdown_requested.borrow() {
-            let claim = match source::refresh_mirror(&directory, options.event) {
-                Ok(_) if !*shutdown_requested.borrow() => {
+            let claim = match source::fetch_mirror(&mirror, &branch) {
+                Ok(()) if !*shutdown_requested.borrow() => {
                     claim_job(&client, &url, &token, options.once).await?
                 }
-                Ok(_) => return Ok(()),
+                Ok(()) => return Ok(()),
                 Err(error) if options.once => return Err(error),
                 Err(error) => {
                     eprintln!("Could not refresh the release branch. Will try again. {error:#}");
@@ -105,9 +268,10 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
             };
             if let Some(claim) = claim {
                 let outcome = preview_claim(
-                    &directory,
+                    &mirror,
+                    &branch,
                     &workspace,
-                    &options,
+                    options.wait_seconds,
                     &claim,
                     &mut shutdown_requested,
                 )
@@ -136,6 +300,18 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     result
 }
 
+pub(super) fn lock(directory: &Path) -> Result<fs::File> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join("lock"))?;
+    lock.try_lock()
+        .context("another command is using this publisher directory")?;
+    Ok(lock)
+}
+
 async fn claim_job(
     client: &reqwest::Client,
     url: &str,
@@ -153,7 +329,7 @@ async fn claim_job(
             eprintln!("Could not reach Kitsune. Will check for work again. {error}");
             return Ok(None);
         }
-        Err(error) => return Err(error).context("claim a publication from the local Kitsune API"),
+        Err(error) => return Err(error).context("claim a publication from the Kitsune API"),
     };
     if !once
         && (response.status().is_server_error()
@@ -192,21 +368,8 @@ async fn wait_for_shutdown() -> Result<()> {
     Ok(())
 }
 
-fn private_directory(path: &Path) -> Result<()> {
-    if let Err(error) = instance::create_private_directory(path)
-        && error.kind() != ErrorKind::AlreadyExists
-    {
-        return Err(error).context("create the private publisher workspace");
-    }
-    ensure!(
-        fs::symlink_metadata(path)?.is_dir(),
-        "the publisher workspace must be a directory"
-    );
-    Ok(())
-}
-
 pub(crate) async fn recent(directory: &Path, event: Uuid) -> Result<()> {
-    let url = jobs_url(directory, event)?;
+    let url = jobs_url(&instance::origin(directory)?, event);
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
         .get(url)
@@ -217,29 +380,26 @@ pub(crate) async fn recent(directory: &Path, event: Uuid) -> Result<()> {
     print_release(response).await
 }
 
-fn jobs_url(directory: &Path, event: Uuid) -> Result<String> {
-    let origin = instance::origin(directory)?;
-    Ok(format!(
-        "{origin}/api/v1/events/{event}/challenge-source/publication-jobs"
-    ))
+fn jobs_url(origin: &str, event: Uuid) -> String {
+    format!("{origin}/api/v1/events/{event}/challenge-source/publication-jobs")
 }
 
 async fn preview_claim(
-    directory: &Path,
+    repository: &Path,
+    branch: &str,
     workspace: &Path,
-    options: &PublisherOptions,
+    wait_seconds: u32,
     claim: &Claim,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Outcome> {
     if *shutdown.borrow() {
         return Ok(Outcome::Interrupted { lease: claim.lease });
     }
-    let (repository, branch) = source::binding(directory, options.event)?;
-    let current = ReleaseSource::branch_tip(&repository, &branch)?;
+    let current = ReleaseSource::branch_tip(repository, branch)?;
     if current != claim.source_commit {
         return Ok(Outcome::Stale { lease: claim.lease });
     }
-    let definition = match ComposePreview::load(&repository, &claim.source_commit, &claim.challenge)
+    let definition = match ComposePreview::load(repository, &claim.source_commit, &claim.challenge)
     {
         Ok(definition) => definition,
         Err(error) => {
@@ -252,14 +412,14 @@ async fn preview_claim(
     };
     let stack = PreviewStack::prepare(&definition, workspace)?;
     let result = tokio::select! {
-        result = stack.verify(&definition, options.wait_seconds) => Some(result),
+        result = stack.verify(&definition, wait_seconds) => Some(result),
         _ = shutdown.wait_for(|requested| *requested) => None,
     };
     stack.clean().await?;
     match result {
         Some(Ok(())) => {
-            source::refresh_mirror(directory, options.event)?;
-            if ReleaseSource::branch_tip(&repository, &branch)? != claim.source_commit {
+            source::fetch_mirror(repository, branch)?;
+            if ReleaseSource::branch_tip(repository, branch)? != claim.source_commit {
                 return Ok(Outcome::Stale { lease: claim.lease });
             }
             Ok(Outcome::PreviewPassed {
@@ -330,7 +490,7 @@ async fn send_outcome(
         .context("report the preview result to Kitsune")
 }
 
-async fn recover_previews(workspace: &Path) -> Result<()> {
+pub(super) async fn recover_previews(workspace: &Path) -> Result<()> {
     for entry in fs::read_dir(workspace)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -350,7 +510,7 @@ async fn recover_previews(workspace: &Path) -> Result<()> {
         let program = match fs::read_to_string(directory.join("engine")) {
             Ok(engine) if engine == "docker" => "docker",
             Ok(engine) if engine == "podman" => "podman",
-            Err(error) if error.kind() == ErrorKind::NotFound => {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 fs::remove_dir_all(&directory)?;
                 continue;
             }

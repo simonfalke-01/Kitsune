@@ -257,7 +257,7 @@ fn scaffold(
     let mut files = vec![
         (
             ".gitignore",
-            ".env\n/.challenge.env\n/.challenge.env.*\n/sources/\n/.kit-config.lock\n/.kit-restore-incomplete\n/.kit-publisher/\n",
+            ".env\n/.challenge.env\n/.challenge.env.*\n/sources/\n/.kit-config.lock\n/.kit-restore-incomplete\n",
             0o644,
         ),
         ("kit.toml", CONFIG, 0o644),

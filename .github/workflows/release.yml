@@ -90,10 +90,10 @@ jobs:
           sha256sum --check SHA256SUMS
           tar -xzf kit-linux-x86_64.tar.gz -C "$RUNNER_TEMP" kit
           "$RUNNER_TEMP/kit" version
-      - name: Verify Git source setup with the packaged CLI
+      - name: Verify the separate publisher with the packaged CLI
         env:
           KIT_TEST_RELEASE_BINARY: ${{ runner.temp }}/kit
-        run: cargo test --locked -p kitsune-cli --test instance source_link_refreshes_a_remote_release_branch
+        run: cargo test --locked -p kitsune-cli --test instance connects_a_separate_publisher_to_a_remote_source_and_api
       - uses: docker/login-action@v3
         if: github.event_name == 'release'
         with:

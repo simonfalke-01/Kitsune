@@ -125,6 +125,13 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- The challenge agent has its own Git mirror and connects to the event's API
+  using an event-scoped token. A systemd rehearsal verified start, authenticated
+  job polling, shutdown, and restart with the saved token. The packaged CLI test
+  exercises a separate publisher directory and the token-authenticated API calls.
+  A local two-directory rehearsal sent a signed push to the actual API, advanced
+  both independent Git mirrors, ran a private Docker Compose preview, and read
+  the published release back from the API.
 - The signed-push Compose rehearsal published an inert HTTP workload and
   deduplicated a repeated delivery. A failed readiness check kept the last
   release active. A Git revert published a new release. After the worker was

@@ -1,6 +1,7 @@
 //! Run disposable previews of pinned challenge releases.
 
 pub(crate) mod publisher;
+pub(crate) mod service;
 
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -23,39 +24,47 @@ pub(crate) async fn preview(
     seconds: u32,
 ) -> Result<()> {
     let definition = ComposePreview::load(repository, commit, challenge)?;
-    run_preview(&definition, seconds).await?;
+    run_preview(&definition, seconds, &std::env::temp_dir()).await?;
     println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
     Ok(())
 }
 
 pub(crate) async fn publish(
     directory: &Path,
-    event: Uuid,
     commit: &str,
     challenge: &str,
     seconds: u32,
 ) -> Result<()> {
-    let url = release_url(directory, event, challenge)?;
+    let (directory, connection) = publisher::Connection::read(directory)?;
+    let url = release_url(&connection.api_origin, connection.event, challenge)?;
     let token = source::secrets::read_secret()?;
-    let (repository, branch) = source::binding(directory, event)?;
-    let tip = ReleaseSource::branch_tip(&repository, &branch)?;
+    let _lock = publisher::lock(&directory)?;
+    let repository = publisher::Connection::mirror(&directory);
+    source::fetch_mirror(&repository, &connection.branch)?;
+    let tip = ReleaseSource::branch_tip(&repository, &connection.branch)?;
     ensure!(
         tip.eq_ignore_ascii_case(commit),
         "Publish the current mirrored release branch tip."
     );
     let artifact = ComposePreview::load(&repository, &tip, challenge)?;
     let digest = artifact.digest()?;
-    run_preview(&artifact, seconds).await?;
+    publisher::recover_previews(&directory).await?;
+    run_preview(&artifact, seconds, &directory).await?;
+    source::fetch_mirror(&repository, &connection.branch)?;
+    ensure!(
+        ReleaseSource::branch_tip(&repository, &connection.branch)? == tip,
+        "the release branch changed during the preview. Preview the new tip"
+    );
     let response = instance::client()?
         .post(url)
         .bearer_auth(token.expose_secret())
         .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest}))
-        .send().await.context("submit the previewed release to the local Kitsune API")?;
+        .send().await.context("submit the previewed release to the Kitsune API")?;
     print_release(response).await
 }
 
 pub(crate) async fn current_release(directory: &Path, event: Uuid, challenge: &str) -> Result<()> {
-    let url = release_url(directory, event, challenge)?;
+    let url = release_url(&instance::origin(directory)?, event, challenge)?;
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
         .get(url)
@@ -66,7 +75,7 @@ pub(crate) async fn current_release(directory: &Path, event: Uuid, challenge: &s
     print_release(response).await
 }
 
-fn release_url(directory: &Path, event: Uuid, challenge: &str) -> Result<reqwest::Url> {
+fn release_url(origin: &str, event: Uuid, challenge: &str) -> Result<reqwest::Url> {
     ensure!(
         !challenge.is_empty()
             && challenge.len() <= 63
@@ -75,7 +84,6 @@ fn release_url(directory: &Path, event: Uuid, challenge: &str) -> Result<reqwest
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
         "provide the lowercase challenge ID from the manifest"
     );
-    let origin = instance::origin(directory)?;
     Ok(reqwest::Url::parse(&format!(
         "{origin}/api/v1/events/{event}/challenge-source/releases/{challenge}"
     ))?)
@@ -100,8 +108,8 @@ async fn checked_response(response: reqwest::Response) -> Result<reqwest::Respon
     Ok(response)
 }
 
-async fn run_preview(definition: &ComposePreview, seconds: u32) -> Result<()> {
-    let stack = PreviewStack::new(definition)?;
+async fn run_preview(definition: &ComposePreview, seconds: u32, directory: &Path) -> Result<()> {
+    let stack = PreviewStack::prepare(definition, directory)?;
     let result = tokio::select! {
         result = stack.verify(definition, seconds) => result,
         signal = tokio::signal::ctrl_c() => signal.context("wait for interrupt").and_then(|()| Err(anyhow::anyhow!("preview interrupted"))),
@@ -117,10 +125,6 @@ struct PreviewStack {
 }
 
 impl PreviewStack {
-    fn new(definition: &ComposePreview) -> Result<Self> {
-        Self::prepare(definition, &std::env::temp_dir())
-    }
-
     fn prepare(definition: &ComposePreview, root: &Path) -> Result<Self> {
         let program = match definition.provider {
             Provider::Docker => "docker",

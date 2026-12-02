@@ -253,8 +253,13 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
 
 #[cfg(unix)]
 #[test]
-fn source_link_refreshes_a_remote_release_branch() {
-    use std::os::unix::fs::PermissionsExt as _;
+fn connects_a_separate_publisher_to_a_remote_source_and_api() {
+    use std::{
+        io::{BufRead as _, BufReader},
+        net::TcpListener,
+        os::unix::fs::PermissionsExt as _,
+        time::Duration,
+    };
 
     let kit = std::env::var_os("KIT_TEST_RELEASE_BINARY")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_kit").into());
@@ -279,15 +284,20 @@ fn source_link_refreshes_a_remote_release_branch() {
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(paths).unwrap();
     let event = Uuid::new_v4().to_string();
-    let source = |operation: &str, arguments: &[&str]| {
-        let result = Command::new(&kit)
+    let command = || {
+        let mut command = Command::new(&kit);
+        command
             .current_dir(&commands.0)
+            .env("PATH", &path)
+            .env("KIT_TEST_REMOTE_REPOSITORY", &repository.0);
+        command
+    };
+    let source = |operation: &str, arguments: &[&str]| {
+        let result = command()
             .args(["challenge", "source", operation, "--directory"])
             .arg(&instance.0)
             .args(["--event", &event])
             .args(arguments)
-            .env("PATH", &path)
-            .env("KIT_TEST_REMOTE_REPOSITORY", &repository.0)
             .output()
             .unwrap();
         assert!(
@@ -315,6 +325,173 @@ fn source_link_refreshes_a_remote_release_branch() {
     let second = git(&repository, &["rev-parse", "HEAD"]);
     source("refresh", &[]);
     assert_eq!(revision()["commit"], second);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let publisher = Instance::new();
+    let init = |origin: &str| {
+        command()
+            .args(["orchestrate", "init"])
+            .arg(&publisher.0)
+            .args([
+                "--api-origin",
+                origin,
+                "--event",
+                &event,
+                "--remote",
+                "ssh://git@fixture.example.test/release.git",
+                "--branch",
+                "release",
+            ])
+            .output()
+            .unwrap()
+    };
+    assert!(!init("http://kitsune.example.test").status.success());
+    assert!(!publisher.0.exists());
+    let initialized = init(&origin);
+    assert!(
+        initialized.status.success(),
+        "{}",
+        String::from_utf8_lossy(&initialized.stderr)
+    );
+    assert!(!publisher.0.join("compose.yaml").exists());
+    assert!(publisher.0.join("mirror.git").is_dir());
+    assert!(!init(&origin).status.success());
+
+    let api = std::thread::spawn(move || {
+        let expected = [
+            (
+                format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
+                "200 OK",
+                serde_json::json!({"branch":"release", "commit":second}).to_string(),
+            ),
+            (
+                format!(
+                    "POST /api/v1/events/{event}/challenge-source/publication-jobs/claim HTTP/1.1"
+                ),
+                "204 No Content",
+                String::new(),
+            ),
+        ];
+        for (request, status, body) in expected {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), request);
+            let mut authorized = false;
+            loop {
+                line.clear();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                authorized |= line
+                    .trim_end()
+                    .eq_ignore_ascii_case("authorization: Bearer fixture-token");
+            }
+            assert!(authorized);
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    for (name, flags) in [("doctor", &[][..]), ("run", &["--once"][..])] {
+        let mut child = command()
+            .args(["orchestrate", name, "--directory"])
+            .arg(&publisher.0)
+            .args(flags)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"fixture-token\n")
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    api.join().unwrap();
+
+    let systemctl = commands.0.join("systemctl");
+    let calls = commands.0.join("service-calls");
+    fs::write(
+        &systemctl,
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$KIT_TEST_UNIT_CALLS\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = commands.0.join("config");
+    let service = |action| {
+        let mut entry = command();
+        entry
+            .args(["orchestrate", action, "--directory"])
+            .arg(&publisher.0)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("KIT_TEST_UNIT_CALLS", &calls);
+        entry
+    };
+    let mut up = service("up")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    up.stdin
+        .take()
+        .unwrap()
+        .write_all(b"fixture-token\n")
+        .unwrap();
+    assert!(up.wait_with_output().unwrap().status.success());
+    let token = publisher.0.join("api-token");
+    assert_eq!(
+        fs::metadata(&token).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let unit = fs::read_dir(config.join("systemd/user"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let unit_text = fs::read_to_string(unit.path()).unwrap();
+    assert!(unit_text.contains("orchestrate run --directory"));
+    assert!(!unit_text.contains("fixture-token"));
+    assert!(service("down").output().unwrap().status.success());
+    let name = unit.file_name();
+    let name = name.to_str().unwrap();
+    assert_eq!(
+        fs::read_to_string(calls).unwrap(),
+        format!(
+            "--user daemon-reload\n--user enable {name}\n--user restart {name}\n--user disable --now {name}\n"
+        )
+    );
+
+    fs::write(ssh, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+    let remote = command()
+        .args([
+            "orchestrate",
+            "down",
+            "--ssh",
+            "kit@challenge.example.test",
+            "--directory",
+            "/srv/kitsune/event's agent",
+        ])
+        .output()
+        .unwrap();
+    assert!(remote.status.success());
+    assert!(
+        String::from_utf8(remote.stdout)
+            .unwrap()
+            .ends_with("kit orchestrate down --directory '/srv/kitsune/event'\\''s agent'\n")
+    );
 }
 
 #[test]

@@ -7,6 +7,7 @@ use std::{
     io::Write as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -23,21 +24,6 @@ pub(crate) enum Origin {
 
 pub(crate) fn link(directory: &Path, event: Uuid, origin: Origin, branch: &str) -> Result<()> {
     let directory = instance_directory(directory)?;
-    let (source, protocol) = match origin {
-        Origin::Local(path) => (
-            fs::canonicalize(path)
-                .context("find the local Git repository")?
-                .into_os_string(),
-            "file",
-        ),
-        Origin::Remote(url) => {
-            let protocol = remote_protocol(&url)?;
-            (url.into(), protocol)
-        }
-    };
-    let reference = format!("refs/heads/{branch}");
-    run_git(git().args(["check-ref-format", &reference]))
-        .context("validate the release branch name")?;
     let config = directory.join("kit.toml");
     let _lock = lock_configuration(&directory)?;
 
@@ -71,23 +57,7 @@ pub(crate) fn link(directory: &Path, event: Uuid, origin: Origin, branch: &str) 
 
     let result = (|| {
         let cloned = staging.join("mirror");
-        run_git(
-            git_for(protocol)
-                .args([
-                    "clone",
-                    "--quiet",
-                    "--bare",
-                    "--no-local",
-                    "--no-tags",
-                    "--single-branch",
-                ])
-                .arg(format!("--branch={branch}"))
-                .arg("--")
-                .arg(&source)
-                .arg(&cloned),
-        )?;
-        let release = ReleaseSource::validate_branch(&cloned, branch)
-            .context("validate the mirrored release branch")?;
+        let release = clone_mirror(origin, branch, &cloned)?;
         #[cfg(unix)]
         make_readable(&cloned)?;
         let staged_config = staging.join("kit.toml");
@@ -114,21 +84,80 @@ pub(crate) fn link(directory: &Path, event: Uuid, origin: Origin, branch: &str) 
     result
 }
 
+pub(crate) fn clone_mirror(origin: Origin, branch: &str, target: &Path) -> Result<ReleaseSource> {
+    let (source, protocol) = match origin {
+        Origin::Local(path) => (
+            fs::canonicalize(path)
+                .context("find the local Git repository")?
+                .into_os_string(),
+            "file",
+        ),
+        Origin::Remote(url) => {
+            let protocol = remote_protocol(&url)?;
+            (url.into(), protocol)
+        }
+    };
+    let reference = format!("refs/heads/{branch}");
+    run_git(git().args(["check-ref-format", &reference]))
+        .context("validate the release branch name")?;
+    run_git(
+        git_for(protocol)
+            .args([
+                "clone",
+                "--quiet",
+                "--bare",
+                "--no-local",
+                "--no-tags",
+                "--single-branch",
+            ])
+            .arg(format!("--branch={branch}"))
+            .arg("--")
+            .arg(source)
+            .arg(target),
+    )?;
+    ReleaseSource::validate_branch(target, branch).context("validate the mirrored release branch")
+}
+
 pub(crate) fn refresh(directory: &Path, event: Uuid) -> Result<()> {
     let branch = refresh_mirror(directory, event)?;
     println!("Refreshed {branch} for event {event}");
     Ok(())
 }
 
-pub(crate) fn refresh_mirror(directory: &Path, event: Uuid) -> Result<String> {
+pub(crate) async fn watch(directory: &Path, event: Uuid, seconds: u64) -> Result<()> {
+    let directory = instance_directory(directory)?;
+    binding(&directory, event)?;
+    println!("Refreshing the API's Git mirror for event {event} every {seconds} seconds.");
+    let mut interval = tokio::time::interval(Duration::from_secs(seconds));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        let directory = directory.clone();
+        match tokio::task::spawn_blocking(move || refresh_mirror(&directory, event)).await? {
+            Ok(_) => (),
+            Err(error) => {
+                eprintln!("Could not refresh the API's Git mirror. Will retry. {error:#}");
+            }
+        }
+    }
+}
+
+fn refresh_mirror(directory: &Path, event: Uuid) -> Result<String> {
     let directory = instance_directory(directory)?;
     let _lock = lock_configuration(&directory)?;
     let (mirror, branch) = binding(&directory, event)?;
+    fetch_mirror(&mirror, &branch)?;
+    #[cfg(unix)]
+    make_readable(&mirror)?;
+    Ok(branch)
+}
+
+pub(crate) fn fetch_mirror(mirror: &Path, branch: &str) -> Result<()> {
     let reference = format!("refs/heads/{branch}");
     run_git(git().args(["check-ref-format", &reference]))
         .context("validate the release branch name")?;
     let origin = git()
-        .current_dir(&mirror)
+        .current_dir(mirror)
         .args(["config", "--local", "--get", "remote.origin.url"])
         .output()
         .context("read the mirror's Git origin")?;
@@ -141,17 +170,14 @@ pub(crate) fn refresh_mirror(directory: &Path, event: Uuid) -> Result<String> {
     } else {
         remote_protocol(std::str::from_utf8(&origin.stdout)?.trim_end_matches(['\r', '\n']))?
     };
-    run_git(git_for(protocol).current_dir(&mirror).args([
+    run_git(git_for(protocol).current_dir(mirror).args([
         "fetch",
         "--quiet",
         "--no-tags",
         "--",
         "origin",
         &format!("+{reference}:{reference}"),
-    ]))?;
-    #[cfg(unix)]
-    make_readable(&mirror)?;
-    Ok(branch)
+    ]))
 }
 
 pub(crate) fn check(directory: &Path, event: Uuid) -> Result<()> {

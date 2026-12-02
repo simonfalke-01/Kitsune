@@ -54,8 +54,13 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit challenge source answer`    | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
 | `kit challenge publish`          | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
 | `kit challenge release`          | Read the current published workload receipt. Reads an API token from standard input                                                                   |
-| `kit challenge publisher`        | Run signed-push publication jobs on the Compose host. Reads an event-scoped API token from standard input. `--once` processes at most one job         |
 | `kit challenge publication-jobs` | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
+| `kit challenge source watch`     | Keep an event's API-side Git mirror current on the platform host                                                                                      |
+| `kit orchestrate init`           | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
+| `kit orchestrate doctor`         | Check the linked event, compare both mirrors, and verify declared Compose engines                                                                     |
+| `kit orchestrate up`             | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
+| `kit orchestrate down`           | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |
+| `kit orchestrate run`            | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
 | `kit orchestrate preview`        | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 For example, validate the local `release` branch and check a linked event

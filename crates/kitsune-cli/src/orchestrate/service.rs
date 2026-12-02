@@ -1,0 +1,223 @@
+//! Manage the resident challenge agent through the host's service manager.
+
+use std::{
+    env,
+    fs::{self, OpenOptions},
+    io::{ErrorKind, Write as _},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use anyhow::{Context, Result, ensure};
+use secrecy::ExposeSecret as _;
+use uuid::Uuid;
+
+use crate::source::secrets::read_secret;
+
+use super::publisher::Connection;
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct UpOptions {
+    /// Directory created by kit orchestrate init.
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Challenge host SSH destination when issuing the command remotely.
+    #[arg(long)]
+    ssh: Option<String>,
+    /// Replace the saved API token with the token on standard input.
+    #[arg(long)]
+    replace_token: bool,
+}
+
+const TOKEN: &str = "api-token";
+
+pub(crate) fn up(options: &UpOptions) -> Result<()> {
+    if let Some(destination) = options.ssh.as_deref() {
+        return run_remote(destination, "up", &options.directory, options.replace_token);
+    }
+    let (directory, connection) = Connection::read(&options.directory)?;
+    let _lock = service_lock(&directory)?;
+    let service = service_name(&directory, &connection);
+    let unit = unit_directory()?.join(&service);
+    let kit = env::current_exe().context("find the installed kit executable")?;
+    let token = directory.join(TOKEN);
+    let config = unit_config(&kit, &directory, &token)?;
+    let changed = fs::read(&unit).ok().as_deref() != Some(config.as_bytes());
+    let replace = options.replace_token || !token.is_file();
+    if replace {
+        let secret = read_secret()?;
+        write_token(&directory, secret.expose_secret())?;
+    }
+    if changed {
+        fs::create_dir_all(
+            unit.parent()
+                .context("find the systemd user unit directory")?,
+        )?;
+        fs::write(&unit, config).context("write the publisher's systemd user unit")?;
+        systemctl(&["daemon-reload"])?;
+    }
+    systemctl(&["enable", &service])?;
+    systemctl(&[
+        if replace || changed {
+            "restart"
+        } else {
+            "start"
+        },
+        &service,
+    ])?;
+    println!("Started {service} for event {}.", connection.event);
+    Ok(())
+}
+
+pub(crate) fn down(directory: &Path, ssh: Option<&str>) -> Result<()> {
+    if let Some(destination) = ssh {
+        return run_remote(destination, "down", directory, false);
+    }
+    let (directory, connection) = Connection::read(directory)?;
+    let _lock = service_lock(&directory)?;
+    let service = service_name(&directory, &connection);
+    if unit_directory()?.join(&service).is_file() {
+        systemctl(&["disable", "--now", &service])?;
+    }
+    println!(
+        "Stopped the challenge agent for event {}.",
+        connection.event
+    );
+    Ok(())
+}
+
+fn run_remote(
+    destination: &str,
+    action: &str,
+    directory: &Path,
+    replace_token: bool,
+) -> Result<()> {
+    ensure!(
+        !destination.is_empty()
+            && !destination.starts_with('-')
+            && destination.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'-' | b'@' | b':' | b'[' | b']')),
+        "provide an SSH host, user@host, or host alias"
+    );
+    let directory = directory
+        .to_str()
+        .context("the remote directory must be valid UTF-8")?;
+    let directory = directory.replace('\'', "'\\''");
+    let rotation = if replace_token {
+        " --replace-token"
+    } else {
+        ""
+    };
+    let status = Command::new("ssh")
+        .args(["-T", "-o", "BatchMode=yes", "--", destination])
+        .arg(format!(
+            "kit orchestrate {action} --directory '{directory}'{rotation}"
+        ))
+        .status()
+        .context("connect to the challenge host over SSH")?;
+    ensure!(
+        status.success(),
+        "kit orchestrate {action} on {destination} failed ({status})"
+    );
+    Ok(())
+}
+
+fn systemctl(args: &[&str]) -> Result<()> {
+    let status = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .status()
+        .context("run systemctl. Set up a systemd user service manager on the challenge host")?;
+    ensure!(
+        status.success(),
+        "systemctl {} failed ({status})",
+        args.join(" ")
+    );
+    Ok(())
+}
+
+fn service_lock(directory: &Path) -> Result<fs::File> {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join("service.lock"))?;
+    lock.lock()
+        .context("lock the agent service configuration")?;
+    Ok(lock)
+}
+
+fn service_name(directory: &Path, connection: &Connection) -> String {
+    let id = Uuid::new_v5(&connection.event, directory.as_os_str().as_encoded_bytes());
+    format!("kitsune-challenge-{id}.service")
+}
+
+fn unit_directory() -> Result<PathBuf> {
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::home_dir().map(|home| home.join(".config")))
+        .context("find the user configuration directory")?;
+    Ok(config.join("systemd/user"))
+}
+
+fn unit_config(kit: &Path, directory: &Path, token: &Path) -> Result<String> {
+    let kit = unit_argument(kit)?;
+    let directory = unit_argument(directory)?;
+    let token = unit_argument(token)?;
+    Ok(format!(
+        "\
+[Unit]\n\
+Description=Kitsune challenge agent\n\n\
+[Service]\n\
+Type=exec\n\
+ExecStart=:{kit} orchestrate run --directory {directory} --token-file {token}\n\
+Restart=on-failure\n\
+RestartSec=5s\n\
+KillMode=mixed\n\
+TimeoutStopSec=60s\n\
+UMask=0077\n\n\
+[Install]\n\
+WantedBy=default.target\n"
+    ))
+}
+
+fn unit_argument(path: &Path) -> Result<String> {
+    let text = path.to_str().context("systemd requires UTF-8 paths")?;
+    ensure!(
+        !text.chars().any(char::is_control),
+        "systemd paths cannot contain control characters"
+    );
+    Ok(format!(
+        "\"{}\"",
+        text.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%")
+    ))
+}
+
+fn write_token(directory: &Path, token: &str) -> Result<()> {
+    let staging = directory.join(format!(".token-{}", Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let result = (|| {
+        let mut file = options.open(&staging)?;
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&staging, directory.join(TOKEN))
+    })();
+    if let Err(error) = result {
+        if let Err(cleanup) = fs::remove_file(&staging)
+            && cleanup.kind() != ErrorKind::NotFound
+        {
+            return Err(cleanup).context("remove the staged API token after saving failed");
+        }
+        return Err(error).context("save the publisher API token");
+    }
+    Ok(())
+}

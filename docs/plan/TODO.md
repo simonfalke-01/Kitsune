@@ -304,6 +304,9 @@ or scaffolding alone.
       through the CLI. Verify that the deployed API imports the linked source.
 - [x] Link a remote Git release branch from `kit`, refresh the mirror when the
       branch advances, and run the remote source check with the packaged binary.
+- [x] Configure a resident Compose publisher on a separate challenge host.
+      Manage its service with `kit orchestrate up` and `down` on the challenge
+      host or through SSH from the platform host.
 - [x] Configure signed push delivery and protected answers through the CLI.
 - [ ] Implement the `kit orchestrate` command group to configure and verify
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
@@ -314,6 +317,9 @@ or scaffolding alone.
       Compose tooling absent from the operator host.
 - [ ] Use `kit orchestrate` to configure instance quotas, warm capacity, and
       autoscaling limits, and to inspect runtime health, demand, and capacity.
+- [ ] Expose authorized, audited per-challenge start and stop, replica controls,
+      runtime statistics, and logs in both `kit orchestrate` and the organizer web
+      interface. Use the same API policy and capacity limits for both surfaces.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.
