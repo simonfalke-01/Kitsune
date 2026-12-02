@@ -160,6 +160,11 @@ fn git() -> Command {
         "protocol.allow=never",
         "-c",
         "protocol.file.allow=always",
+        // Background Git maintenance can race with the permissions pass.
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
     ]);
     command
 }
@@ -177,16 +182,22 @@ fn run_git(command: &mut Command) -> Result<()> {
 
 #[cfg(unix)]
 fn make_readable(directory: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
+    use std::{io::ErrorKind, os::unix::fs::PermissionsExt as _};
 
     fs::set_permissions(directory, fs::Permissions::from_mode(0o755))?;
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
-        let kind = entry.file_type()?;
+        let path = entry.path();
+        let kind = entry
+            .file_type()
+            .with_context(|| format!("inspect {}", path.display()))?;
         if kind.is_dir() {
-            make_readable(&entry.path())?;
-        } else if kind.is_file() {
-            fs::set_permissions(entry.path(), fs::Permissions::from_mode(0o644))?;
+            make_readable(&path)?;
+        } else if kind.is_file()
+            && let Err(error) = fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
+            && error.kind() != ErrorKind::NotFound
+        {
+            return Err(error).with_context(|| format!("make {} readable", path.display()));
         }
     }
     Ok(())
