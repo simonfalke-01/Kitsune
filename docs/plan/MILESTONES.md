@@ -33,10 +33,11 @@ Each exit criterion requires passing focused tests and ledger evidence.
   behavior, and WCAG AA pass with neutral mascot slots.
 - [ ] 13 — Kitsune platform deployment with Compose, OCI/Podman, Helm,
   Terraform, and raw Kubernetes works and is documented. Starting with the
-  installed `kit` binary, an operator can initialize and start a Kitsune
-  instance, create the first administrator, and verify the deployment without
-  a source checkout, browser setup, or hand-edited configuration. Every CLI
-  command works and is documented.
+  installed `kit` binary, `kit init <directory>` creates an instance directory
+  with configuration and deployment files ready for `kit up`. An operator
+  can start the instance, create the first administrator, and verify the
+  deployment without a source checkout, browser setup, or hand-edited
+  configuration. Every CLI command works and is documented.
 - [ ] 14 — Unit, integration, contract, component, and 10k load tests
   meet gates; CI, scans, coverage, and performance budgets pass.
 - [ ] 15 — Starlight documentation and generated API reference are accurate and
