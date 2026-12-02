@@ -38,9 +38,12 @@ Each exit criterion requires passing focused tests and ledger evidence.
   with configuration and deployment files ready for `kit up`. An operator
   can start the instance, create the first administrator, and verify the
   deployment without a source checkout, browser setup, or hand-edited
-  configuration. Every CLI command works and is documented.
-- [ ] 14 — Unit, integration, contract, component, and 10k load tests
-  meet gates; CI, scans, coverage, and performance budgets pass.
+  configuration. CI builds the API and web OCI images. A published release
+  delivers both images and a downloadable `kit` binary pinned to the matching
+  image digests. Every CLI command works and is documented.
+- [ ] 14 — Unit, integration, contract, component, and 10k load tests meet
+  gates. CI builds the API and web OCI images, and the release workflow builds
+  the `kit` binary. Scans, coverage, and performance budgets pass.
 - [ ] 15 — Starlight documentation and generated API reference are accurate and
   build; rich seed data works.
 - [ ] 16 — Original hand-authored Kon state art, restrained animation, identity,

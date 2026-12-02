@@ -316,6 +316,10 @@ or scaffolding alone.
 - [ ] Provide an installable `kit` release and a CLI-only path to initialize,
       start, and verify a fresh Kitsune instance using release artifacts. Make
       the default Compose path work without a source checkout or manual edits.
+- [ ] Build the API and web OCI images in CI. On a published release, publish
+      both images and attach a checksummed `kit` binary with the matching
+      immutable image references. Install that artifact and verify `kit init`
+      and `kit up` from outside the source checkout.
 - [x] Implement `kit init <directory>` with supplied OCI images to create a self-contained instance
       directory with usable `kit.toml` and deployment files. Generate the
       required local secrets with restricted permissions. Preserve existing
