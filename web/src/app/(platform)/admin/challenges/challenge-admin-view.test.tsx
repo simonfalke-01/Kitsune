@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChallengeAdminView } from './challenge-admin-view';
@@ -95,6 +95,53 @@ describe('ChallengeAdminView', () => {
     mocks.state.isLoading = false;
   });
 
+  it('shows Git validation results and retains the latest report when refresh fails', async () => {
+    const commit = 'aa'.repeat(20);
+    mocks.get
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            branch: 'release/stable',
+            changes: { added: ['paper-trail'], changed: [], removed: ['retired-puzzle'] },
+            commit,
+            id: 'git-validation-a',
+            queued_at: '2026-12-02T02:45:00Z',
+            status: 'validated'
+          },
+          {
+            branch: 'release/stable',
+            commit: 'bb'.repeat(20),
+            id: 'git-validation-b',
+            problem: 'event.yml:version: only manifest version 1 is supported',
+            queued_at: '2026-12-02T02:40:00Z',
+            status: 'failed'
+          }
+        ]
+      })
+      .mockRejectedValueOnce(new Error('offline'));
+    render(<ChallengeAdminView />);
+
+    expect(mocks.get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Git validation' }));
+    expect(await screen.findByText('No Git validations yet')).toBeVisible();
+    expect(mocks.get).toHaveBeenCalledWith(
+      '/api/v1/events/{event_id}/challenge-source/syncs',
+      expect.objectContaining({ params: { path: { event_id: 'event-a' } } })
+    );
+
+    const panel = screen.getByRole('dialog', { name: 'Git validation' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Refresh' }));
+    expect(await within(panel).findByText(commit)).toBeVisible();
+    expect(within(panel).getByText('paper-trail')).toBeVisible();
+    expect(within(panel).getByText('retired-puzzle')).toBeVisible();
+    expect(within(panel).getByText(/only manifest version 1 is supported/)).toBeVisible();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Refresh' }));
+    expect(await within(panel).findByText('Validation history may be out of date')).toBeVisible();
+    expect(within(panel).getByText(commit)).toBeVisible();
+  });
+
   it('shows the event phase and authoring actions', () => {
     mocks.state.challenges = [headerMaze, uploadRiddle];
     render(<ChallengeAdminView />);
@@ -122,8 +169,8 @@ describe('ChallengeAdminView', () => {
     );
     expect(screen.getByText('100')).toBeVisible();
     expect(screen.getByText('500 to 100')).toBeVisible();
-    expect(screen.getByText('Published')).toBeVisible();
-    expect(screen.getByText('Draft')).toBeVisible();
+    expect(screen.getByRole('gridcell', { name: 'Published' })).toBeVisible();
+    expect(screen.getByRole('gridcell', { name: 'Draft' })).toBeVisible();
 
     expect(screen.getByRole('heading', { name: 'Header maze' })).toBeVisible();
     expect(screen.getByText('Inspect the proxy chain.')).toBeVisible();

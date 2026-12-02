@@ -109,9 +109,9 @@ delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
 trees from the delivery and reports added, changed, and removed challenges.
 
-With `challenge_manage` for the event, use
-`GET /api/v1/events/{event_id}/challenge-source/syncs` to see the latest 30
-jobs and their results. A job can be queued, validating, validated, or failed.
+With `challenge_manage` for the event, open **Admin → Challenges → Git
+validation** or use `GET /api/v1/events/{event_id}/challenge-source/syncs`
+to see the latest 30 jobs. A job can be queued, validating, validated, or failed.
 If the previous commit is missing or invalid, the job reports that comparison
 was unavailable. These jobs validate manifests and produce reports. Use the
 existing import workflow to add challenge records to the catalog.

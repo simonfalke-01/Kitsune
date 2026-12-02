@@ -7,8 +7,8 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Current milestone: declarative challenge deployment. The committed source
   validator, operator-configured Git import, and signed GitHub push queue are
   implemented. The queue validates exact commits and exposes tenant-scoped
-  history through OpenAPI. Organizer history, provider policy checks, previews,
-  and publishing remain open.
+  history through OpenAPI and challenge administration. Provider policy
+  checks, previews, and publishing remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -119,9 +119,8 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: expose Git validation jobs in challenge
-  administration and add provider-side build and preview execution. The
-  cross-route responsive and accessibility audit also remains open.
+- Next for challenge deployment: add provider-side build and preview execution.
+  The cross-route responsive and accessibility audit also remains open.
 
 ## Verified
 
@@ -129,6 +128,12 @@ Updated: 2026-12-02 (Asia/Singapore)
   matching, concurrent redelivery, permission-scoped history, expired worker
   claims, exact revisions, and validation results. The full all-feature Rust
   suite and strict Clippy pass. OpenAPI and the TypeScript client are generated.
+- The organizer Git validation sheet shows real signed deliveries against a
+  local Git repository, including an older valid commit and a newer invalid
+  manifest. Chromium verified keyboard focus, Escape, reduced motion, and
+  no overflow at 360, 390, 800, 1024, and 1440px. Light desktop and dark mobile
+  screenshots were reviewed and axe found no violations in the sheet. The
+  web checks and webpack production build pass.
 - `PROMPT.md` read and treated as the source specification.
 - CTFd reference inspected only for externally visible features and schema
   concepts; no source or assets copied.

@@ -34,6 +34,7 @@ import { useEvent } from '../../../event-context';
 import { useSession } from '../../../session-context';
 import { ChallengeEditor } from './challenge-editor';
 import { ChallengeImportDialog } from './challenge-import-dialog';
+import { ChallengeSyncHistory } from './challenge-sync-history';
 
 const stateOptions = [
   { id: 'all', label: 'All states' },
@@ -163,6 +164,7 @@ function EventChallengeCatalog({ eventId }: { eventId: string }) {
         actions={
           createOpen ? undefined : (
             <>
+              <ChallengeSyncHistory eventId={eventId} />
               <ChallengeImportDialog eventId={eventId} onImported={refreshCatalog} />
               <Button
                 autoFocus={restoreCreateFocus}

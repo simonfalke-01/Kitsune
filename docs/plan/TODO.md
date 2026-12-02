@@ -274,7 +274,7 @@ or scaffolding alone.
       records from the commit reviewed in the organizer preview.
 - [x] Authenticate GitHub push deliveries and persist tenant-scoped validation
       jobs with commit deduplication, worker recovery, and OpenAPI history.
-- [ ] Show Git validation results in challenge administration.
+- [x] Show Git validation results in challenge administration.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the
