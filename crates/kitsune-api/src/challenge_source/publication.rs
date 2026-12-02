@@ -1,5 +1,7 @@
 //! Event-scoped release work for an authenticated host publisher.
 
+use std::collections::BTreeMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -31,6 +33,14 @@ pub enum PublicationOutcome {
     PreviewPassed {
         lease: Uuid,
         artifact_sha256: String,
+        #[serde(default)]
+        built_images: BTreeMap<String, String>,
+    },
+    BuildFailed {
+        lease: Uuid,
+    },
+    Renew {
+        lease: Uuid,
     },
     PreviewFailed {
         lease: Uuid,
@@ -149,7 +159,7 @@ pub(crate) async fn claim(
     request_body = PublicationOutcome,
     responses(
         (status = 200, body = ManagedReleaseResponse),
-        (status = 204, description = "Failure or stale job recorded"),
+        (status = 204, description = "Lease renewed, job released, or failure recorded"),
         (status = 401, body = ErrorBody),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
@@ -171,6 +181,7 @@ pub(crate) async fn complete(
         PublicationOutcome::PreviewPassed {
             lease,
             artifact_sha256,
+            built_images,
         } => {
             let lease = PublicationLease { job, token: lease };
             let candidate = jobs.leased(publisher, lease).await?;
@@ -194,11 +205,18 @@ pub(crate) async fn complete(
                 PublishManagedReleaseRequest::from_preview(
                     candidate.source_commit,
                     artifact_sha256,
+                    built_images,
                 ),
                 Some(lease),
             )
             .await?;
             return Ok(Json(release).into_response());
+        }
+        PublicationOutcome::BuildFailed { lease } => (lease, "build_failed"),
+        PublicationOutcome::Renew { lease } => {
+            jobs.renew(publisher, PublicationLease { job, token: lease })
+                .await?;
+            return Ok(StatusCode::NO_CONTENT.into_response());
         }
         PublicationOutcome::PreviewFailed { lease } => (lease, "preview_failed"),
         PublicationOutcome::PublicationRejected { lease } => (lease, "publication_rejected"),

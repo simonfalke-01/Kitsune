@@ -1,6 +1,6 @@
 //! Publish canonical immutable workload artifacts for configured Git sources.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{
     Json,
@@ -18,8 +18,11 @@ use uuid::Uuid;
 use crate::{Actor, ApiResult, AppState, ErrorBody};
 
 /// Resolve a pinned workload against the configured branch and published predecessor.
-pub type GitReleaseLoader =
-    Arc<dyn Fn(&str, &str, Option<&str>) -> DomainResult<ComposePreview> + Send + Sync>;
+pub type GitReleaseLoader = Arc<
+    dyn Fn(&str, &str, Option<&str>, &BTreeMap<String, String>) -> DomainResult<ComposePreview>
+        + Send
+        + Sync,
+>;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +33,9 @@ pub struct PublishManagedReleaseRequest {
     /// SHA-256 of the canonical artifact that passed the provider preview.
     #[schema(pattern = "^[a-f0-9]{64}$")]
     artifact_sha256: String,
+    /// Immutable OCI references keyed by the commit's declared build aliases.
+    #[serde(default)]
+    built_images: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -134,18 +140,6 @@ pub(super) async fn publish(
     let current = repository
         .current(organization, EventId(event), &challenge)
         .await?;
-    if lease.is_none()
-        && let Some(current) = current.as_ref()
-        && current.source_commit == commit
-        && current.artifact_sha256 == request.artifact_sha256
-    {
-        return Ok(ManagedReleaseResponse {
-            id: current.id,
-            source_commit: current.source_commit.clone(),
-            artifact_sha256: current.artifact_sha256.clone(),
-            published_at: current.published_at,
-        });
-    }
     let loader = state
         .challenge_release_loaders
         .get(&event)
@@ -160,7 +154,12 @@ pub(super) async fn publish(
     let expected_previous = current.map(|release| release.id);
     let artifact = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        loader(&commit, &challenge, predecessor.as_deref())
+        loader(
+            &commit,
+            &challenge,
+            predecessor.as_deref(),
+            &request.built_images,
+        )
     })
     .await
     .map_err(|_| DomainError::Unavailable("Git release reader stopped.".into()))??;
@@ -201,10 +200,15 @@ pub(super) async fn publish(
 }
 
 impl PublishManagedReleaseRequest {
-    pub(super) fn from_preview(source_commit: String, artifact_sha256: String) -> Self {
+    pub(super) fn from_preview(
+        source_commit: String,
+        artifact_sha256: String,
+        built_images: BTreeMap<String, String>,
+    ) -> Self {
         Self {
             source_commit,
             artifact_sha256,
+            built_images,
         }
     }
 }

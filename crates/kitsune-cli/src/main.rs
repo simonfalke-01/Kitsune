@@ -132,6 +132,9 @@ enum OrchestrateCommand {
         commit: String,
         #[arg(long)]
         challenge: String,
+        /// JSON receipt produced by kit orchestrate build for this commit and challenge.
+        #[arg(long)]
+        built_images: Option<PathBuf>,
         #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
         wait_seconds: u32,
     },
@@ -171,6 +174,9 @@ enum ChallengeCommand {
         commit: String,
         #[arg(long)]
         challenge: String,
+        /// JSON receipt produced by kit orchestrate build for this commit and challenge.
+        #[arg(long)]
+        built_images: Option<PathBuf>,
         /// Seconds to wait for preview readiness.
         #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
         wait_seconds: u32,
@@ -300,7 +306,17 @@ async fn main() -> Result<()> {
                 commit,
                 challenge,
                 wait_seconds,
-            } => orchestrate::preview(&repository, &commit, &challenge, wait_seconds).await?,
+                built_images,
+            } => {
+                orchestrate::preview(
+                    &repository,
+                    &commit,
+                    &challenge,
+                    wait_seconds,
+                    built_images.as_deref(),
+                )
+                .await?;
+            }
         },
         Command::Admin {
             command:
@@ -357,8 +373,16 @@ async fn main() -> Result<()> {
                 commit,
                 challenge,
                 wait_seconds,
+                built_images,
             } => {
-                orchestrate::publish(&directory, &commit, &challenge, wait_seconds).await?;
+                orchestrate::publish(
+                    &directory,
+                    &commit,
+                    &challenge,
+                    wait_seconds,
+                    built_images.as_deref(),
+                )
+                .await?;
             }
             ChallengeCommand::Release {
                 directory,

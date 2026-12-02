@@ -1,6 +1,9 @@
 //! Compile a pinned Compose workload into a disposable preview definition.
 
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -45,6 +48,16 @@ pub struct ComposePreview {
 impl ComposePreview {
     /// Resolve the named challenge and workload from an exact Git commit.
     pub fn load(repository: &Path, commit: &str, challenge: &str) -> Result<Self, ReleaseError> {
+        Self::load_with_images(repository, commit, challenge, &BTreeMap::new())
+    }
+
+    /// Resolve declared build aliases against immutable image references from the publisher.
+    pub fn load_with_images(
+        repository: &Path,
+        commit: &str,
+        challenge: &str,
+        images: &BTreeMap<String, String>,
+    ) -> Result<Self, ReleaseError> {
         let release = ReleaseSource::validate(repository, commit)?;
         let source = release.challenges.get(challenge).ok_or_else(|| {
             ReleaseError::at(
@@ -67,17 +80,30 @@ impl ComposePreview {
                 "this preview command requires a Compose provider",
             ));
         }
-        if !runtime.builds.is_empty() || !runtime.secrets.is_empty() {
+        if !runtime.secrets.is_empty() {
             return Err(ReleaseError::at(
                 &source.manifest,
                 "delivery",
-                "use prebuilt image digests and preview-specific configuration without protected runtime secrets",
+                "use preview configuration without protected runtime secrets",
+            ));
+        }
+        if images.len() != runtime.builds.len()
+            || !runtime.builds.iter().all(|build| {
+                images
+                    .get(&build.image)
+                    .is_some_and(|image| pinned_image(image))
+            })
+        {
+            return Err(ReleaseError::at(
+                &source.manifest,
+                "delivery.builds",
+                "supply a pinned image digest for every declared build",
             ));
         }
         let path = resolve(&source.manifest, "delivery.workload", &runtime.workload)?;
         let revision = GitRevision::open(repository, &release.commit)?;
         let (contents, _) = revision.read_text(&path, MAX_WORKLOAD_BYTES)?;
-        let workload = compile(&path, &contents, &runtime.service)?;
+        let workload = compile(&path, &contents, &runtime.service, images)?;
         Ok(Self {
             source_commit: release.commit,
             challenge_id: challenge.into(),
@@ -101,7 +127,12 @@ impl ComposePreview {
     }
 }
 
-fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseError> {
+fn compile(
+    path: &str,
+    source: &str,
+    gateway: &str,
+    images: &BTreeMap<String, String>,
+) -> Result<Value, ReleaseError> {
     let mut document: Map<String, Value> = manifest::decode(path, source)?;
     if document
         .keys()
@@ -137,6 +168,7 @@ fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseErro
             "include the player-facing service in a stack of at most eight services",
         ));
     }
+    let mut used_images = BTreeSet::new();
     for (name, definition) in services.iter_mut() {
         if !identifier(name) {
             return Err(ReleaseError::at(
@@ -149,6 +181,12 @@ fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseErro
         let service = definition
             .as_object_mut()
             .ok_or_else(|| ReleaseError::at(path, &field, "expected a service mapping"))?;
+        if let Some(alias) = service.get("image").and_then(Value::as_str)
+            && let Some(reference) = images.get(alias)
+        {
+            used_images.insert(alias.to_owned());
+            service.insert("image".into(), json!(reference));
+        }
         validate_service(path, &field, service, volumes)?;
         for value in service.values_mut() {
             escape_interpolation(value);
@@ -169,6 +207,13 @@ fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseErro
         service.insert("mem_limit".into(), json!("512m"));
         service.insert("pids_limit".into(), json!(128));
         service.insert("cpus".into(), json!(1));
+    }
+    if used_images.len() != images.len() {
+        return Err(ReleaseError::at(
+            path,
+            "services",
+            "each build must be used as a service image",
+        ));
     }
     Ok(
         json!({"services": services, "volumes": volumes, "networks": {"default": {"internal": true}}}),
@@ -278,6 +323,10 @@ mod tests {
 
     const IMAGE: &str = "example.test/service@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseError> {
+        super::compile(path, source, gateway, &BTreeMap::new())
+    }
+
     #[test]
     fn keeps_gateway_and_data_inside_the_project() {
         let source = format!(
@@ -292,6 +341,32 @@ mod tests {
         assert_eq!(services["data"]["pids_limit"], 128);
         assert_eq!(compiled["networks"]["default"]["internal"], true);
         assert_eq!(compiled["volumes"]["state"], json!({}));
+    }
+
+    #[test]
+    fn substitutes_only_used_digest_pinned_build_images() {
+        let source = "services:\n  gateway:\n    image: built-gateway\n";
+        let images = BTreeMap::from([("built-gateway".into(), IMAGE.into())]);
+        let workload = super::compile("compose.yml", source, "gateway", &images).unwrap();
+        assert_eq!(workload["services"]["gateway"]["image"], IMAGE);
+        assert!(
+            super::compile(
+                "compose.yml",
+                source,
+                "gateway",
+                &BTreeMap::from([("built-gateway".into(), "bad:latest".into())])
+            )
+            .is_err()
+        );
+        assert!(
+            super::compile(
+                "compose.yml",
+                &source.replace("built-gateway", IMAGE),
+                "gateway",
+                &images
+            )
+            .is_err()
+        );
     }
 
     #[test]

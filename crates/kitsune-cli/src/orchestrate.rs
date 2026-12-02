@@ -23,8 +23,10 @@ pub(crate) async fn preview(
     commit: &str,
     challenge: &str,
     seconds: u32,
+    built_images: Option<&Path>,
 ) -> Result<()> {
-    let definition = ComposePreview::load(repository, commit, challenge)?;
+    let images = build::read_receipt(built_images, commit, challenge)?;
+    let definition = ComposePreview::load_with_images(repository, commit, challenge, &images)?;
     run_preview(&definition, seconds, &std::env::temp_dir()).await?;
     println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
     Ok(())
@@ -35,6 +37,7 @@ pub(crate) async fn publish(
     commit: &str,
     challenge: &str,
     seconds: u32,
+    built_images: Option<&Path>,
 ) -> Result<()> {
     let (directory, connection) = publisher::Connection::read(directory)?;
     let url = release_url(&connection.api_origin, connection.event, challenge)?;
@@ -47,7 +50,8 @@ pub(crate) async fn publish(
         tip.eq_ignore_ascii_case(commit),
         "Publish the current mirrored release branch tip."
     );
-    let artifact = ComposePreview::load(&repository, &tip, challenge)?;
+    let images = build::read_receipt(built_images, &tip, challenge)?;
+    let artifact = ComposePreview::load_with_images(&repository, &tip, challenge, &images)?;
     let digest = artifact.digest()?;
     publisher::recover_previews(&directory).await?;
     run_preview(&artifact, seconds, &directory).await?;
@@ -59,7 +63,7 @@ pub(crate) async fn publish(
     let response = instance::client()?
         .post(url)
         .bearer_auth(token.expose_secret())
-        .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest}))
+        .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest, "built_images": images}))
         .send().await.context("submit the previewed release to the Kitsune API")?;
     print_release(response).await
 }

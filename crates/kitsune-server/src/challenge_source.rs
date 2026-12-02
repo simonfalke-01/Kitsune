@@ -45,8 +45,8 @@ pub(crate) fn release_loaders(
         .iter()
         .map(|(&event, source)| {
             let source = source.clone();
-            let loader: GitReleaseLoader = Arc::new(move |commit, challenge, previous| {
-                source.resolve_release(commit, challenge, previous)
+            let loader: GitReleaseLoader = Arc::new(move |commit, challenge, previous, images| {
+                source.resolve_release(commit, challenge, previous, images)
             });
             (event, loader)
         })
@@ -110,6 +110,7 @@ impl GitSourceConfig {
         commit: &str,
         challenge: &str,
         previous: Option<&str>,
+        images: &BTreeMap<String, String>,
     ) -> DomainResult<ComposePreview> {
         let tip = self.tip()?;
         if tip != commit {
@@ -124,7 +125,7 @@ impl GitSourceConfig {
                 )
             })?;
         }
-        ComposePreview::load(&self.repository, commit, challenge)
+        ComposePreview::load_with_images(&self.repository, commit, challenge, images)
             .map_err(|error| DomainError::Validation(error.to_string()))
     }
 

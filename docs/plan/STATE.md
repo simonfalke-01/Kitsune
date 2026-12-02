@@ -8,9 +8,8 @@ Updated: 2026-12-02 (Asia/Singapore)
   validator, operator-configured Git import, and signed GitHub push queue are
   implemented. The queue validates exact commits and exposes tenant-scoped
   history through OpenAPI and challenge administration. The host publisher
-  previews and records releases for digest-pinned Compose workloads. The
-  standalone image build command is available. Automatic build-to-release
-  integration, runtime connections, and instance lifecycle remain open.
+  builds, previews, and records digest-pinned Compose releases. Native
+  provider connections and the managed instance lifecycle remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -130,6 +129,12 @@ Updated: 2026-12-02 (Asia/Singapore)
   OCI registry. Pulling the result by digest produced the committed fixture
   contents even after the working tree changed. The command refused the default
   engine-integrated builder, and tests reject symlink build inputs.
+- A signed push built and uploaded an image, passed readiness with the registry
+  digest, and recorded an immutable Compose release. A subsequent broken
+  Dockerfile reported `build_failed` and preserved the previous release.
+  Manual publication from a build receipt passed and retry returned the same
+  release. PostgreSQL tests cover lease renewal and reject renewal by a
+  superseded owner.
 - The challenge agent has its own Git mirror and connects to the event's API
   using an event-scoped token. A systemd rehearsal verified start, authenticated
   job polling, shutdown, and restart with the saved token. The packaged CLI test

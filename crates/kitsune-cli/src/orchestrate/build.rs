@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use kitsune_orchestrator::release::{ImageBuildInput, ImageBuildPlan};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::{process::Command, time};
 use uuid::Uuid;
 
@@ -37,32 +37,79 @@ pub(crate) struct BuildOptions {
     wait_seconds: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct BuiltImages {
     source_commit: String,
     challenge: String,
     images: BTreeMap<String, String>,
 }
 
-pub(crate) async fn run(options: BuildOptions) -> Result<()> {
-    let registry = registry_prefix(&options.registry)?;
+#[derive(Deserialize, Serialize)]
+pub(super) struct BuildSettings {
+    pub(super) registry: String,
+    pub(super) builder: String,
+}
+
+impl BuildSettings {
+    pub(super) fn validate(&self) -> Result<()> {
+        registry_prefix(&self.registry)?;
+        ensure!(
+            !self.builder.is_empty()
+                && self
+                    .builder
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')),
+            "provide the name of an isolated Buildx builder"
+        );
+        Ok(())
+    }
+}
+
+pub(super) fn read_receipt(
+    path: Option<&Path>,
+    commit: &str,
+    challenge: &str,
+) -> Result<BTreeMap<String, String>> {
+    let Some(path) = path else {
+        return Ok(BTreeMap::new());
+    };
+    let receipt: BuiltImages =
+        serde_json::from_reader(fs::File::open(path).context("open the build receipt")?)
+            .context("read the build receipt produced by kit orchestrate build")?;
     ensure!(
-        !options.builder.is_empty()
-            && options
-                .builder
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')),
-        "provide the name of an isolated Buildx builder"
+        receipt.source_commit.eq_ignore_ascii_case(commit) && receipt.challenge == challenge,
+        "the build receipt is for a different commit or challenge"
     );
+    Ok(receipt.images)
+}
+
+pub(crate) async fn run(options: BuildOptions) -> Result<()> {
     let plan = ImageBuildPlan::load(&options.repository, &options.commit, &options.challenge)?;
     ensure!(
         !plan.inputs.is_empty(),
         "the challenge declares no image builds"
     );
+    let settings = BuildSettings {
+        registry: options.registry,
+        builder: options.builder,
+    };
+    let images = build(&options.repository, &plan, &settings, options.wait_seconds).await?;
+    let receipt = BuiltImages {
+        source_commit: plan.commit,
+        challenge: plan.challenge,
+        images,
+    };
+    println!("{}", serde_json::to_string_pretty(&receipt)?);
+    Ok(())
+}
+
+pub(super) async fn check_builder(settings: &BuildSettings) -> Result<()> {
+    settings.validate()?;
     let inspected = time::timeout(
         Duration::from_secs(30),
         docker()
-            .args(["buildx", "inspect", "--", &options.builder])
+            .args(["buildx", "inspect", "--", &settings.builder])
             .output(),
     )
     .await
@@ -80,30 +127,54 @@ pub(crate) async fn run(options: BuildOptions) -> Result<()> {
         }),
         "select an isolated docker-container Buildx builder"
     );
-    let workspace = std::env::temp_dir().join(format!("kitsune-build-{}", Uuid::new_v4().simple()));
-    instance::create_private_directory(&workspace).context("create a private build directory")?;
-    let result: Result<_> = async {
-        let mut images = BTreeMap::new();
-        for input in &plan.inputs {
-            let image = format!("{registry}/{}/{}", plan.challenge, input.image);
-            let digest = build_image(&options, &plan.commit, input, &image, &workspace).await?;
-            images.insert(input.image.clone(), format!("{image}@{digest}"));
-        }
-        Ok(BuiltImages {
-            source_commit: plan.commit,
-            challenge: plan.challenge,
-            images,
-        })
-    }
-    .await;
-    fs::remove_dir_all(&workspace).context("remove the build workspace")?;
-    let receipt: BuiltImages = result?;
-    println!("{}", serde_json::to_string_pretty(&receipt)?);
     Ok(())
 }
 
+pub(super) async fn build(
+    repository: &Path,
+    plan: &ImageBuildPlan,
+    settings: &BuildSettings,
+    seconds: u64,
+) -> Result<BTreeMap<String, String>> {
+    check_builder(settings).await?;
+    let path = std::env::temp_dir().join(format!("kitsune-build-{}", Uuid::new_v4().simple()));
+    instance::create_private_directory(&path).context("create a private build directory")?;
+    let workspace = BuildWorkspace(path);
+    let mut images = BTreeMap::new();
+    for input in &plan.inputs {
+        let image = format!("{}/{}/{}", settings.registry, plan.challenge, input.image);
+        let digest = build_image(
+            repository,
+            &settings.builder,
+            seconds,
+            &plan.commit,
+            input,
+            &image,
+            &workspace.0,
+        )
+        .await?;
+        images.insert(input.image.clone(), format!("{image}@{digest}"));
+    }
+    Ok(images)
+}
+
+struct BuildWorkspace(PathBuf);
+
+impl Drop for BuildWorkspace {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            eprintln!(
+                "Could not remove build workspace {}. {error}",
+                self.0.display()
+            );
+        }
+    }
+}
+
 async fn build_image(
-    options: &BuildOptions,
+    repository: &Path,
+    builder: &str,
+    seconds: u64,
     commit: &str,
     input: &ImageBuildInput,
     image: &str,
@@ -111,16 +182,16 @@ async fn build_image(
 ) -> Result<String> {
     let archive = workspace.join(format!("{}.tar", input.image));
     let metadata = workspace.join(format!("{}.json", input.image));
-    input.archive(&options.repository, commit, fs::File::create_new(&archive)?)?;
+    input.archive(repository, commit, fs::File::create_new(&archive)?)?;
     let tag = format!("{image}:{commit}");
     let status = time::timeout(
-        Duration::from_secs(options.wait_seconds),
+        Duration::from_secs(seconds),
         docker()
             .args([
                 "buildx",
                 "build",
                 "--builder",
-                &options.builder,
+                builder,
                 "--file",
                 &input.dockerfile,
                 "--tag",

@@ -1,13 +1,14 @@
 //! Run publication previews beside the configured container runtime.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, OpenOptions},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use kitsune_orchestrator::release::{ComposePreview, Provider, ReleaseSource};
+use kitsune_orchestrator::release::{ComposePreview, ImageBuildPlan, Provider, ReleaseSource};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -15,7 +16,11 @@ use uuid::Uuid;
 
 use crate::{instance, source};
 
-use super::{PreviewStack, checked_response, print_release};
+use super::{
+    PreviewStack,
+    build::{self, BuildSettings},
+    checked_response, print_release,
+};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct PublisherOptions {
@@ -50,6 +55,12 @@ pub(crate) struct InitOptions {
     remote: String,
     #[arg(long)]
     branch: String,
+    /// Existing containerized Buildx builder for automatic image builds.
+    #[arg(long, requires = "build_registry")]
+    build_builder: Option<String>,
+    /// OCI registry and namespace for automatic image builds.
+    #[arg(long, requires = "build_builder")]
+    build_registry: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,16 +69,25 @@ pub(super) struct Connection {
     pub(super) api_origin: String,
     pub(super) event: Uuid,
     pub(super) branch: String,
+    builds: Option<BuildSettings>,
 }
 
 const CONFIG: &str = "publisher.json";
 const MIRROR: &str = "mirror.git";
 
 pub(crate) fn init(options: InitOptions) -> Result<()> {
+    let builds = options
+        .build_builder
+        .zip(options.build_registry)
+        .map(|(builder, registry)| BuildSettings { registry, builder });
+    if let Some(builds) = &builds {
+        builds.validate()?;
+    }
     let connection = Connection {
         api_origin: api_origin(&options.api_origin)?,
         event: options.event,
         branch: options.branch,
+        builds,
     };
     let config = serde_json::to_vec_pretty(&connection)?;
     let directory = options.directory;
@@ -154,6 +174,10 @@ pub(crate) async fn doctor(directory: &Path) -> Result<()> {
         linked.commit,
         source.commit
     );
+    if let Some(builds) = &connection.builds {
+        build::check_builder(builds).await?;
+        println!("{} is available for image builds.", builds.builder);
+    }
     for (provider, program) in [(Provider::Docker, "docker"), (Provider::Podman, "podman")] {
         if source
             .challenges
@@ -217,6 +241,13 @@ enum Outcome {
     PreviewPassed {
         lease: Uuid,
         artifact_sha256: String,
+        built_images: BTreeMap<String, String>,
+    },
+    BuildFailed {
+        lease: Uuid,
+    },
+    Renew {
+        lease: Uuid,
     },
     PreviewFailed {
         lease: Uuid,
@@ -267,15 +298,16 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
                 }
             };
             if let Some(claim) = claim {
-                let outcome = preview_claim(
+                let preview = preview_claim(
                     &mirror,
                     &branch,
                     &workspace,
                     options.wait_seconds,
+                    connection.builds.as_ref(),
                     &claim,
                     &mut shutdown_requested,
-                )
-                .await?;
+                );
+                let outcome = await_with_lease(preview, &client, &url, &token, &claim).await?;
                 report_outcome(&client, &url, &token, &claim, &outcome)
                     .await
                     .context("an unfinished claim can be reclaimed after its lease expires")?;
@@ -297,7 +329,34 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     }
     .await;
     signal.abort();
+    if result.is_err()
+        && let Err(error) = recover_previews(&workspace).await
+    {
+        eprintln!("Could not remove the interrupted preview. {error:#}");
+    }
     result
+}
+
+async fn await_with_lease(
+    work: impl Future<Output = Result<Outcome>>,
+    client: &reqwest::Client,
+    url: &str,
+    token: &SecretString,
+    claim: &Claim,
+) -> Result<Outcome> {
+    let mut work = std::pin::pin!(work);
+    let period = Duration::from_mins(2);
+    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    let url = format!("{url}/{}", claim.id);
+    loop {
+        tokio::select! {
+            outcome = &mut work => return outcome,
+            _ = heartbeat.tick() => {
+                let response = send_outcome(client, &url, token, &Outcome::Renew { lease: claim.lease }).await?;
+                checked_response(response).await.context("renew the publication claim")?;
+            }
+        }
+    }
 }
 
 pub(super) fn lock(directory: &Path) -> Result<fs::File> {
@@ -389,6 +448,7 @@ async fn preview_claim(
     branch: &str,
     workspace: &Path,
     wait_seconds: u32,
+    build_settings: Option<&BuildSettings>,
     claim: &Claim,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Outcome> {
@@ -399,8 +459,34 @@ async fn preview_claim(
     if current != claim.source_commit {
         return Ok(Outcome::Stale { lease: claim.lease });
     }
-    let definition = match ComposePreview::load(repository, &claim.source_commit, &claim.challenge)
-    {
+    let plan = ImageBuildPlan::load(repository, &claim.source_commit, &claim.challenge)?;
+    let built_images = if plan.inputs.is_empty() {
+        BTreeMap::new()
+    } else {
+        let Some(settings) = build_settings else {
+            eprintln!(
+                "Publication {} requires a challenge image builder and registry.",
+                claim.id
+            );
+            return Ok(Outcome::BuildFailed { lease: claim.lease });
+        };
+        tokio::select! {
+            result = build::build(repository, &plan, settings, 600) => match result {
+                Ok(images) => images,
+                Err(error) => {
+                    eprintln!("Publication {} failed to build images. {error:#}", claim.id);
+                    return Ok(Outcome::BuildFailed { lease: claim.lease });
+                }
+            },
+            _ = shutdown.wait_for(|requested| *requested) => return Ok(Outcome::Interrupted { lease: claim.lease }),
+        }
+    };
+    let definition = match ComposePreview::load_with_images(
+        repository,
+        &claim.source_commit,
+        &claim.challenge,
+        &built_images,
+    ) {
         Ok(definition) => definition,
         Err(error) => {
             eprintln!(
@@ -425,6 +511,7 @@ async fn preview_claim(
             Ok(Outcome::PreviewPassed {
                 lease: claim.lease,
                 artifact_sha256: definition.digest()?,
+                built_images,
             })
         }
         Some(Err(error)) => {

@@ -191,6 +191,19 @@ impl<'a> PublicationJobs<'a> {
         tx.commit().await.map_err(unavailable)?;
         Ok(())
     }
+
+    pub async fn renew(&self, publisher: Publisher, lease: PublicationLease) -> DomainResult<()> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, publisher.organization, publisher.event).await?;
+        leased_job(&mut tx, publisher.event, publisher.user, lease).await?;
+        sqlx::query("UPDATE challenge_publication_jobs SET claimed_until = clock_timestamp() + interval '10 minutes' WHERE id = $1")
+            .bind(lease.job)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(())
+    }
 }
 
 async fn leased_job(
@@ -327,6 +340,18 @@ mod tests {
             .unwrap();
         assert_eq!(job.source_commit, source_commit);
         assert_eq!(job.attempts, 1);
+        let first_lease = PublicationLease {
+            job: job.id,
+            token: first_token,
+        };
+        jobs.renew(publisher, first_lease).await.unwrap();
+        assert!(
+            jobs.recent(publisher.organization, publisher.event)
+                .await
+                .unwrap()[0]
+                .claimed_until
+                > job.claimed_until
+        );
         let replacement_token = Uuid::new_v4();
         assert!(
             jobs.claim(publisher, 1, "release", replacement_token)
@@ -348,6 +373,10 @@ mod tests {
             .unwrap();
         assert_eq!(reclaimed.id, job.id);
         assert_eq!(reclaimed.attempts, 2);
+        assert!(matches!(
+            jobs.renew(publisher, first_lease).await,
+            Err(DomainError::Conflict(_))
+        ));
 
         let digest = "b".repeat(64);
         let artifact = serde_json::json!({"runtime": "fixture"});

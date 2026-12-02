@@ -31,9 +31,9 @@ GitHub push delivery.
 | Declare a shared stack           | `shared`      | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 | Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
-The CLI can [build OCI images from a pinned commit](#build-a-challenge-image).
-Automatic build-to-release integration, managed instance startup, and
-autoscaling are pending. The CLI preview uses a local Compose provider.
+The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
+before previewing a release. Managed instance startup and autoscaling are
+pending. The CLI preview uses a local Compose provider.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -51,15 +51,26 @@ configure registry authentication under the account running `kit`. Use a
 dedicated builder and its own network and resource policy for challenge authors.
 
 ```sh
-kit orchestrate build --repository ./event-source --commit "$commit" \\
-  --challenge relay --builder challenge-builder --registry registry.example.org/event
+kit orchestrate build --repository ./event-source --commit "$commit" \
+  --challenge relay --builder challenge-builder --registry registry.example.org/event \
+  > relay-images.json
+kit orchestrate preview --repository ./event-source --commit "$commit" \
+  --challenge relay --built-images relay-images.json
 ```
 
 The command uploads the image and prints the Git commit and immutable OCI
 references as JSON. Build inputs come from the commit tree. Uncommitted files
-and changes do not enter the context. To preview or publish a Compose release
-today, put the reported `image@sha256:...` reference in the Compose workload
-and remove the corresponding `delivery.builds` entry before committing it.
+and changes do not enter the context. Set `image: gateway` in the Compose
+service to use the declared build key. Pass the same `--built-images` receipt
+to `kit challenge publish` for manual publication. The API independently
+reconstructs the pinned workload before recording the release.
+
+For automatic publication, pass both `--build-builder challenge-builder` and
+`--build-registry registry.example.org/event` to `kit orchestrate init`.
+When a signed push queues a challenge with `delivery.builds`, the agent builds
+and pushes the declared images, tests the Compose workload using the digests,
+then reports them to the API. A build or preview failure preserves the last
+published release.
 
 ## Preview a Compose workload
 
@@ -294,6 +305,7 @@ that the job's `release_id` matches the ID returned by `kit challenge release`.
 | Validation cannot see the commit | Run `kit challenge source refresh`, check the remote credentials, and compare the reported commit from `kit challenge source check`      |
 | The publisher reports `403`      | Check the token's event restriction and its `challenge_manage` and `instance_manage` scopes                                              |
 | `preview_failed`                 | Read the publisher log, confirm the runtime can pull the pinned images, and reproduce the readiness check with `kit orchestrate preview` |
+| `build_failed`                   | Read the agent log. Check Buildx and the registry credentials under the agent account, then push a corrected commit or publish manually  |
 
 The API reference covers [job history, claims, and outcomes](API_ENDPOINTS.md).
 

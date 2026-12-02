@@ -2958,6 +2958,15 @@
               "artifact_sha256": {
                 "type": "string"
               },
+              "built_images": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "lease": {
                 "format": "uuid",
                 "type": "string"
@@ -2972,6 +2981,44 @@
             "required": [
               "lease",
               "artifact_sha256",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "build_failed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "renew"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
               "outcome"
             ],
             "type": "object"
@@ -3061,6 +3108,16 @@
             "description": "SHA-256 of the canonical artifact that passed the provider preview.",
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
+          },
+          "built_images": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Immutable OCI references keyed by the commit's declared build aliases.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "source_commit": {
             "description": "Full commit ID from the successful preview.",
@@ -8352,7 +8409,7 @@
             }
           },
           "204": {
-            "description": "Failure or stale job recorded"
+            "description": "Lease renewed, job released, or failure recorded"
           },
           "401": {
             "content": {

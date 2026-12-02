@@ -2651,10 +2651,23 @@ export interface components {
         };
         PublicationOutcome: {
             artifact_sha256: string;
+            built_images?: {
+                [key: string]: string;
+            };
             /** Format: uuid */
             lease: string;
             /** @enum {string} */
             outcome: "preview_passed";
+        } | {
+            /** Format: uuid */
+            lease: string;
+            /** @enum {string} */
+            outcome: "build_failed";
+        } | {
+            /** Format: uuid */
+            lease: string;
+            /** @enum {string} */
+            outcome: "renew";
         } | {
             /** Format: uuid */
             lease: string;
@@ -2679,6 +2692,10 @@ export interface components {
         PublishManagedReleaseRequest: {
             /** @description SHA-256 of the canonical artifact that passed the provider preview. */
             artifact_sha256: string;
+            /** @description Immutable OCI references keyed by the commit's declared build aliases. */
+            built_images?: {
+                [key: string]: string;
+            };
             /** @description Full commit ID from the successful preview. */
             source_commit: string;
         };
@@ -6389,7 +6406,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagedReleaseResponse"];
                 };
             };
-            /** @description Failure or stale job recorded */
+            /** @description Lease renewed, job released, or failure recorded */
             204: {
                 headers: {
                     [name: string]: unknown;
