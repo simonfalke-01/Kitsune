@@ -129,6 +129,7 @@ describe('AppHeader', () => {
     expect(header.firstElementChild).not.toHaveClass('sm:px-6', 'lg:px-8');
     expect(screen.getByRole('link', { name: 'Kitsune' })).toHaveClass('text-text');
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
 
@@ -227,6 +228,7 @@ describe('AppHeader', () => {
     );
 
     expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
 
@@ -262,6 +264,27 @@ describe('AppHeader', () => {
       'Scoreboard',
       'Team'
     ]);
+  });
+
+  it('offers the book on desktop and mobile for platform administrators', async () => {
+    render(
+      <ThemeProvider>
+        <SessionProvider
+          initialSession={{ ...sessionFixture, permissions: ['event_manage', 'platform_manage'] }}
+        >
+          <AppHeader />
+        </SessionProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', '/docs');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    expect(await screen.findByRole('menuitemradio', { name: 'Docs' })).toHaveAttribute(
+      'href',
+      '/docs'
+    );
   });
 
   it('shows the same rank readout and solve rail on every route', () => {

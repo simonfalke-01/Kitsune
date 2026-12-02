@@ -5,6 +5,7 @@
 /web/build/
 /web/dist/
 /web/tsconfig.tsbuildinfo
+/web/public/docs/
 /docs/node_modules/
 /node_modules/
 /.env

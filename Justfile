@@ -46,5 +46,9 @@ build:
 openapi:
   cargo run -p kitsune-cli -- openapi --output web/openapi.json
 
+[doc("Build the mdBook documentation for the local web app")]
+book:
+  sh docs/build-book.sh
+
 seed:
   cargo run -p kitsune-cli -- seed

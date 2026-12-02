@@ -127,7 +127,7 @@ kitsune/
     helm/                   # Helm chart
     terraform/              # Terraform module
     k8s/                    # raw manifests / kustomize
-  docs/                     # Starlight docs site (see §12)
+  docs/                     # mdBook documentation served by the web app (see §12)
   tests/                    # cross-cutting load (Goose), contract
   .github/workflows/        # CI
   LICENSE  CLA.md  NOTICE  README.md
@@ -226,7 +226,7 @@ All four must work and be documented:
 
 ## §12 — DOCS & DX
 
-- **Docs site** in `docs/` using **Starlight** (Astro): getting started (lean path first), full-mode guide, every feature, all three game modes, deployment (all four targets), CTFd migration guide, plugin/theme developer guide (with the WIT interfaces + SDK + a walkthrough), automation-builder guide, API reference (rendered from the OpenAPI spec), architecture overview, and a configuration reference. Docs must be accurate to the shipped code.
+- **Docs site** in `docs/` using **mdBook**, served at `/docs` with chapter navigation and search: getting started (lean path first), full-mode guide, every feature, all three game modes, deployment (all four targets), CTFd migration guide, plugin/theme developer guide (with the WIT interfaces + SDK + a walkthrough), automation-builder guide, API reference (rendered from the OpenAPI spec), architecture overview, and a configuration reference. Docs must be accurate to the shipped code.
 - **DX:** `just` tasks for everything (`just dev`, `just test`, `just lint`, `just load`, `just build`), a smooth `dev` experience, seed/demo data (`kit seed`) that produces a rich, believable demo event for screenshots/tests.
 
 ---

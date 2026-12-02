@@ -104,6 +104,8 @@ jobs:
           ./kit init release-smoke --yes --profile lean --port 53000
           ./kit up --directory release-smoke
           ./kit doctor --directory release-smoke
+          curl --fail --silent --show-error --location http://localhost:53000/docs --output book.html
+          grep -Fq 'The Kitsune Book' book.html
           openssl rand -hex 24 | ./kit admin create --directory release-smoke \
             --organization-name 'Release Smoke' --organization-slug release-smoke \
             --display-name 'Release Owner' --email release-owner@example.invalid

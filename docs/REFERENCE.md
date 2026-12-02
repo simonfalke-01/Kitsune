@@ -100,6 +100,11 @@ keep, use the regular deployment. [Deployment guide](DEPLOYMENT.md)
 
 ## Work on Kitsune locally
 
+The web image builds the searchable book at `/docs`. To build it for local
+development, install mdBook 0.5.4 and mdbook-mermaid 0.17.1, then run
+`just book` before starting the web app. Edit the existing Markdown chapters
+and update `docs/SUMMARY.md` when adding or reordering chapters.
+
 Install PostgreSQL 17 or later, the pinned Rust toolchain, Node.js 26 or
 later, and pnpm 10.13.1. The host build guide lists native build
 dependencies. Create a dedicated local database and fill in the URLs

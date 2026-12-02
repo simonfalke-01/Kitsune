@@ -7,6 +7,20 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   productionBrowserSourceMaps: true,
   reactStrictMode: true,
+  redirects() {
+    return Promise.resolve([
+      {
+        source: '/docs',
+        destination: '/docs/index.html',
+        permanent: false
+      },
+      {
+        source: '/api/docs',
+        destination: '/api/docs/index.html',
+        permanent: false
+      }
+    ]);
+  },
   rewrites() {
     return Promise.resolve([
       {

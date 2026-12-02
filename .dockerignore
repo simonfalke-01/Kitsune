@@ -9,6 +9,7 @@ data
 node_modules
 **/node_modules
 web/.next
+web/public/docs
 **/.next
 **/dist
 .DS_Store

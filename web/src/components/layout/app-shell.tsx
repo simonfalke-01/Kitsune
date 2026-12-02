@@ -101,9 +101,13 @@ export function AppHeader({
   const router = useRouter();
   const { can, isAuthenticated, logout } = useSession();
   const { isDark, setPreference } = useTheme();
-  const navigation = can('event_manage')
-    ? [...playerNavigation, { href: '/admin', label: 'Admin' }]
-    : playerNavigation;
+  const navigation = [...playerNavigation];
+  if (can('event_manage')) {
+    navigation.push({ href: '/admin', label: 'Admin' });
+  }
+  if (can('platform_manage')) {
+    navigation.push({ href: '/docs', label: 'Docs' });
+  }
   const mobileOptions = navigation.map((item) => ({
     href: item.href,
     id: item.href,

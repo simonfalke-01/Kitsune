@@ -15,6 +15,7 @@ export default ts.config(
       'coverage/**',
       'eslint.config.js',
       'openapi.json',
+      'public/docs/**',
       'next-env.d.ts',
       'postcss.config.mjs'
     ]

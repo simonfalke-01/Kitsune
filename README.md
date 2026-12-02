@@ -10,6 +10,9 @@ challenge, and submit a flag from a separate player account. [Quick start](docs/
 
 ## Documentation
 
+Visit `/docs` on a running Kitsune instance for the searchable book.
+Platform administrators can also open **Docs** in the app header.
+
 | Guide                                                      | What you can do                                                                  |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | [Play an event](docs/PLAYERS.md)                           | Join a team, register, solve challenges, read standings, and secure your account |
