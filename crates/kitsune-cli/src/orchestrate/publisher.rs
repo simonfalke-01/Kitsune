@@ -19,7 +19,7 @@ use crate::{instance, source};
 use super::{
     PreviewStack,
     build::{self, BuildSettings},
-    checked_response, print_release,
+    checked_response, print_release, runtime,
 };
 
 #[derive(Debug, clap::Args)]
@@ -32,10 +32,10 @@ pub(crate) struct PublisherOptions {
     token_file: Option<PathBuf>,
     /// Seconds to wait for preview readiness.
     #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
-    wait_seconds: u32,
+    pub(super) wait_seconds: u32,
     /// Seconds between refresh and claim attempts.
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..=300))]
-    poll_seconds: u64,
+    pub(super) poll_seconds: u64,
     /// Process at most one available job, then exit.
     #[arg(long)]
     once: bool,
@@ -61,6 +61,9 @@ pub(crate) struct InitOptions {
     /// OCI registry and namespace for automatic image builds.
     #[arg(long, requires = "build_builder")]
     build_registry: Option<String>,
+    /// Enable running allocated instances on the local Docker or Podman engine.
+    #[arg(long, value_enum)]
+    runtime_provider: Option<runtime::ComposeEngine>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,8 +71,10 @@ pub(crate) struct InitOptions {
 pub(super) struct Connection {
     pub(super) api_origin: String,
     pub(super) event: Uuid,
+    pub(super) agent_id: Uuid,
     pub(super) branch: String,
     builds: Option<BuildSettings>,
+    runtime_provider: Option<runtime::ComposeEngine>,
 }
 
 const CONFIG: &str = "publisher.json";
@@ -86,8 +91,10 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
     let connection = Connection {
         api_origin: api_origin(&options.api_origin)?,
         event: options.event,
+        agent_id: Uuid::new_v4(),
         branch: options.branch,
         builds,
+        runtime_provider: options.runtime_provider,
     };
     let config = serde_json::to_vec_pretty(&connection)?;
     let directory = options.directory;
@@ -205,7 +212,7 @@ pub(crate) async fn doctor(directory: &Path) -> Result<()> {
     Ok(())
 }
 
-fn api_origin(input: &str) -> Result<String> {
+pub(super) fn api_origin(input: &str) -> Result<String> {
     let url = reqwest::Url::parse(input).context("parse the Kitsune API origin")?;
     let local = url.host_str().is_some_and(|host| {
         host == "localhost"
@@ -266,8 +273,8 @@ enum Outcome {
 pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     let (workspace, connection) = Connection::read(&options.directory)?;
     let mirror = Connection::mirror(&workspace);
-    let branch = connection.branch;
-    let token = match options.token_file {
+    let branch = &connection.branch;
+    let token = match options.token_file.as_ref() {
         Some(path) => source::secrets::read_value(
             fs::File::open(path).context("open the publisher token file")?,
         )?,
@@ -284,9 +291,10 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
         }
         let _ = shutdown.send(true);
     });
-    let result = async {
+    let runtime_shutdown = shutdown_requested.clone();
+    let publish = async {
         while !*shutdown_requested.borrow() {
-            let claim = match source::fetch_mirror(&mirror, &branch) {
+            let claim = match source::fetch_mirror(&mirror, branch) {
                 Ok(()) if !*shutdown_requested.borrow() => {
                     claim_job(&client, &url, &token, options.once).await?
                 }
@@ -300,7 +308,7 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
             if let Some(claim) = claim {
                 let preview = preview_claim(
                     &mirror,
-                    &branch,
+                    branch,
                     &workspace,
                     options.wait_seconds,
                     connection.builds.as_ref(),
@@ -326,8 +334,21 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
             }
         }
         Ok(())
-    }
-    .await;
+    };
+    let result = if let Some(engine) = connection.runtime_provider.filter(|_| !options.once) {
+        let runtime = runtime::run(
+            &client,
+            &connection,
+            &token,
+            &workspace,
+            engine,
+            &options,
+            runtime_shutdown,
+        );
+        tokio::try_join!(publish, runtime).map(|_| ())
+    } else {
+        publish.await
+    };
     signal.abort();
     if result.is_err()
         && let Err(error) = recover_previews(&workspace).await

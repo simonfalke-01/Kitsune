@@ -1,0 +1,273 @@
+//! Player instance requests and authenticated runtime agent work.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse as _, Response},
+};
+use chrono::{DateTime, Utc};
+use hmac::{Hmac, KeyInit, Mac};
+use kitsune_core::identity::{ChallengeId, EventId};
+use kitsune_db::runtime::{
+    PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeMutation, RuntimeOutcome,
+    RuntimeRepository,
+};
+use secrecy::{ExposeSecret as _, SecretString};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::Sha256;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{Actor, ApiResult, AppState, ErrorBody};
+
+#[derive(Serialize, ToSchema)]
+pub struct ManagedInstanceResponse {
+    id: Uuid,
+    challenge_id: Uuid,
+    release_id: Uuid,
+    state: String,
+    failure: Option<String>,
+    connection: Option<Value>,
+    expires_at: DateTime<Utc>,
+}
+
+impl From<RuntimeInstance> for ManagedInstanceResponse {
+    fn from(instance: RuntimeInstance) -> Self {
+        Self {
+            id: instance.id,
+            challenge_id: instance.challenge_id,
+            release_id: instance.release_id,
+            state: instance.state,
+            failure: instance.failure,
+            connection: instance.connection,
+            expires_at: instance.expires_at,
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum ComposeProvider {
+    Docker,
+    Podman,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeClaimRequest {
+    agent: Uuid,
+    providers: Vec<ComposeProvider>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RuntimeClaimResponse {
+    id: Uuid,
+    lease: Uuid,
+    pool_id: String,
+    state: String,
+    artifact: Value,
+    expires_at: DateTime<Utc>,
+    /// Secret delivered only to the leased agent during provisioning.
+    flag: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum Report {
+    Ready,
+    StartupFailed,
+    Cleaned,
+    Interrupted,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeReportRequest {
+    agent: Uuid,
+    lease: Uuid,
+    outcome: Report,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = ManagedInstanceResponse), (status = 204), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn current(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Response> {
+    let player = player(&actor, event, challenge)?;
+    let instance = RuntimeRepository::new(state.db.pool())
+        .current(player)
+        .await?;
+    Ok(instance.map_or_else(
+        || StatusCode::NO_CONTENT.into_response(),
+        |instance| Json(ManagedInstanceResponse::from(instance)).into_response(),
+    ))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = ManagedInstanceResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 429, body = ErrorBody))
+)]
+pub(crate) async fn request(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<Json<ManagedInstanceResponse>> {
+    actor.require("submission_create")?;
+    actor.require_csrf(&headers)?;
+    let player = player(&actor, event, challenge)?;
+    let mutation = RuntimeRepository::new(state.db.pool())
+        .request(player)
+        .await?;
+    Ok(Json(deliver(&state, mutation).await))
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = ManagedInstanceResponse), (status = 204), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn stop(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    actor.require("submission_create")?;
+    actor.require_csrf(&headers)?;
+    let player = player(&actor, event, challenge)?;
+    let mutation = RuntimeRepository::new(state.db.pool()).stop(player).await?;
+    Ok(match mutation {
+        Some(mutation) => Json(deliver(&state, mutation).await).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/runtime/claim", tag = "challenges",
+    params(("event_id" = Uuid, Path)), request_body = RuntimeClaimRequest,
+    responses((status = 200, body = RuntimeClaimResponse), (status = 204), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody))
+)]
+pub(crate) async fn claim(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(event): Path<Uuid>,
+    Json(request): Json<RuntimeClaimRequest>,
+) -> ApiResult<Response> {
+    let agent = agent(&actor, event, request.agent)?;
+    let providers = request
+        .providers
+        .into_iter()
+        .map(|provider| match provider {
+            ComposeProvider::Docker => "docker",
+            ComposeProvider::Podman => "podman",
+        })
+        .collect::<Vec<_>>();
+    let lease = Uuid::new_v4();
+    let work = RuntimeRepository::new(state.db.pool())
+        .claim(agent, &providers, lease)
+        .await?;
+    Ok(match work {
+        Some(work) => {
+            let flag = (work.state == "provisioning").then(|| {
+                runtime_flag(&state, event, work.id)
+                    .expose_secret()
+                    .to_owned()
+            });
+            (
+                [(header::CACHE_CONTROL, "no-store")],
+                Json(RuntimeClaimResponse {
+                    id: work.id,
+                    lease,
+                    pool_id: work.pool_id,
+                    state: work.state,
+                    artifact: work.artifact,
+                    expires_at: work.expires_at,
+                    flag,
+                }),
+            )
+                .into_response()
+        }
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/events/{event_id}/runtime/{instance_id}", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("instance_id" = Uuid, Path)), request_body = RuntimeReportRequest,
+    responses((status = 200, body = ManagedInstanceResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn complete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, id)): Path<(Uuid, Uuid)>,
+    Json(request): Json<RuntimeReportRequest>,
+) -> ApiResult<Json<ManagedInstanceResponse>> {
+    let agent = agent(&actor, event, request.agent)?;
+    let flag = runtime_flag(&state, event, id);
+    let outcome = match request.outcome {
+        Report::Ready => RuntimeOutcome::Ready {
+            connection: None,
+            flag: &flag,
+        },
+        Report::StartupFailed => RuntimeOutcome::Failed,
+        Report::Cleaned => RuntimeOutcome::Cleaned,
+        Report::Interrupted => RuntimeOutcome::Interrupted,
+    };
+    let mutation = RuntimeRepository::new(state.db.pool())
+        .complete(agent, id, request.lease, outcome)
+        .await?;
+    Ok(Json(deliver(&state, mutation).await))
+}
+
+fn player(actor: &Actor, event: Uuid, challenge: Uuid) -> ApiResult<PlayerRuntime> {
+    actor.require("challenge_read")?;
+    Ok(PlayerRuntime {
+        organization: actor.session.account.organization_id,
+        event: EventId(event),
+        challenge: ChallengeId(challenge),
+        user: actor.session.account.user_id,
+    })
+}
+
+fn agent(actor: &Actor, event: Uuid, id: Uuid) -> ApiResult<RuntimeAgent> {
+    actor.require("instance_manage")?;
+    actor.require_programmatic_session()?;
+    Ok(RuntimeAgent {
+        organization: actor.session.account.organization_id,
+        event: EventId(event),
+        user: actor.session.account.user_id,
+        id,
+    })
+}
+
+fn runtime_flag(state: &AppState, event: Uuid, instance: Uuid) -> SecretString {
+    let mut mac = Hmac::<Sha256>::new_from_slice(state.cookie_key.signing())
+        .expect("HMAC accepts the installation key");
+    mac.update(b"kitsune-instance-initial-flag-v1\0");
+    mac.update(event.as_bytes());
+    mac.update(instance.as_bytes());
+    format!("kit{{{}}}", hex::encode(mac.finalize().into_bytes())).into()
+}
+
+async fn deliver(state: &AppState, mutation: RuntimeMutation) -> ManagedInstanceResponse {
+    if let Some(event) = mutation.event
+        && let Err(error) = state.event_bus.publish(event).await
+    {
+        tracing::warn!(%error, "Instance state committed before realtime delivery failed");
+    }
+    mutation.instance.into()
+}

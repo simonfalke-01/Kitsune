@@ -44,25 +44,26 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 
 ## Validate and link challenge sources
 
-| Command                          | Use                                                                                                                                                   |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kit challenge validate`         | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
-| `kit challenge source link`      | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
-| `kit challenge source refresh`   | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
-| `kit challenge source check`     | Validate the mirrored branch and report its exact commit                                                                                              |
-| `kit challenge source webhook`   | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
-| `kit challenge source answer`    | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
-| `kit challenge publish`          | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
-| `kit challenge release`          | Read the current published workload receipt. Reads an API token from standard input                                                                   |
-| `kit challenge publication-jobs` | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
-| `kit challenge source watch`     | Keep an event's API-side Git mirror current on the platform host                                                                                      |
-| `kit orchestrate init`           | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
-| `kit orchestrate doctor`         | Check the linked event, compare both mirrors, and verify declared Compose engines                                                                     |
-| `kit orchestrate up`             | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
-| `kit orchestrate down`           | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |
-| `kit orchestrate run`            | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
-| `kit orchestrate build`          | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
-| `kit orchestrate preview`        | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
+| Command                                            | Use                                                                                                                                                   |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit challenge validate`                           | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
+| `kit challenge source link`                        | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
+| `kit challenge source refresh`                     | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
+| `kit challenge source check`                       | Validate the mirrored branch and report its exact commit                                                                                              |
+| `kit challenge source webhook`                     | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
+| `kit challenge source answer`                      | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
+| `kit challenge publish`                            | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
+| `kit challenge release`                            | Read the current published workload receipt. Reads an API token from standard input                                                                   |
+| `kit challenge publication-jobs`                   | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
+| `kit challenge source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
+| `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
+| `kit orchestrate doctor`                           | Check the linked event, compare both mirrors, and verify declared Compose engines                                                                     |
+| `kit orchestrate up`                               | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
+| `kit orchestrate down`                             | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |
+| `kit orchestrate run`                              | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
+| `kit orchestrate build`                            | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
+| `kit orchestrate instance start`, `status`, `stop` | Request, inspect, or stop your own on-demand lease through the platform API. Reads your event token from standard input                               |
+| `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.

@@ -124,6 +124,11 @@ enum OrchestrateCommand {
     Run(orchestrate::publisher::PublisherOptions),
     /// Build committed challenge images on an isolated builder and publish their digests.
     Build(orchestrate::build::BuildOptions),
+    /// Request, inspect, or stop an on-demand instance as the owning competitor.
+    Instance {
+        #[command(subcommand)]
+        command: orchestrate::runtime::InstanceCommand,
+    },
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
         #[arg(long, default_value = ".")]
@@ -301,6 +306,9 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
+            OrchestrateCommand::Instance { command } => {
+                orchestrate::runtime::instance(command).await?;
+            }
             OrchestrateCommand::Preview {
                 repository,
                 commit,

@@ -142,7 +142,7 @@ pub(crate) async fn require_event(
     event: EventId,
 ) -> DomainResult<()> {
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM events WHERE id = $1 AND organization_id = $2 FOR UPDATE",
+        "SELECT id FROM events WHERE id = $1 AND organization_id = $2 FOR NO KEY UPDATE",
     )
     .bind(event.0)
     .bind(organization.0)
@@ -153,7 +153,7 @@ pub(crate) async fn require_event(
     Ok(())
 }
 
-async fn current_release(
+pub(crate) async fn current_release(
     connection: &mut PgConnection,
     event: EventId,
     challenge: &str,

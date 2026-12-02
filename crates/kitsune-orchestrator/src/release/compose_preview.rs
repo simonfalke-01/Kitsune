@@ -6,7 +6,8 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use kitsune_core::instances::RuntimePool;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -30,13 +31,14 @@ const SERVICE_FIELDS: &[&str] = &[
     "expose",
 ];
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ComposePreview {
     pub source_commit: String,
     pub challenge_id: String,
     pub delivery: DeliveryMode,
     pub provider: Provider,
     pub eligible_pools: Vec<String>,
+    pub pools: Vec<RuntimePool>,
     pub opens_at: Option<DateTime<Utc>>,
     pub retires_at: Option<DateTime<Utc>>,
     pub service: String,
@@ -110,6 +112,7 @@ impl ComposePreview {
             delivery: source.delivery,
             provider: runtime.provider,
             eligible_pools: source.eligible_pools.clone(),
+            pools: source.pool_policy.clone(),
             opens_at: source.opens_at,
             retires_at: source.retires_at,
             service: runtime.service.clone(),

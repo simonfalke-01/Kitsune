@@ -15,6 +15,7 @@ mod presence;
 mod profiles;
 mod realtime;
 mod resources;
+mod runtime;
 mod saml;
 mod saml_routes;
 mod scoreboard_cache;
@@ -265,6 +266,11 @@ pub struct ReadinessResponse {
         description = "Typed organizer, player, integration, and realtime API"
     ),
     paths(
+        runtime::current,
+        runtime::request,
+        runtime::stop,
+        runtime::claim,
+        runtime::complete,
         health,
         readiness,
         realtime::websocket,
@@ -435,6 +441,10 @@ pub struct ReadinessResponse {
         challenge_source::publication::PublicationClaimResponse,
         challenge_source::publication::PublicationJobResponse,
         challenge_source::publication::PublicationOutcome,
+        runtime::ManagedInstanceResponse,
+        runtime::RuntimeClaimRequest,
+        runtime::RuntimeClaimResponse,
+        runtime::RuntimeReportRequest,
         challenge_source::release::ManagedReleaseResponse,
         challenge_source::release::PublishManagedReleaseRequest,
         challenge_source::sync::GitHubPush,
@@ -785,6 +795,20 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}",
             axum::routing::put(challenge_source::publication::complete)
                 .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instance",
+            get(runtime::current)
+                .post(runtime::request)
+                .delete(runtime::stop),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/claim",
+            post(runtime::claim).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/{instance_id}",
+            axum::routing::put(runtime::complete).layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/teams",

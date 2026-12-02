@@ -18,7 +18,10 @@ use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult, challenge::Hint, identity::EventId, scoring::ScoringRule,
 };
-use kitsune_db::resources::{NewGitChallenge, ResourceRepository};
+use kitsune_db::{
+    releases::ReleaseRepository,
+    resources::{NewGitChallenge, ResourceRepository},
+};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -101,7 +104,7 @@ pub struct ImportGitChallengesRequest {
     /// Full Git commit from the preview. A changed branch tip requires a new preview.
     #[schema(pattern = "^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$")]
     pub commit: String,
-    /// Publish new content and external challenges on import. Managed challenges stay drafts.
+    /// Publish eligible new challenges on import. On-demand challenges require a release for the imported commit.
     #[serde(default)]
     pub publish: bool,
 }
@@ -219,8 +222,24 @@ pub(crate) async fn import_git_challenges(
             return Err(DomainError::Validation(format!("{}: {problem}", entry.manifest)).into());
         }
         let manifest = entry.manifest.clone();
-        let challenge =
-            prepare_challenge(EventId(event_id), entry.into_request(&id, request.publish)?)?;
+        let publish = if !request.publish || entry.provider.is_none() {
+            request.publish
+        } else if matches!(&entry.verification, GitVerification::InstanceFlag) {
+            ReleaseRepository::new(state.db.pool())
+                .current(
+                    actor.session.account.organization_id,
+                    EventId(event_id),
+                    &id,
+                )
+                .await?
+                .is_some_and(|release| {
+                    release.source_commit == source.commit
+                        && release.artifact.0.get("pools").is_some()
+                })
+        } else {
+            false
+        };
+        let challenge = prepare_challenge(EventId(event_id), entry.into_request(&id, publish)?)?;
         prepared.push((id, manifest, challenge));
     }
     let actor_id = actor.session.account.user_id;
@@ -347,10 +366,7 @@ impl GitChallenge {
             },
             ScoringRule::Plugin { plugin, strategy } => ScoringInput::Plugin { plugin, strategy },
         };
-        let state = if publish
-            && self.provider.is_none()
-            && !matches!(scoring, ScoringInput::Plugin { .. })
-        {
+        let state = if publish && !matches!(scoring, ScoringInput::Plugin { .. }) {
             ChallengeStateInput::Published
         } else {
             ChallengeStateInput::Draft

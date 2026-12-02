@@ -296,6 +296,9 @@ or scaffolding alone.
       [implementation contract](../design/INTERFACE_CONTRACT.md#declarative-challenge-delivery-milestones).
 - [ ] Provision isolated per-team or per-player Jeopardy instances on demand and
       per-team A&D vulnboxes before their required rounds.
+  - [x] Reserve and run a private Docker Compose workload from its assigned
+        release. Verify participant ownership, instance flag submission, bounded
+        pool admission, and provider cleanup through the API and CLI.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.

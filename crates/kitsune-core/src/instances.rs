@@ -4,6 +4,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DomainError, DomainResult};
 
+/// Runtime selected by the challenge manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    Docker,
+    Podman,
+    Kubernetes,
+    Nomad,
+}
+
+impl Provider {
+    /// Stable persistence and API key.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+            Self::Kubernetes => "kubernetes",
+            Self::Nomad => "nomad",
+        }
+    }
+}
+
+/// Limits pinned with a release so admission can run without fetching Git.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimePool {
+    pub id: String,
+    pub provider: Provider,
+    pub enabled: bool,
+    pub max_active: u32,
+    pub max_queued: u32,
+    #[serde(default)]
+    pub warm_capacity: u32,
+}
+
 /// Provider-independent lifecycle for a challenge instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

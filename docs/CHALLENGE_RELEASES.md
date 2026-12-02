@@ -32,8 +32,8 @@ GitHub push delivery.
 | Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
-before previewing a release. Managed instance startup and autoscaling are
-pending. The CLI preview uses a local Compose provider.
+before previewing a release. It can also [start private on-demand instances](#rehearse-an-on-demand-instance).
+Player-facing routing, shared-stack startup, and autoscaling are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -308,6 +308,43 @@ that the job's `release_id` matches the ID returned by `kit challenge release`.
 | `build_failed`                   | Read the agent log. Check Buildx and the registry credentials under the agent account, then push a corrected commit or publish manually  |
 
 The API reference covers [job history, claims, and outcomes](API_ENDPOINTS.md).
+
+## Rehearse an on-demand instance
+
+On the challenge host, add `--runtime-provider docker` to `kit orchestrate init`
+and start the agent with `kit orchestrate up`. Use the same event token scopes as
+for publication. Keep the initialized directory across restarts so the agent
+can resume or clean up the Compose projects it claimed.
+
+Give a challenge `delivery.mode: on_demand` and
+`verification: { kind: instance_flag }`. Its declared gateway service receives
+`KITSUNE_INSTANCE_FLAG`. Publish the release before importing a new challenge
+with the publish option enabled. Make the event live for a player rehearsal.
+
+Use a participant's event API token with `challenge_read` and `submission_create`
+from either host.
+Pass the catalogue challenge UUID. The `start`, `status`, and `stop` commands
+act on the caller's lease. In team events, teammates share the same lease.
+
+```sh
+kit orchestrate instance start --api-origin https://ctf.example.org \
+  --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
+kit orchestrate instance status --api-origin https://ctf.example.org \
+  --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
+kit orchestrate instance stop --api-origin https://ctf.example.org \
+  --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
+```
+
+The [API reference](API_ENDPOINTS.md) also covers these operations.
+The agent starts a private project from the assigned release and reports ready
+after the gateway passes its readiness check. The API accepts flags from the
+owning competitor until the lease expires or is stopped. The current rehearsal
+leases last up to one hour. They release capacity after the agent confirms
+containers, networks, and volumes are gone.
+
+The runtime keeps project ports private. Use API state and engine inspection
+for this rehearsal. Player connections and the web start and stop controls
+are pending.
 
 ## Run release validation
 

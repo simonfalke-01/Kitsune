@@ -2,6 +2,7 @@
 
 pub(crate) mod build;
 pub(crate) mod publisher;
+pub(crate) mod runtime;
 pub(crate) mod service;
 
 use std::{
@@ -137,21 +138,42 @@ impl PreviewStack {
             _ => bail!("preview requires a Compose provider"),
         };
         let project = format!("kitsune-preview-{}", Uuid::new_v4().simple());
+        Self::prepare_project(root, project, program, &definition.workload)
+    }
+
+    fn prepare_project(
+        root: &Path,
+        project: String,
+        program: &'static str,
+        workload: &serde_json::Value,
+    ) -> Result<Self> {
         let directory = root.join(&project);
-        instance::create_private_directory(&directory)
-            .context("create isolated preview directory")?;
+        let encoded = serde_json::to_vec(workload)?;
+        if directory.exists() {
+            ensure!(
+                std::fs::read(directory.join("compose.json"))? == encoded
+                    && std::fs::read_to_string(directory.join("engine"))? == program,
+                "the existing Compose project differs from its assigned workload"
+            );
+            return Ok(Self {
+                directory,
+                project,
+                program,
+            });
+        }
+        let staging = root.join(format!(".compose-{}", Uuid::new_v4().simple()));
+        instance::create_private_directory(&staging)
+            .context("create an isolated Compose directory")?;
         let prepared = (|| -> Result<()> {
-            std::fs::write(
-                directory.join("compose.json"),
-                serde_json::to_vec(&definition.workload)?,
-            )?;
-            std::fs::write(directory.join(".env"), "")?;
-            std::fs::write(directory.join("engine"), program)?;
+            std::fs::write(staging.join("compose.json"), encoded)?;
+            std::fs::write(staging.join(".env"), "")?;
+            std::fs::write(staging.join("engine"), program)?;
+            std::fs::rename(&staging, &directory)?;
             Ok(())
         })();
         if let Err(error) = prepared {
-            let _ = std::fs::remove_dir_all(&directory);
-            return Err(error).context("write isolated preview definition");
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error).context("write the isolated Compose definition");
         }
         Ok(Self {
             directory,

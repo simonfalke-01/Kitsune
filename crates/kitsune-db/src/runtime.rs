@@ -1,0 +1,739 @@
+//! Durable admission and provider work for managed challenge instances.
+
+use chrono::{DateTime, Duration, Utc};
+use kitsune_core::{
+    DomainError, DomainResult, EventEnvelope,
+    events::DomainEvent,
+    identity::{ChallengeId, EventId, InstanceId, OrganizationId, UserId},
+    instances::{Provider, RuntimePool},
+};
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    instances::{competitor_columns, dynamic_flag_digest, validate_connection},
+    releases::{current_release, require_event},
+    resources::persist_audit_event,
+    submissions::{GameplayScope, instance_competitor},
+    unavailable,
+};
+
+#[derive(Clone, Copy)]
+pub struct PlayerRuntime {
+    pub organization: OrganizationId,
+    pub event: EventId,
+    pub challenge: ChallengeId,
+    pub user: UserId,
+}
+
+#[derive(Clone, Copy)]
+pub struct RuntimeAgent {
+    pub organization: OrganizationId,
+    pub event: EventId,
+    pub user: UserId,
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct RuntimeInstance {
+    pub id: Uuid,
+    pub challenge_id: Uuid,
+    pub release_id: Uuid,
+    pub pool_id: String,
+    pub state: String,
+    pub failure: Option<String>,
+    pub connection: Option<Value>,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub struct RuntimeMutation {
+    pub instance: RuntimeInstance,
+    pub event: Option<EventEnvelope>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct RuntimeWork {
+    pub id: Uuid,
+    pub pool_id: String,
+    pub state: String,
+    pub artifact: Value,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub enum RuntimeOutcome<'a> {
+    Ready {
+        connection: Option<&'a Value>,
+        flag: &'a SecretString,
+    },
+    Cleaned,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Deserialize)]
+struct ReleasePolicy {
+    provider: Provider,
+    delivery: String,
+    opens_at: Option<DateTime<Utc>>,
+    retires_at: Option<DateTime<Utc>>,
+    pools: Vec<RuntimePool>,
+}
+
+pub struct RuntimeRepository<'a>(&'a PgPool);
+
+impl<'a> RuntimeRepository<'a> {
+    pub const fn new(pool: &'a PgPool) -> Self {
+        Self(pool)
+    }
+
+    pub async fn request(&self, player: PlayerRuntime) -> DomainResult<RuntimeMutation> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, player.organization, player.event).await?;
+        let now = Utc::now();
+        let (user, team) =
+            competitor_columns(instance_competitor(&mut tx, player.scope(now)).await?);
+        if let Some(instance) = player_instance(&mut tx, player, user, team, false).await? {
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(RuntimeMutation {
+                instance,
+                event: None,
+            });
+        }
+        let source = sqlx::query_scalar::<_, String>(
+            "SELECT git.source_id FROM challenge_git_imports git JOIN challenges c ON c.id = git.challenge_id
+             WHERE git.event_id = $1 AND git.challenge_id = $2 AND c.kind->>'type' = 'dynamic_instance'
+               AND c.kind->>'template' = git.source_id",
+        ).bind(player.event.0).bind(player.challenge.0).fetch_optional(&mut *tx).await.map_err(unavailable)?
+            .ok_or(DomainError::NotFound)?;
+        let release = current_release(&mut tx, player.event, &source)
+            .await?
+            .ok_or_else(|| DomainError::Conflict("This challenge has no ready release.".into()))?;
+        let policy: ReleasePolicy =
+            serde_json::from_value(release.artifact.0).map_err(unavailable)?;
+        if policy.delivery != "on_demand"
+            || policy.opens_at.is_some_and(|opens| now < opens)
+            || policy.retires_at.is_some_and(|retires| now >= retires)
+        {
+            return Err(DomainError::Conflict(
+                "This workload is outside its on-demand release window.".into(),
+            ));
+        }
+        let pool = choose_pool(&mut tx, player.event, &policy).await?;
+        let expires = policy.retires_at.map_or(now + Duration::hours(1), |end| {
+            end.min(now + Duration::hours(1))
+        });
+        let instance = sqlx::query_as::<_, RuntimeInstance>(
+            "INSERT INTO instances (id,event_id,challenge_id,user_id,team_id,orchestrator,template,state,
+                 idempotency_key,expires_at,created_at,updated_at,release_id,pool_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,'requested',$1,LEAST($8, (SELECT ends_at FROM events WHERE id = $2)),$9,$9,$10,$11)
+             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+        ).bind(Uuid::now_v7()).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team)
+            .bind(policy.provider.as_str()).bind(source).bind(expires).bind(now).bind(release.id).bind(pool)
+            .fetch_one(&mut *tx).await.map_err(unavailable)?;
+        let event = record_change(
+            &mut tx,
+            player.organization,
+            player.event,
+            player.user,
+            &instance,
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(RuntimeMutation {
+            instance,
+            event: Some(event),
+        })
+    }
+
+    pub async fn current(&self, player: PlayerRuntime) -> DomainResult<Option<RuntimeInstance>> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, player.organization, player.event).await?;
+        let (user, team) =
+            competitor_columns(instance_competitor(&mut tx, player.scope(Utc::now())).await?);
+        let result = player_instance(&mut tx, player, user, team, true)
+            .await?
+            .filter(|instance| instance.state != "deleted");
+        tx.commit().await.map_err(unavailable)?;
+        Ok(result)
+    }
+
+    pub async fn stop(&self, player: PlayerRuntime) -> DomainResult<Option<RuntimeMutation>> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, player.organization, player.event).await?;
+        let now = Utc::now();
+        let (user, team) =
+            competitor_columns(instance_competitor(&mut tx, player.scope(now)).await?);
+        let Some(current) = player_instance(&mut tx, player, user, team, false).await? else {
+            return Ok(None);
+        };
+        if current.state == "stopping" {
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(Some(RuntimeMutation {
+                instance: current,
+                event: None,
+            }));
+        }
+        let instance = stop_instances(&mut tx, player.event, Some(current.id), now)
+            .await?
+            .pop()
+            .ok_or(DomainError::NotFound)?;
+        let event = record_change(
+            &mut tx,
+            player.organization,
+            player.event,
+            player.user,
+            &instance,
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(RuntimeMutation {
+            instance,
+            event: Some(event),
+        }))
+    }
+
+    /// Allocate the next available reservation or resume this agent's interrupted work.
+    pub async fn claim(
+        &self,
+        agent: RuntimeAgent,
+        providers: &[&str],
+        token: Uuid,
+    ) -> DomainResult<Option<RuntimeWork>> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, agent.organization, agent.event).await?;
+        let now = Utc::now();
+        for expired in stop_instances(&mut tx, agent.event, None, now).await? {
+            record_change(
+                &mut tx,
+                agent.organization,
+                agent.event,
+                agent.user,
+                &expired,
+                now,
+            )
+            .await?;
+        }
+        let work = sqlx::query_as::<_, RuntimeWork>(
+            "WITH candidate AS (
+                SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
+                WHERE i.event_id = $1 AND i.orchestrator = ANY($2)
+                  AND (i.runtime_claim_until IS NULL OR i.runtime_claim_until <= $4)
+                  AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3)
+                    OR (i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
+                        SELECT count(*) FROM instances active WHERE active.event_id = i.event_id AND active.pool_id = i.pool_id
+                          AND active.state IN ('provisioning','ready','unhealthy','stopping')) < (
+                        SELECT (pool->>'max_active')::bigint FROM jsonb_array_elements(r.artifact->'pools') pool
+                          WHERE pool->>'id' = i.pool_id)))
+                ORDER BY CASE i.state WHEN 'stopping' THEN 0 WHEN 'provisioning' THEN 1 ELSE 2 END, i.created_at, i.id
+                LIMIT 1 FOR UPDATE OF i SKIP LOCKED
+             ) UPDATE instances i SET runtime_agent_id = $3, runtime_claim_token = $5,
+                 runtime_claim_until = $4 + interval '10 minutes', updated_at = $4,
+                 state = CASE WHEN i.state = 'requested' THEN 'provisioning' ELSE i.state END
+               FROM candidate WHERE i.id = candidate.id
+               RETURNING i.id,i.pool_id,i.state,candidate.artifact,i.expires_at",
+        ).bind(agent.event.0).bind(providers).bind(agent.id).bind(now).bind(token)
+            .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(work)
+    }
+
+    pub async fn complete(
+        &self,
+        agent: RuntimeAgent,
+        id: Uuid,
+        token: Uuid,
+        outcome: RuntimeOutcome<'_>,
+    ) -> DomainResult<RuntimeMutation> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, agent.organization, agent.event).await?;
+        let now = Utc::now();
+        if matches!(outcome, RuntimeOutcome::Interrupted) {
+            let instance = sqlx::query_as::<_, RuntimeInstance>(
+                "UPDATE instances SET runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
+                    WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
+                      AND runtime_claim_until > $5 AND state IN ('provisioning','stopping')
+                    RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+            ).bind(id).bind(agent.event.0).bind(agent.id).bind(token).bind(now)
+                .fetch_optional(&mut *tx).await.map_err(unavailable)?
+                .ok_or_else(|| DomainError::Conflict("The agent no longer owns this runtime operation.".into()))?;
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(RuntimeMutation {
+                instance,
+                event: None,
+            });
+        }
+        let (required_state, state, connection, digest, failure) = match outcome {
+            RuntimeOutcome::Ready { connection, flag } => {
+                if let Some(connection) = connection {
+                    validate_connection(connection)?;
+                }
+                (
+                    "provisioning",
+                    "ready",
+                    connection,
+                    Some(dynamic_flag_digest(flag)?),
+                    None,
+                )
+            }
+            RuntimeOutcome::Cleaned => ("stopping", "deleted", None, None, None),
+            // Keep capacity occupied until the stop operation confirms cleanup.
+            RuntimeOutcome::Failed => (
+                "provisioning",
+                "stopping",
+                None,
+                None,
+                Some("startup_failed"),
+            ),
+            RuntimeOutcome::Interrupted => unreachable!("handled above"),
+        };
+        let instance = sqlx::query_as::<_, RuntimeInstance>(
+            "UPDATE instances SET state = CASE WHEN $7 = 'deleted' AND runtime_failure IS NOT NULL THEN 'failed' ELSE $7 END,
+                 connection = $8, flag_digest = $9,
+                 flag_generation = CASE WHEN $9::bytea IS NULL THEN flag_generation ELSE 1 END,
+                 flag_rotated_at = CASE WHEN $9::bytea IS NULL THEN flag_rotated_at ELSE $5 END,
+                 provider_id = CASE WHEN $7 = 'ready' THEN 'kitsune-instance-' || replace(id::text, '-', '') ELSE provider_id END,
+                 runtime_failure = COALESCE($10, runtime_failure),
+                 runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
+             WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
+               AND runtime_claim_until > $5 AND state = $6 AND ($7 <> 'ready' OR expires_at > $5)
+             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+        )
+        .bind(id)
+        .bind(agent.event.0)
+        .bind(agent.id)
+        .bind(token)
+        .bind(now)
+        .bind(required_state)
+        .bind(state)
+        .bind(connection)
+        .bind(digest.as_ref().map(|digest| &digest[..]))
+        .bind(failure)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| {
+            DomainError::Conflict("The agent no longer owns this runtime operation.".into())
+        })?;
+        let event = record_change(
+            &mut tx,
+            agent.organization,
+            agent.event,
+            agent.user,
+            &instance,
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(RuntimeMutation {
+            instance,
+            event: Some(event),
+        })
+    }
+}
+
+impl PlayerRuntime {
+    const fn scope(self, now: DateTime<Utc>) -> GameplayScope {
+        GameplayScope {
+            organization_id: self.organization,
+            event_id: self.event,
+            challenge_id: self.challenge,
+            actor: self.user,
+            now,
+        }
+    }
+}
+
+async fn player_instance(
+    tx: &mut Transaction<'_, Postgres>,
+    player: PlayerRuntime,
+    user: Option<Uuid>,
+    team: Option<Uuid>,
+    include_failure: bool,
+) -> DomainResult<Option<RuntimeInstance>> {
+    sqlx::query_as::<_, RuntimeInstance>(
+        "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,
+             CASE WHEN expires_at > clock_timestamp() AND state = 'ready' THEN connection END AS connection, expires_at
+         FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL
+            AND user_id IS NOT DISTINCT FROM $3 AND team_id IS NOT DISTINCT FROM $4
+            AND ($5 OR state IN ('requested','provisioning','ready','unhealthy','stopping'))
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    ).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team).bind(include_failure)
+        .fetch_optional(&mut **tx).await.map_err(unavailable)
+}
+
+async fn choose_pool(
+    tx: &mut Transaction<'_, Postgres>,
+    event: EventId,
+    policy: &ReleasePolicy,
+) -> DomainResult<String> {
+    let mut eligible = Vec::new();
+    for pool in policy
+        .pools
+        .iter()
+        .filter(|pool| pool.enabled && pool.provider == policy.provider)
+    {
+        let (active, queued): (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE state <> 'requested'), count(*) FILTER (WHERE state = 'requested')
+             FROM instances WHERE event_id = $1 AND pool_id = $2
+                AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
+        ).bind(event.0).bind(&pool.id).fetch_one(&mut **tx).await.map_err(unavailable)?;
+        let remaining = (i64::from(pool.max_active) - active).max(0);
+        if queued < remaining + i64::from(pool.max_queued) {
+            eligible.push((queued >= remaining, active + queued, &pool.id));
+        }
+    }
+    eligible
+        .into_iter()
+        .min()
+        .map(|(_, _, pool)| pool.clone())
+        .ok_or_else(|| {
+            DomainError::LimitExceeded("All compatible runtime pools are at capacity.".into())
+        })
+}
+
+async fn stop_instances(
+    tx: &mut Transaction<'_, Postgres>,
+    event: EventId,
+    instance: Option<Uuid>,
+    now: DateTime<Utc>,
+) -> DomainResult<Vec<RuntimeInstance>> {
+    sqlx::query_as::<_, RuntimeInstance>(
+        "UPDATE instances SET state = CASE WHEN runtime_agent_id IS NULL THEN 'deleted' ELSE 'stopping' END,
+            connection = NULL, flag_digest = NULL, runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $3
+         WHERE event_id = $1 AND release_id IS NOT NULL AND state IN ('requested','provisioning','ready','unhealthy')
+           AND (($2::uuid IS NULL AND (expires_at <= $3 OR EXISTS (
+                SELECT 1 FROM events e WHERE e.id = $1 AND (e.state IN ('ended','archived') OR e.ends_at <= $3)
+           ))) OR id = $2)
+         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+    ).bind(event.0).bind(instance).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)
+}
+
+async fn record_change(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: OrganizationId,
+    event: EventId,
+    actor: UserId,
+    instance: &RuntimeInstance,
+    now: DateTime<Utc>,
+) -> DomainResult<EventEnvelope> {
+    let envelope = EventEnvelope::new(
+        organization,
+        Some(event),
+        Some(actor),
+        instance.id,
+        now,
+        DomainEvent::InstanceChanged {
+            instance_id: InstanceId(instance.id),
+            state: instance.state.clone(),
+        },
+    );
+    let action = match instance.state.as_str() {
+        "requested" => "instance.requested",
+        "ready" => "instance.ready",
+        "deleted" => "instance.deleted",
+        "failed" => "instance.failed",
+        _ => "instance.stopping",
+    };
+    persist_audit_event(tx, &envelope, action, "instance", &instance.id.to_string()).await?;
+    Ok(envelope)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        MIGRATOR,
+        auth::AuthRepository,
+        releases::{PublishRelease, ReleaseRepository},
+    };
+    use serde_json::json;
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn teammates_share_a_reservation_and_cleanup_releases_capacity(pool: PgPool) {
+        let organization = OrganizationId(Uuid::now_v7());
+        let owner = UserId(Uuid::now_v7());
+        AuthRepository::new(pool.clone())
+            .create_first_admin(
+                organization,
+                "Runtime rehearsal",
+                "runtime-rehearsal",
+                owner,
+                "owner@example.test",
+                "Owner",
+                "test",
+                Utc::now(),
+            )
+            .await
+            .unwrap();
+        let event = EventId(Uuid::now_v7());
+        let challenge = ChallengeId(Uuid::now_v7());
+        sqlx::query("INSERT INTO events (id,organization_id,name,slug,state,participation,modes,created_at,updated_at)
+             VALUES ($1,$2,'Rehearsal','rehearsal','live','team',ARRAY['jeopardy'],now(),now())")
+            .bind(event.0).bind(organization.0).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO challenges (id,event_id,name,category,description,kind,state,scoring,visibility,created_at,updated_at)
+             VALUES ($1,$2,'Relay','Operations','Read the fixture',
+                 '{\"type\":\"dynamic_instance\",\"template\":\"relay\"}','published',
+                 '{\"kind\":\"static\",\"points\":100}','{\"division_ids\":[],\"prerequisites\":[]}',now(),now())")
+            .bind(challenge.0).bind(event.0).execute(&pool).await.unwrap();
+        let source_commit = "a".repeat(40);
+        sqlx::query("INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path)
+             VALUES ($1,'relay',$2,$3,'challenge.yml')")
+            .bind(event.0).bind(challenge.0).bind(&source_commit).execute(&pool).await.unwrap();
+        let artifact = json!({"provider":"docker", "delivery":"on_demand", "pools":[
+            {"id":"runner", "provider":"docker", "enabled":true, "max_active":1,"max_queued":1}
+        ]});
+        let releases = ReleaseRepository::new(&pool);
+        let first_release = releases
+            .publish(PublishRelease {
+                organization,
+                event,
+                actor: owner,
+                challenge: "relay",
+                source_commit: &source_commit,
+                artifact_sha256: &"a".repeat(64),
+                artifact: &artifact,
+                expected_previous: None,
+            })
+            .await
+            .unwrap()
+            .release;
+        let first_team = team(&pool, organization, "First").await;
+        let user = player(&pool, organization, first_team, "one@example.test").await;
+        let teammate = player(&pool, organization, first_team, "two@example.test").await;
+        let second_team = team(&pool, organization, "Second").await;
+        let second = player(&pool, organization, second_team, "three@example.test").await;
+        let third_team = team(&pool, organization, "Third").await;
+        let third = player(&pool, organization, third_team, "four@example.test").await;
+        let player = |user| PlayerRuntime {
+            organization,
+            event,
+            challenge,
+            user,
+        };
+        let repo = RuntimeRepository::new(&pool);
+        let (one, two) = tokio::join!(repo.request(player(user)), repo.request(player(teammate)));
+        let one = one.unwrap().instance;
+        assert_eq!(one.id, two.unwrap().instance.id);
+        assert_eq!(one.state, "requested");
+        assert_eq!(one.release_id, first_release.id);
+        assert!(repo.current(player(second)).await.unwrap().is_none());
+        let new_release = releases
+            .publish(PublishRelease {
+                organization,
+                event,
+                actor: owner,
+                challenge: "relay",
+                source_commit: &"b".repeat(40),
+                artifact_sha256: &"b".repeat(64),
+                artifact: &artifact,
+                expected_previous: Some(first_release.id),
+            })
+            .await
+            .unwrap()
+            .release;
+        let second_instance = repo.request(player(second)).await.unwrap().instance;
+        assert_eq!(second_instance.release_id, new_release.id);
+        assert!(matches!(
+            repo.request(player(third)).await,
+            Err(DomainError::LimitExceeded(_))
+        ));
+
+        let agent = RuntimeAgent {
+            organization,
+            event,
+            user: owner,
+            id: Uuid::new_v4(),
+        };
+        let other_agent = RuntimeAgent {
+            id: Uuid::new_v4(),
+            ..agent
+        };
+        let token = Uuid::new_v4();
+        assert!(
+            repo.claim(agent, &["nomad"], token)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let work = repo
+            .claim(agent, &["docker"], token)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(work.id, one.id);
+        repo.complete(agent, work.id, token, RuntimeOutcome::Interrupted)
+            .await
+            .unwrap();
+        assert!(
+            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let token = Uuid::new_v4();
+        assert_eq!(
+            repo.claim(agent, &["docker"], token)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            one.id
+        );
+        let connection = json!({"path":"/instances/relay"});
+        let flag = SecretString::from("fixture-flag-for-runtime-rehearsal");
+        assert!(matches!(
+            repo.complete(
+                other_agent,
+                work.id,
+                token,
+                RuntimeOutcome::Ready {
+                    connection: Some(&connection),
+                    flag: &flag
+                }
+            )
+            .await,
+            Err(DomainError::Conflict(_))
+        ));
+        repo.complete(
+            agent,
+            work.id,
+            token,
+            RuntimeOutcome::Ready {
+                connection: Some(&connection),
+                flag: &flag,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            repo.current(player(teammate))
+                .await
+                .unwrap()
+                .unwrap()
+                .connection,
+            Some(connection)
+        );
+        assert!(
+            repo.current(player(second))
+                .await
+                .unwrap()
+                .unwrap()
+                .connection
+                .is_none()
+        );
+        let stopped = repo.stop(player(teammate)).await.unwrap().unwrap().instance;
+        assert_eq!(stopped.state, "stopping");
+        assert!(stopped.connection.is_none());
+        let digest = sqlx::query_scalar::<_, Option<Vec<u8>>>(
+            "SELECT flag_digest FROM instances WHERE id = $1",
+        )
+        .bind(work.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(digest.is_none());
+        assert!(
+            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let cleanup = Uuid::new_v4();
+        let work = repo
+            .claim(agent, &["docker"], cleanup)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(work.id, one.id);
+        assert_eq!(work.state, "stopping");
+        repo.complete(agent, work.id, cleanup, RuntimeOutcome::Cleaned)
+            .await
+            .unwrap();
+        assert!(repo.current(player(teammate)).await.unwrap().is_none());
+        let failed_start = Uuid::new_v4();
+        assert_eq!(
+            repo.claim(other_agent, &["docker"], failed_start)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            second_instance.id
+        );
+        repo.complete(
+            other_agent,
+            second_instance.id,
+            failed_start,
+            RuntimeOutcome::Failed,
+        )
+        .await
+        .unwrap();
+        let failed_cleanup = Uuid::new_v4();
+        assert_eq!(
+            repo.claim(other_agent, &["docker"], failed_cleanup)
+                .await
+                .unwrap()
+                .unwrap()
+                .state,
+            "stopping"
+        );
+        repo.complete(
+            other_agent,
+            second_instance.id,
+            failed_cleanup,
+            RuntimeOutcome::Cleaned,
+        )
+        .await
+        .unwrap();
+        let failure = repo.current(player(second)).await.unwrap().unwrap();
+        assert_eq!(failure.state, "failed");
+        assert_eq!(failure.failure.as_deref(), Some("startup_failed"));
+        assert_ne!(
+            repo.request(player(second)).await.unwrap().instance.id,
+            second_instance.id
+        );
+    }
+
+    async fn player(
+        pool: &PgPool,
+        organization: OrganizationId,
+        team: Uuid,
+        email: &str,
+    ) -> UserId {
+        let user = UserId(Uuid::now_v7());
+        sqlx::query("INSERT INTO users (id,organization_id,email,email_normalized,display_name,created_at,updated_at)
+             VALUES ($1,$2,$3,$3,'Competitor',now(),now())")
+            .bind(user.0).bind(organization.0).bind(email).execute(pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO team_members (team_id,user_id,organization_id,joined_at)
+             VALUES ($1,$2,$3,now())",
+        )
+        .bind(team)
+        .bind(user.0)
+        .bind(organization.0)
+        .execute(pool)
+        .await
+        .unwrap();
+        user
+    }
+
+    async fn team(pool: &PgPool, organization: OrganizationId, name: &str) -> Uuid {
+        let team = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO teams (id,organization_id,name,invite_code_digest,created_at,updated_at)
+             VALUES ($1,$2,$3,$4,now(),now())",
+        )
+        .bind(team)
+        .bind(organization.0)
+        .bind(name)
+        .bind(team.as_bytes().as_slice())
+        .execute(pool)
+        .await
+        .unwrap();
+        team
+    }
+}

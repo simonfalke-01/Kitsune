@@ -1,5 +1,9 @@
 use chrono::{DateTime, Utc};
-use kitsune_core::{challenge::Hint, scoring::ScoringRule};
+use kitsune_core::{
+    challenge::Hint,
+    instances::{Provider, RuntimePool},
+    scoring::ScoringRule,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use yaml_rust2::{
@@ -9,15 +13,6 @@ use yaml_rust2::{
 
 use super::ReleaseError;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Provider {
-    Docker,
-    Podman,
-    Kubernetes,
-    Nomad,
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct EventManifest {
@@ -25,20 +20,8 @@ pub(super) struct EventManifest {
     pub opens_at: Option<DateTime<Utc>>,
     pub retires_at: Option<DateTime<Utc>>,
     #[serde(default)]
-    pub pools: Vec<Pool>,
+    pub pools: Vec<RuntimePool>,
     pub challenges: Vec<Membership>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Pool {
-    pub id: String,
-    pub provider: Provider,
-    pub enabled: bool,
-    pub max_active: u32,
-    pub max_queued: u32,
-    #[serde(default)]
-    pub warm_capacity: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]

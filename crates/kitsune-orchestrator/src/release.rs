@@ -14,17 +14,19 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use kitsune_core::instances::RuntimePool;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use self::{
     git::GitRevision,
-    manifest::{ChallengeManifest, Delivery, EventManifest, Managed, Membership, Pool},
+    manifest::{ChallengeManifest, Delivery, EventManifest, Managed, Membership},
 };
 
-pub use self::manifest::{Provider, Readiness, Verification};
+pub use self::manifest::{Readiness, Verification};
 pub use build::{ImageBuildInput, ImageBuildPlan};
 pub use compose_preview::ComposePreview;
+pub use kitsune_core::instances::Provider;
 
 const EVENT_MANIFEST: &str = "event.yml";
 const MAX_MANIFEST_BYTES: usize = 128 * 1024;
@@ -57,7 +59,7 @@ impl ReleaseError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeliveryMode {
     Content,
@@ -77,7 +79,7 @@ pub struct ChallengeSource {
     #[serde(skip)]
     inputs: BTreeMap<String, String>,
     #[serde(skip)]
-    pool_policy: Vec<Pool>,
+    pool_policy: Vec<RuntimePool>,
     #[serde(skip)]
     managed: Option<Managed>,
     /// Validated content from the same pinned manifest as the release inputs.

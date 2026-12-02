@@ -20,6 +20,7 @@ pub mod profiles;
 pub mod publication_jobs;
 pub mod releases;
 pub mod resources;
+pub mod runtime;
 pub mod saml;
 pub mod submissions;
 pub mod team_admin;

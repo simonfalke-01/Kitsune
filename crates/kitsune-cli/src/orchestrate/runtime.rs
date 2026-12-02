@@ -1,0 +1,242 @@
+//! Execute durable Compose operations on an assigned challenge host.
+
+use std::{path::Path, time::Duration};
+
+use anyhow::{Context, Result, ensure};
+use kitsune_orchestrator::release::{ComposePreview, Provider};
+use secrecy::{ExposeSecret as _, SecretString};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use uuid::Uuid;
+
+use crate::{instance, source};
+
+use super::{
+    PreviewStack, checked_response, print_release,
+    publisher::{Connection, PublisherOptions, api_origin},
+};
+
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum InstanceCommand {
+    /// Request an instance for your scoring identity. Pipe your event API token on stdin.
+    Start(InstanceTarget),
+    /// Stop your instance. Pipe your event API token on stdin.
+    Stop(InstanceTarget),
+    /// Read your instance state. Pipe your event API token on stdin.
+    Status(InstanceTarget),
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct InstanceTarget {
+    /// HTTPS origin of the Kitsune platform.
+    #[arg(long)]
+    api_origin: String,
+    #[arg(long)]
+    event: Uuid,
+    /// Challenge UUID in the Kitsune event catalogue.
+    #[arg(long)]
+    challenge: Uuid,
+}
+
+pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
+    let (method, target) = match command {
+        InstanceCommand::Start(target) => (reqwest::Method::POST, target),
+        InstanceCommand::Stop(target) => (reqwest::Method::DELETE, target),
+        InstanceCommand::Status(target) => (reqwest::Method::GET, target),
+    };
+    let origin = api_origin(&target.api_origin)?;
+    let token = source::secrets::read_secret()?;
+    let response = instance::client()?
+        .request(
+            method,
+            format!(
+                "{origin}/api/v1/events/{}/challenges/{}/instance",
+                target.event, target.challenge,
+            ),
+        )
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+        .context("reach the Kitsune instance API")?;
+    if response.status() == reqwest::StatusCode::NO_CONTENT {
+        println!("null");
+        return Ok(());
+    }
+    print_release(response).await
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ComposeEngine {
+    Docker,
+    Podman,
+}
+
+impl ComposeEngine {
+    const fn provider(self) -> Provider {
+        match self {
+            Self::Docker => Provider::Docker,
+            Self::Podman => Provider::Podman,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Work {
+    id: Uuid,
+    lease: Uuid,
+    state: WorkState,
+    artifact: ComposePreview,
+    flag: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkState {
+    Provisioning,
+    Stopping,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Outcome {
+    Ready,
+    StartupFailed,
+    Cleaned,
+    Interrupted,
+}
+
+pub(super) async fn run(
+    client: &reqwest::Client,
+    connection: &Connection,
+    token: &SecretString,
+    workspace: &Path,
+    engine: ComposeEngine,
+    options: &PublisherOptions,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    let url = format!(
+        "{}/api/v1/events/{}/runtime",
+        connection.api_origin, connection.event
+    );
+    let mut interval = tokio::time::interval(Duration::from_secs(options.poll_seconds));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    while !*shutdown.borrow() {
+        tokio::select! {
+            _ = interval.tick() => (),
+            _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
+        }
+        let response = client
+            .post(format!("{url}/claim"))
+            .bearer_auth(token.expose_secret())
+            .json(&json!({"agent": connection.agent_id,"providers":[engine]}))
+            .send()
+            .await;
+        let response = match response {
+            Ok(response) if response.status().is_server_error() => {
+                eprintln!(
+                    "Runtime instructions unavailable. HTTP {}",
+                    response.status()
+                );
+                continue;
+            }
+            Ok(response) => checked_response(response).await?,
+            Err(error) => {
+                eprintln!("Could not reach the runtime API. Will retry. {error}");
+                continue;
+            }
+        };
+        if response.status() == reqwest::StatusCode::NO_CONTENT {
+            continue;
+        }
+        let mut work: Work = response
+            .json()
+            .await
+            .context("read the runtime instruction")?;
+        let result = tokio::select! {
+            result = operate(&mut work, workspace, engine, options.wait_seconds) => result,
+            _ = shutdown.wait_for(|requested| *requested) => Ok(Outcome::Interrupted),
+        };
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) if matches!(work.state, WorkState::Provisioning) => {
+                eprintln!("Instance {} could not start. {error:#}", work.id);
+                Outcome::StartupFailed
+            }
+            Err(error) => {
+                // Keep the work and its capacity reservation until cleanup succeeds.
+                eprintln!("Instance {} could not be cleaned up. {error:#}", work.id);
+                continue;
+            }
+        };
+        match client
+            .put(format!("{url}/{}", work.id))
+            .bearer_auth(token.expose_secret())
+            .json(&json!({"agent":connection.agent_id,"lease":work.lease,"outcome":outcome}))
+            .send()
+            .await
+        {
+            Ok(response) if response.status() == reqwest::StatusCode::CONFLICT => (),
+            Ok(response) => {
+                checked_response(response).await?;
+            }
+            Err(error) => eprintln!("Could not report runtime work for {}. {error}", work.id),
+        }
+    }
+    Ok(())
+}
+
+async fn operate(
+    work: &mut Work,
+    workspace: &Path,
+    engine: ComposeEngine,
+    wait_seconds: u32,
+) -> Result<Outcome> {
+    let provider = engine.provider();
+    ensure!(
+        work.artifact.provider == provider,
+        "the instance was assigned to a different provider"
+    );
+    let project = format!("kitsune-instance-{}", work.id.simple());
+    let directory = workspace.join(&project);
+    if matches!(work.state, WorkState::Stopping) {
+        let stack = if directory.exists() {
+            PreviewStack {
+                directory,
+                project,
+                program: provider.as_str(),
+            }
+        } else {
+            PreviewStack::prepare_project(
+                workspace,
+                project,
+                provider.as_str(),
+                &work.artifact.workload,
+            )?
+        };
+        stack.clean().await?;
+        return Ok(Outcome::Cleaned);
+    }
+    let flag = work
+        .flag
+        .take()
+        .context("the runtime instruction lacks its flag")?;
+    let service = work.artifact.workload["services"][&work.artifact.service]
+        .as_object_mut()
+        .context("the pinned workload has no gateway service")?;
+    let environment = service
+        .entry("environment")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("the pinned environment is not an explicit mapping")?;
+    environment.insert("KITSUNE_INSTANCE_FLAG".into(), Value::String(flag));
+    let stack = PreviewStack::prepare_project(
+        workspace,
+        project,
+        provider.as_str(),
+        &work.artifact.workload,
+    )?;
+    stack.verify(&work.artifact, wait_seconds).await?;
+    Ok(Outcome::Ready)
+}

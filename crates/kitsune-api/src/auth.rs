@@ -362,6 +362,15 @@ impl Actor {
         }
     }
 
+    /// Restricts workload credentials to an API token rather than a browser session.
+    pub fn require_programmatic_session(&self) -> ApiResult<()> {
+        if self.session.csrf_digest.is_none() {
+            Ok(())
+        } else {
+            Err(ApiError::from(DomainError::Forbidden))
+        }
+    }
+
     /// Returns true for a granted permission without weakening handler checks.
     pub fn can(&self, key: &str) -> bool {
         self.permissions.contains(key)

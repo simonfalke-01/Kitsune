@@ -537,7 +537,7 @@ fn validate_key(value: &str, field: &str, maximum: usize) -> DomainResult<()> {
     }
 }
 
-fn validate_connection(connection: &Value) -> DomainResult<()> {
+pub(crate) fn validate_connection(connection: &Value) -> DomainResult<()> {
     if !connection.is_object() {
         return Err(DomainError::Validation(
             "instance connection must be a JSON object".into(),
@@ -578,7 +578,7 @@ fn contains_sensitive_key(value: &Value) -> bool {
     }
 }
 
-fn dynamic_flag_digest(flag: &SecretString) -> DomainResult<[u8; 32]> {
+pub(crate) fn dynamic_flag_digest(flag: &SecretString) -> DomainResult<[u8; 32]> {
     let normalized = flag.expose_secret().trim();
     if !(16..=512).contains(&normalized.len()) || normalized.chars().any(char::is_control) {
         return Err(DomainError::Validation(
@@ -592,7 +592,7 @@ fn timestamp_micros(value: DateTime<Utc>) -> i64 {
     value.timestamp_micros()
 }
 
-const fn competitor_columns(competitor: CompetitorId) -> (Option<Uuid>, Option<Uuid>) {
+pub(crate) const fn competitor_columns(competitor: CompetitorId) -> (Option<Uuid>, Option<Uuid>) {
     match competitor {
         CompetitorId::User(user_id) => (Some(user_id.0), None),
         CompetitorId::Team(team_id) => (None, Some(team_id.0)),

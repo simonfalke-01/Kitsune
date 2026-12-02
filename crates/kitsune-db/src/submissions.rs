@@ -122,12 +122,23 @@ pub struct VerifiedPluginAnswer<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct GameplayScope {
-    organization_id: OrganizationId,
-    event_id: EventId,
-    challenge_id: ChallengeId,
-    actor: UserId,
-    now: DateTime<Utc>,
+pub(crate) struct GameplayScope {
+    pub organization_id: OrganizationId,
+    pub event_id: EventId,
+    pub challenge_id: ChallengeId,
+    pub actor: UserId,
+    pub now: DateTime<Utc>,
+}
+
+pub(crate) async fn instance_competitor(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: GameplayScope,
+) -> DomainResult<CompetitorId> {
+    let challenge = lock_challenge(tx, scope).await?;
+    validate_event_window(&challenge, scope.now)?;
+    let competitor = resolve_competitor(tx, scope, &challenge).await?;
+    validate_challenge_visibility(tx, scope, competitor, &challenge).await?;
+    Ok(competitor)
 }
 
 #[derive(Clone, Copy)]
