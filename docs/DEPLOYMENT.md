@@ -311,21 +311,37 @@ after a service restart and receive fresh standings.
 
 ### Backups and restoration
 
-Backup and restore commands are pending in the installed CLI. Use your
-infrastructure backup tooling to capture and encrypt the database, API
-installation secrets, and instance configuration together. Record the
-exact release and image digests. API installation secrets include
-`secrets/cookie.key` and `secrets/saml-signing.json` in the API data volume.
-Keep those files paired with the database because the key also protects
-persisted authentication credentials. Include configured challenge secrets
-and the source revisions you need to recover.
+Use `kit backup` while the API and PostgreSQL are running. Choose a new output
+directory outside the instance. The backup keeps the PostgreSQL snapshot,
+installation keys, Kitsune configuration, challenge secrets, and Git mirrors
+together. The manifest records the release, image references, profile, and
+file checksums. `kit backup` restricts access to the directory. Encrypt the
+bundle before storing it off the host.
 
-Take a backup before the event and before upgrades. Copy a protected copy
-off the deployment host. Rehearse restoring the bundle into an isolated
-instance with the matching release before relying on it. Run `kit doctor`,
-sign in, and check the catalog, submissions, and scoreboard before
-switching traffic. Restoring an earlier database snapshot loses writes
-after the recovery point.
+```sh
+kit backup --directory ./my-event --output ./pre-event-backup
+```
+
+Rehearse using a trusted backup and the matching release of `kit`. Restore
+creates a new instance with its own Compose project and database password.
+The default origin is local HTTP. Use an unused port while the original runs.
+
+```sh
+kit restore ./pre-event-backup --directory ./recovery --port 3100
+kit up --directory ./recovery
+kit doctor --directory ./recovery
+```
+
+Sign in and check the catalog, submissions, and scoreboard before switching
+traffic. When returning the instance to public service, pass the intended
+`--public-origin` to `kit restore` and update the host Caddyfile with the
+reported upstream. Retain the original instance until you verify recovery.
+An earlier database snapshot omits writes after its recovery point.
+
+The restored Scale project starts with fresh Redis and JetStream storage.
+Store external service data separately. The mounted Git mirrors retain
+their committed contents. Refresh requires access to their original local
+repository paths.
 
 ### Updates and rollback
 

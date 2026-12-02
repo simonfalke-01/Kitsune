@@ -124,6 +124,11 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit backup` and `kit restore` recovered a signed-in session, event,
+  installation keys, Git mirror, and protected challenge answer on a fresh
+  Scale Compose project. The source instance stayed available. A checksum
+  mismatch left the destination untouched, and a failed PostgreSQL restore
+  cleaned up its partial project.
 - The web image serves the searchable Kitsune Book at `/docs`. Chromium
   verified light and dark layouts, direct search, inline Mermaid diagrams,
   and the header link for platform administrators. The link was absent for

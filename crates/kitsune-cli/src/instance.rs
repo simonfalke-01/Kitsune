@@ -1,5 +1,7 @@
 //! Local instance scaffolding and Compose lifecycle.
 
+pub(crate) mod recovery;
+
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, BufRead, IsTerminal as _, Write},
@@ -11,6 +13,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use reqwest::Client;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -21,6 +24,7 @@ const SCALE_COMPOSE: &str = include_str!("instance/compose.scale.yaml");
 pub(crate) const CHALLENGE_ENV: &str = ".challenge.env";
 const CONFIG: &str = "profile = \"lean\"\nlisten = \"0.0.0.0:3001\"\ndata_dir = \"/data\"\n";
 const DEFAULT_PORT: NonZeroU16 = NonZeroU16::new(3000).unwrap();
+const RESTORING: &str = ".kit-restore-incomplete";
 const VARIABLES: &[&str] = &[
     "KIT_INSTANCE_ID",
     "KIT_INSTANCE_DATABASE_PASSWORD",
@@ -78,11 +82,22 @@ pub(crate) struct LogsOptions {
     since: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 enum PerformanceProfile {
     #[default]
     Lean,
     Scale,
+}
+
+struct InstanceSettings<'a> {
+    api_image: &'a str,
+    web_image: &'a str,
+    port: NonZeroU16,
+    public_origin: Option<&'a str>,
+    skip_pull: bool,
+    profile: PerformanceProfile,
+    restoring: bool,
 }
 
 pub(crate) fn init(mut options: InitOptions) -> Result<()> {
@@ -107,12 +122,15 @@ pub(crate) fn init(mut options: InitOptions) -> Result<()> {
         .context("no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.")?;
     scaffold(
         directory,
-        api_image,
-        web_image,
-        options.port.unwrap_or(DEFAULT_PORT),
-        options.public_origin.as_deref(),
-        options.skip_pull,
-        options.profile.unwrap_or_default(),
+        InstanceSettings {
+            api_image,
+            web_image,
+            port: options.port.unwrap_or(DEFAULT_PORT),
+            public_origin: options.public_origin.as_deref(),
+            skip_pull: options.skip_pull,
+            profile: options.profile.unwrap_or_default(),
+            restoring: false,
+        },
     )
 }
 
@@ -189,12 +207,15 @@ fn prompt(
 
 fn scaffold(
     directory: &Path,
-    api_image: &str,
-    web_image: &str,
-    port: NonZeroU16,
-    public_origin: Option<&str>,
-    skip_pull: bool,
-    profile: PerformanceProfile,
+    InstanceSettings {
+        api_image,
+        web_image,
+        port,
+        public_origin,
+        skip_pull,
+        profile,
+        restoring,
+    }: InstanceSettings<'_>,
 ) -> Result<()> {
     validate_image(api_image)?;
     validate_image(web_image)?;
@@ -230,20 +251,13 @@ fn scaffold(
          KIT_INSTANCE_PUBLIC_ORIGIN={origin}\nKIT_INSTANCE_SECURE_COOKIES={secure_cookies}\n"
     );
 
-    let mut builder = DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt as _;
-        builder.mode(0o700);
-    }
-    builder
-        .create(directory)
+    create_private_directory(directory)
         .with_context(|| format!("create a new instance directory at {}", directory.display()))?;
 
     let mut files = vec![
         (
             ".gitignore",
-            ".env\n/.challenge.env\n/.challenge.env.*\n/sources/\n/.kit-config.lock\n",
+            ".env\n/.challenge.env\n/.challenge.env.*\n/sources/\n/.kit-config.lock\n/.kit-restore-incomplete\n",
             0o644,
         ),
         ("kit.toml", CONFIG, 0o644),
@@ -258,6 +272,9 @@ fn scaffold(
     ];
     if matches!(profile, PerformanceProfile::Scale) {
         files.push(("compose.scale.yaml", SCALE_COMPOSE, 0o644));
+    }
+    if restoring {
+        files.insert(0, (RESTORING, "", 0o600));
     }
     let mut created = Vec::new();
     let result: Result<()> = (|| {
@@ -300,10 +317,12 @@ fn scaffold(
         let _ = fs::remove_dir(directory);
         return Err(error);
     }
-    println!(
-        "Created Kitsune instance at {} for {origin}",
-        directory.display()
-    );
+    if !restoring {
+        println!(
+            "Created Kitsune instance at {} for {origin}",
+            directory.display()
+        );
+    }
     if secure_cookies {
         println!("Host reverse proxy upstream is http://127.0.0.1:{port}");
     }
@@ -311,6 +330,16 @@ fn scaffold(
         println!("Scale profile enables Redis and NATS JetStream");
     }
     Ok(())
+}
+
+fn create_private_directory(directory: &Path) -> std::io::Result<()> {
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(directory)
 }
 
 fn https_origin(origin: &str) -> Result<String> {
@@ -359,6 +388,10 @@ fn pull_image(image: &str) -> Result<()> {
 pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
     let directory = instance_directory(directory)?;
     let _lock = lock_configuration(&directory)?;
+    ensure!(
+        !directory.join(RESTORING).exists(),
+        "the restore is incomplete. Restore the backup into a new directory."
+    );
     let configuration =
         fs::read(directory.join("kit.toml")).context("read the instance configuration")?;
     run_compose(

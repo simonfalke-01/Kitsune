@@ -114,6 +114,10 @@ jobs:
             --organization-name 'Release Smoke' --organization-slug release-smoke \
             --display-name 'Release Owner' --email release-owner@example.invalid
           ./kit doctor --directory release-smoke
+          ./kit backup --directory release-smoke --output release-smoke-backup
+          ./kit restore release-smoke-backup --directory release-smoke-restored --port 53001 --skip-pull
+          ./kit up --directory release-smoke-restored
+          ./kit doctor --directory release-smoke-restored | grep -F 'First-run setup is complete.'
       - uses: actions/upload-artifact@v4
         with:
           name: kit-linux-x86_64

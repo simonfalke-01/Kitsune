@@ -87,7 +87,9 @@ pub(crate) fn link(directory: &Path, event: Uuid, repository: &Path, branch: &st
 }
 
 pub(crate) fn refresh(directory: &Path, event: Uuid) -> Result<()> {
-    let (mirror, branch) = binding(directory, event)?;
+    let directory = instance_directory(directory)?;
+    let _lock = lock_configuration(&directory)?;
+    let (mirror, branch) = binding(&directory, event)?;
     let reference = format!("refs/heads/{branch}");
     run_git(git().args(["check-ref-format", &reference]))
         .context("validate the release branch name")?;

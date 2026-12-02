@@ -122,6 +122,34 @@ fn init_rejects_invalid_image_without_creating_files() {
     assert!(!instance.0.exists());
 }
 
+#[test]
+fn restore_rejects_corrupt_data_before_creating_an_instance() {
+    let backup = Instance::new();
+    let destination = Instance::new();
+    fs::create_dir_all(backup.0.join("data")).unwrap();
+    fs::write(backup.0.join("data/database.dump"), "damaged dump").unwrap();
+    let manifest = serde_json::json!({
+        "format": 1,
+        "kitsune_version": env!("CARGO_PKG_VERSION"),
+        "api_image": "example.test/kitsune-api:0.1.0",
+        "web_image": "example.test/kitsune-web:0.1.0",
+        "profile": "lean",
+        "sha256": {},
+    });
+    fs::write(backup.0.join("manifest.json"), manifest.to_string()).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_kit"))
+        .arg("restore")
+        .arg(&backup.0)
+        .arg("--directory")
+        .arg(&destination.0)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("checksums do not match"));
+    assert!(!destination.0.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn init_pulls_selected_images_and_preserves_the_path_on_pull_failure() {

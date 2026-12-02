@@ -49,6 +49,17 @@ enum Command {
     },
     /// Read logs from a Kitsune instance.
     Logs(instance::LogsOptions),
+    /// Back up a running Compose instance into a new private directory.
+    Backup {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        /// New directory for the backup.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Restore a backup into a separate, newly created Compose instance.
+    Restore(instance::recovery::RestoreOptions),
     /// Verify a local instance and check whether first-run setup is needed.
     Doctor {
         /// Directory created by kit init.
@@ -207,6 +218,8 @@ async fn main() -> Result<()> {
         Command::Down { directory } => instance::down(&directory)?,
         Command::Status { directory } => instance::status(&directory)?,
         Command::Logs(options) => instance::logs(options)?,
+        Command::Backup { directory, output } => instance::recovery::backup(&directory, &output)?,
+        Command::Restore(options) => instance::recovery::restore(options)?,
         Command::Doctor { directory } => instance::doctor(&directory).await?,
         Command::Orchestrate {
             command:

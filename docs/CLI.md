@@ -19,6 +19,8 @@ explicit path when you manage more than one instance.
 | `kit doctor --directory <directory>` | Check API and PostgreSQL readiness and report whether first-run setup is required |
 | `kit admin create --directory <directory>` | Create the first administrator and organization. Pass the password on standard input |
 | `kit down --directory <directory>` | Stop the instance and retain its containers, logs, and data |
+| `kit backup --directory <directory> --output <new-directory>` | Snapshot a running Compose instance into a private directory with a checksum manifest |
+| `kit restore <backup> --directory <new-directory>` | Verify a backup and restore it into a separate Compose project. Start the restored project with `kit up` |
 
 For example, run an independent local rehearsal on port 3100.
 
@@ -34,6 +36,11 @@ public HTTPS. Edit and reload the Caddyfile on your host using the upstream
 printed by `kit init`. For images already loaded on a development machine,
 pass `--skip-pull` along with the two image references.
 [Deployment guide](DEPLOYMENT.md#create-an-instance)
+
+Use the same release of `kit` to restore a backup. For an isolated recovery
+check, select an unused local port with `--port`. The restore uses the images
+recorded in the backup. Pass `--skip-pull` when those images are already
+available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restoration)
 
 ## Validate and link challenge sources
 

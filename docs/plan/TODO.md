@@ -334,6 +334,9 @@ or scaffolding alone.
       external prerequisites and leave host Caddyfile changes to the operator.
   - [x] Inspect service state and logs, stop a stack while retaining data,
         and bring it back with the CLI.
+  - [x] Back up a running Compose instance and restore it into a separate
+        project through the CLI. Verify installation keys, Git mirrors,
+        challenge answer settings, and failed-restore cleanup.
 - [ ] Provide native Kubernetes and Nomad setup and deployment paths. Verify
       instance readiness and administrator bootstrap independently for each
       target.
