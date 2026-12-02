@@ -302,6 +302,9 @@ or scaffolding alone.
       competition workflow from first-run setup through final standings.
 - [x] Document stack setup, staff and player workflows, optional services,
       challenge hosting, event operations, and backup and recovery.
+- [x] Expose `kit migrate` for scripted schema upgrades and report the embedded
+      schema version in `kit version`. Verify migration and replay through the
+      CLI against a fresh PostgreSQL database.
 
 ## Repository quality
 

@@ -548,9 +548,12 @@ isolated from live mail, identity callbacks, and notifications.
 Deploy an exact git revision or image digest, including the matching generated
 OpenAPI schema. Rehearse against a database copy. Back up the database and
 installation secrets and drain the old application before applying any
-incompatible migration. Run one new API replica to apply migrations and pass
-readiness. Bring up the matching web build and other API replicas after it
-passes. Verify login and a representative event read before returning traffic.
+incompatible migration. With the new release's `kit` binary, set
+`KITSUNE__DATABASE_URL` to the target database and run `kit migrate`. For an
+installation that uses startup migration, start one new API replica and wait
+for readiness. Bring up the matching web build and other API replicas after
+the schema is current. Verify login and a representative event read before
+returning traffic.
 
 For a rollback across a schema change, restore the pre-upgrade backup to an
 empty database and deploy the previous API and web versions with the matching

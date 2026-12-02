@@ -124,6 +124,9 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit migrate` applies every embedded migration to a fresh PostgreSQL
+  database and can be rerun. The CLI integration test checks the applied
+  migration list against the embedded versions. CLI tests and strict Clippy pass.
 - The signed Git push API passes PostgreSQL tests for repository and branch
   matching, concurrent redelivery, permission-scoped history, expired worker
   claims, exact revisions, and validation results. The full all-feature Rust

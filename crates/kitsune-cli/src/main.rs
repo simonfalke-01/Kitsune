@@ -1,11 +1,13 @@
 //! `kit` operator command.
 
+mod database;
 mod seed;
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use kitsune_db::{MIGRATOR, PostgresStore};
 use kitsune_orchestrator::release::ReleaseSource;
 
 #[derive(Debug, Parser)]
@@ -19,6 +21,8 @@ struct Cli {
 enum Command {
     /// Print build and schema versions.
     Version,
+    /// Apply the embedded PostgreSQL schema migrations.
+    Migrate,
     /// Write the code-generated OpenAPI 3.1 document.
     #[command(hide = true)]
     Openapi {
@@ -63,7 +67,24 @@ enum ChallengeCommand {
 async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Version => {
-            println!("kit {} (OpenAPI 3.1)", env!("CARGO_PKG_VERSION"));
+            println!(
+                "kit {} (OpenAPI 3.1, schema {})",
+                env!("CARGO_PKG_VERSION"),
+                schema_version()
+            );
+        }
+        Command::Migrate => {
+            let store = PostgresStore::connect(&database::resolve_database_url()?, 1)
+                .await
+                .context("connect to the migration database")?;
+            store
+                .migrate()
+                .await
+                .context("apply PostgreSQL migrations")?;
+            println!(
+                "Database schema is current at migration {}.",
+                schema_version()
+            );
         }
         Command::Openapi { output } => {
             let body = serde_json::to_vec_pretty(&kitsune_api::openapi_json())
@@ -102,6 +123,14 @@ async fn main() -> Result<()> {
         },
     }
     Ok(())
+}
+
+fn schema_version() -> i64 {
+    MIGRATOR
+        .iter()
+        .last()
+        .expect("embedded PostgreSQL migrations")
+        .version
 }
 
 #[cfg(test)]

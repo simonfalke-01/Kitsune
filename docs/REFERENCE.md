@@ -43,14 +43,16 @@ SQLX_OFFLINE=true cargo build --release --locked -p kitsune-cli
 
 | Command                                 | Behavior                                                                                                                                |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `kit version`                           | Prints the installed CLI and OpenAPI versions                                                                                           |
+| `kit version`                           | Prints the installed CLI version, OpenAPI version, and latest embedded PostgreSQL migration                                             |
+| `kit migrate`                           | Applies outstanding PostgreSQL migrations. Uses the same database selection as `kit seed`                                               |
 | `kit seed`                              | Migrates and populates a local practice database with the deterministic Foxden Invitational                                             |
 | `kit challenge validate`                | Validates an exact local Git commit or branch tip and emits JSON. Add `--previous-commit` for an added, changed, and removed comparison |
 | `kit openapi --output web/openapi.json` | Regenerates the OpenAPI 3.1 JSON consumed by the web client. This maintenance command is hidden from the default help listing           |
 
-For seeding, use a separate development database. The CLI reads
+The migration and seed commands read
 `KITSUNE__DATABASE_URL` or `DATABASE_URL` from the environment first
-and falls back to the checkout's `.env`. Sign in using the organization
+and fall back to the checkout's `.env`. For seeding, use a separate
+development database. Sign in using the organization
 key `foxden`, the owner address `owner@kitsune.test`, and the development
 password printed by the command. Every seeded account shares that password.
 Re-running the command reconciles the fixed dataset. The event has fixed
