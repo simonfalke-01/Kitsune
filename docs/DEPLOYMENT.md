@@ -31,6 +31,26 @@ Players and organizers
 
 ## 1. Start the stack
 
+### Create a local stack with `kit`
+
+Install the `kit` binary and Docker with the Compose plugin. Use matching
+Kitsune API and web OCI images. The web image needs to be built with
+`KITSUNE_API_ORIGIN=http://api:3001`. The example names below are for images
+you built or loaded locally. Supply your own tags or digests.
+
+```sh
+kit init ./my-event --api-image kitsune-api:local --web-image kitsune-web:local
+kit up --directory ./my-event
+```
+
+`kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
+generated database password. Pick a new directory for each installation.
+Pick a free web port with `kit init --port` if port 3000 is occupied. After
+`kit up` reports the services ready, open `http://localhost:3000` using
+the chosen port and complete first-run setup. The generated stack keeps
+database and API ports inside the Compose network and binds the web port
+to loopback.
+
 ### Single host with Docker Compose
 
 Use a host with Docker Engine, BuildKit, and the Docker Compose plugin. Allow

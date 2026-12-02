@@ -1,9 +1,10 @@
 //! `kit` operator command.
 
 mod database;
+mod instance;
 mod seed;
 
-use std::path::PathBuf;
+use std::{num::NonZeroU16, path::PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -19,6 +20,29 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Create an instance directory with configuration and deployment files.
+    Init {
+        /// New directory for this Kitsune instance.
+        directory: PathBuf,
+        /// Kitsune API release image name, tag or digest.
+        #[arg(long, env = "KITSUNE_API_IMAGE")]
+        api_image: String,
+        /// Matching Kitsune web release image built for http://api:3001.
+        #[arg(long, env = "KITSUNE_WEB_IMAGE")]
+        web_image: String,
+        /// Local HTTP port for the web app.
+        #[arg(long, default_value_t = NonZeroU16::new(3000).unwrap())]
+        port: NonZeroU16,
+    },
+    /// Start a configured Kitsune instance and wait for readiness.
+    Up {
+        /// Directory created by kit init.
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        /// Seconds to wait for the services.
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u32).range(1..))]
+        wait_seconds: u32,
+    },
     /// Print build and schema versions.
     Version,
     /// Apply the embedded PostgreSQL schema migrations.
@@ -66,6 +90,18 @@ enum ChallengeCommand {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Init {
+            directory,
+            api_image,
+            web_image,
+            port,
+        } => {
+            instance::init(&directory, &api_image, &web_image, port)?;
+        }
+        Command::Up {
+            directory,
+            wait_seconds,
+        } => instance::up(&directory, wait_seconds)?,
         Command::Version => {
             println!(
                 "kit {} (OpenAPI 3.1, schema {})",

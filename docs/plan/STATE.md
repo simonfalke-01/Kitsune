@@ -124,6 +124,12 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- `kit init` generated a private instance directory from an installed binary
+  run outside the checkout. `kit up --directory` started a fresh Compose
+  project with local API and web images in under 12 seconds in the smoke run.
+  PostgreSQL, API, and web passed readiness, and the fresh instance reported
+  that first-run setup was required. CLI tests confirm the generated secret
+  stays private and reruns preserve the existing files.
 - The opt-in Prometheus listener exposes API request, WebSocket and SSE,
   and submission measurements. A loopback scrape returned the expected
   Prometheus format, while the public API returned 404 for `/metrics`.

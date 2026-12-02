@@ -1,0 +1,59 @@
+name: kitsune-${KIT_INSTANCE_ID:?run kit init}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kitsune
+      POSTGRES_DB: kitsune
+      POSTGRES_PASSWORD: ${KIT_INSTANCE_DATABASE_PASSWORD:?run kit init}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U kitsune -d kitsune]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  api:
+    image: ${KIT_INSTANCE_API_IMAGE:?run kit init}
+    restart: unless-stopped
+    working_dir: /data
+    environment:
+      KITSUNE__DATABASE_URL: postgres://kitsune:${KIT_INSTANCE_DATABASE_PASSWORD:?run kit init}@db:5432/kitsune
+      KITSUNE__PUBLIC_ORIGIN: http://localhost:${KIT_INSTANCE_PORT:?run kit init}
+    volumes:
+      - api-data:/data
+      - type: bind
+        source: ./kit.toml
+        target: /data/kit.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: ${KIT_INSTANCE_WEB_IMAGE:?run kit init}
+    restart: unless-stopped
+    environment:
+      KITSUNE_API_ORIGIN: http://api:3001
+      KITSUNE_PUBLIC_DEMO: "false"
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:${KIT_INSTANCE_PORT:?run kit init}:3000"
+    healthcheck:
+      test: [CMD-SHELL, wget -qO- http://127.0.0.1:3000/ready || exit 1]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  db-data:
+  api-data:
