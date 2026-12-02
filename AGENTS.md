@@ -294,6 +294,10 @@ list.
 
 ## 10. Process
 
+Make atomic commits as work progresses. Each commit should contain one
+coherent, verified change and its directly related tests or documentation.
+Stage only the files for that change.
+
 For anything larger than one component:
 
 1. Plan and critique: palette, type, layout/wireframe, and one memorable
