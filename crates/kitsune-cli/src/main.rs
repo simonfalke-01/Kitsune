@@ -39,6 +39,9 @@ enum Command {
         /// Local HTTP port for the web app.
         #[arg(long, default_value_t = NonZeroU16::new(3000).unwrap())]
         port: NonZeroU16,
+        /// Public HTTPS origin when the host manages its own reverse proxy.
+        #[arg(long)]
+        public_origin: Option<String>,
     },
     /// Start a configured Kitsune instance and wait for readiness.
     Up {
@@ -165,6 +168,7 @@ async fn main() -> Result<()> {
             web_image,
             skip_pull,
             port,
+            public_origin,
         } => {
             let api_image = api_image
                 .as_deref()
@@ -178,7 +182,14 @@ async fn main() -> Result<()> {
                 .context(
                     "no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.",
                 )?;
-            instance::init(&directory, api_image, web_image, port, skip_pull)?;
+            instance::init(
+                &directory,
+                api_image,
+                web_image,
+                port,
+                public_origin.as_deref(),
+                skip_pull,
+            )?;
         }
         Command::Up {
             directory,

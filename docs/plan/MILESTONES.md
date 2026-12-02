@@ -66,4 +66,5 @@ Each exit criterion requires passing focused tests and ledger evidence.
   capacity, and the autoscaler. The command checks connections and reports
   health, capacity, and actionable errors. Reproduce the documented setup
   through the CLI for each provider and verify that demand scales within the
-  configured limits.
+  configured limits. The operator edits and reloads the host Caddyfile for
+  public HTTPS. Kitsune reports the origin and upstream to use.

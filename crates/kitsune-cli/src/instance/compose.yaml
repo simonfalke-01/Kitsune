@@ -24,7 +24,8 @@ services:
       dev.kitsune.config-sha: ${KIT_INSTANCE_CONFIG_SHA:-}
     environment:
       KITSUNE__DATABASE_URL: postgres://kitsune:${KIT_INSTANCE_DATABASE_PASSWORD:?run kit init}@db:5432/kitsune
-      KITSUNE__PUBLIC_ORIGIN: http://localhost:${KIT_INSTANCE_PORT:?run kit init}
+      KITSUNE__PUBLIC_ORIGIN: ${KIT_INSTANCE_PUBLIC_ORIGIN:?run kit init}
+      KITSUNE__SECURE_COOKIES: ${KIT_INSTANCE_SECURE_COOKIES:?run kit init}
     volumes:
       - api-data:/data
       - type: bind

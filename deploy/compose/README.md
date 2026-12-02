@@ -1,7 +1,7 @@
 # Kitsune on Docker Compose
 
 This example runs PostgreSQL, the Kitsune API, and the Next.js web server on
-one host. Caddy, Redis, and NATS JetStream are available through profiles.
+one host. Redis and NATS JetStream are available through the scale profile.
 The competition runbook covers host installs, event preparation, public
 rehearsals, and recovery. [Deployment guide](../../docs/DEPLOYMENT.md)
 
@@ -40,18 +40,18 @@ Complete first-run setup before exposing the installation. Point DNS at the
 host and allow inbound TCP 80 and 443. Set these values in `.env`:
 
 ```dotenv
-PUBLIC_HOSTNAME=ctf.example.org
 KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org
 KITSUNE__SECURE_COOKIES=true
 ```
 
 ```sh
-docker compose --profile tls up -d --build --wait
+docker compose up -d --build --wait
 curl --fail --silent --show-error https://ctf.example.org/ready
 ```
 
-Caddy obtains the certificate and forwards HTTPS to the web server. Share
-the HTTPS origin with players. Use the configured hostname for login,
+Edit and reload your host's Caddyfile so the HTTPS site forwards to the web
+listener at `127.0.0.1:3000`. Share the HTTPS origin with players. Use the
+configured hostname for login,
 passkeys, WebSocket connections, and email links.
 
 ## Operations
@@ -63,8 +63,8 @@ docker compose exec -T db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB
 docker compose down
 ```
 
-- Preserve `db-data` for PostgreSQL, `api-data` for installation secrets, and
-  `caddy-data` for active certificate state. Back up the database and API
+- Preserve `db-data` for PostgreSQL and `api-data` for installation secrets.
+  Back up the database and API
   secrets as a pair. [Backup and restoration](../../docs/DEPLOYMENT.md#backups-and-restoration)
 - The `scale` profile starts Redis and NATS JetStream. Apply the API
   environment override to use them. [Scale API and web nodes](../../docs/DEPLOYMENT.md#scale-api-and-web-nodes)
@@ -79,10 +79,9 @@ docker compose down
 
 | File                 | Purpose                                                         |
 | -------------------- | --------------------------------------------------------------- |
-| `docker-compose.yml` | Database, API, and web baseline with `tls` and `scale` profiles |
+| `docker-compose.yml` | Database, API, and web baseline with the `scale` profile        |
 | `Dockerfile.api`     | Offline SQLx compilation and non-root API runtime               |
 | `Dockerfile.web`     | Pinned pnpm build and non-root Next.js runtime                  |
-| `Caddyfile`          | Public HTTPS reverse proxy                                      |
 | `.env.example`       | Database credentials and public origin template                 |
 
 Keep `KITSUNE_API_ORIGIN` aligned between the web image build and runtime.

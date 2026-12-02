@@ -300,6 +300,9 @@ or scaffolding alone.
       Kitsune configuration files by hand.
 - [ ] Use `kit orchestrate` to configure instance quotas, warm capacity, and
       autoscaling limits, and to inspect runtime health, demand, and capacity.
+- [x] Document the public origin and upstream that operators put into their
+      host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
+      operator.
 - [ ] Document and exercise `kit orchestrate` for each provider, starting
       from a freshly installed `kit` binary and ending with a ready instance
       and bounded scaling under demand. List external provider prerequisites,

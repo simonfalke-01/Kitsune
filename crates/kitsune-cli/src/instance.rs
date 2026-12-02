@@ -24,6 +24,8 @@ const VARIABLES: &[&str] = &[
     "KIT_INSTANCE_API_IMAGE",
     "KIT_INSTANCE_WEB_IMAGE",
     "KIT_INSTANCE_PORT",
+    "KIT_INSTANCE_PUBLIC_ORIGIN",
+    "KIT_INSTANCE_SECURE_COOKIES",
     "COMPOSE_PROJECT_NAME",
 ];
 
@@ -32,10 +34,16 @@ pub(crate) fn init(
     api_image: &str,
     web_image: &str,
     port: NonZeroU16,
+    public_origin: Option<&str>,
     skip_pull: bool,
 ) -> Result<()> {
     validate_image(api_image)?;
     validate_image(web_image)?;
+    let secure_cookies = public_origin.is_some();
+    let origin = match public_origin {
+        Some(origin) => https_origin(origin)?,
+        None => format!("http://localhost:{port}"),
+    };
     match fs::symlink_metadata(directory) {
         Ok(_) => anyhow::bail!("instance directory {} already exists", directory.display()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -59,7 +67,8 @@ pub(crate) fn init(
     let password = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let environment = format!(
         "KIT_INSTANCE_ID={id}\nKIT_INSTANCE_DATABASE_PASSWORD={password}\n\
-         KIT_INSTANCE_API_IMAGE={api_image}\nKIT_INSTANCE_WEB_IMAGE={web_image}\nKIT_INSTANCE_PORT={port}\n"
+         KIT_INSTANCE_API_IMAGE={api_image}\nKIT_INSTANCE_WEB_IMAGE={web_image}\nKIT_INSTANCE_PORT={port}\n\
+         KIT_INSTANCE_PUBLIC_ORIGIN={origin}\nKIT_INSTANCE_SECURE_COOKIES={secure_cookies}\n"
     );
 
     let mut builder = DirBuilder::new();
@@ -125,10 +134,28 @@ pub(crate) fn init(
         return Err(error);
     }
     println!(
-        "Created Kitsune instance at {} for http://localhost:{port}",
+        "Created Kitsune instance at {} for {origin}",
         directory.display()
     );
+    if secure_cookies {
+        println!("Host reverse proxy upstream is http://127.0.0.1:{port}");
+    }
     Ok(())
+}
+
+fn https_origin(origin: &str) -> Result<String> {
+    let url = reqwest::Url::parse(origin).context("parse the public HTTPS origin")?;
+    ensure!(
+        url.scheme() == "https"
+            && url.domain().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "provide a public HTTPS origin with a hostname and optional port"
+    );
+    Ok(url.origin().ascii_serialization())
 }
 
 fn validate_image(image: &str) -> Result<()> {

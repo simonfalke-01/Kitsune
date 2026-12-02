@@ -114,7 +114,6 @@ Choose a TLS option for a relay in a separate container on the network.
 | `KITSUNE_PUBLIC_DEMO`          | Literal string `true` enables the signed-out demo. Default is the sign-in gate                                                                                                                                                 |
 | `POSTGRES_USER`, `POSTGRES_DB` | Compose database role and database. Both default to `kitsune`                                                                                                                                                                  |
 | `POSTGRES_PASSWORD`            | Required by Compose. Use a generated hex string because the recipe interpolates it in the database URL                                                                                                                         |
-| `PUBLIC_HOSTNAME`              | DNS name for the Compose `tls` profile, without scheme or path. Default `localhost`                                                                                                                                            |
 
 Compose's project `.env` feeds variables used by the Compose manifest. Pass
 additional API settings using a service `env_file` or an explicit

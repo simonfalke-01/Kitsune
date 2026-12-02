@@ -1,9 +1,0 @@
-# Automatic HTTPS for the public hostname. Used by the tls profile in
-# docker-compose.yml. Caddy provisions and renews the certificate itself.
-{
-	auto_https disable_redirects
-}
-
-{$PUBLIC_HOSTNAME:localhost} {
-	reverse_proxy web:3000
-}

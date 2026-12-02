@@ -65,6 +65,11 @@ Pick a free web port with `kit init --port` if port 3000 is occupied. The
 generated stack keeps database and API ports inside the Compose network and
 binds the web port to loopback.
 
+For public HTTPS, add `--public-origin https://ctf.example.org` when running
+`kit init`. The CLI enables secure cookies and reports the loopback web
+upstream. After completing first-run setup, edit and reload the Caddyfile on
+your host. Configure the public hostname to use that upstream.
+
 Create the first administrator after the instance is ready. Pipe the owner
 password from your password manager or use a silent shell prompt. For example,
 in Bash:
@@ -79,8 +84,8 @@ unset kit_owner_password
 kit doctor --directory ./my-event
 ```
 
-Use the organization slug and the new credentials to sign in at
-`http://localhost:3000` using the chosen port.
+Use the organization slug and the new credentials to sign in at the
+configured origin. Local instances use `http://localhost:3000` by default.
 
 ### Single host with Docker Compose
 
@@ -122,7 +127,6 @@ Caddy and certificate issuance. Configure these values in `deploy/compose/.env`
 before the first public launch:
 
 ```dotenv
-PUBLIC_HOSTNAME=ctf.example.org
 KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org
 KITSUNE__SECURE_COOKIES=true
 ```
@@ -132,15 +136,14 @@ restrict access to `/setup` at your edge until your organizer account exists.
 Sign in again at the public hostname after changing origin and cookie policy.
 
 ```sh
-docker compose --profile tls up -d --build --wait
-docker compose --profile tls ps
-curl --fail --silent --show-error https://ctf.example.org/ready
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-Use the HTTPS address for setup, login, and submissions. The Caddy example
-provisions TLS and retains certificate state in `caddy-data`. It disables
-automatic HTTP redirects. Publish HTTPS links in player communications.
-Set up redirect handling at your proxy if you also publish HTTP links.
+Edit and reload your host's Caddyfile for the public hostname. Set the upstream
+to the loopback web listener at `127.0.0.1:3000`. The host proxy handles TLS and
+any redirect from HTTP to HTTPS. Verify `https://ctf.example.org/ready` before
+sharing the hostname with players.
 
 ### Host-based deployment
 
