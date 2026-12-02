@@ -6,7 +6,11 @@ frontend proxies API, OAuth, health, and readiness routes to the API server.
 Open `/api/docs` on your installation for interactive Swagger UI or fetch
 `/api/openapi.json` for OpenAPI 3.1. The checked-in schema includes request
 bodies, response types, parameters, and status codes.
-[Request fields and accepted values](API_OPTIONS.md) · [OpenAPI schema](../web/openapi.json)
+
+- [Use Swagger UI](/api/docs)
+- [Search all endpoints](API_ENDPOINTS.md)
+- [Look up schemas](API_SCHEMAS.md)
+- [Request fields and accepted values](API_OPTIONS.md)
 
 ## Authenticate a script
 
@@ -98,10 +102,106 @@ if (!response.ok) throw new Error(`Event list failed (${response.status})`);
 console.table((await response.json()).map(({ id, slug, state }) => ({ id, slug, state })));
 ```
 
-On a write such as `PATCH /api/v1/events/{event_id}/state`, send
-`Content-Type: application/json` and `X-CSRF-Token: <session.csrf_token>`
-with a body such as `{"state":"paused"}`. The actor also needs
-`event_manage` for that event.
+On a write, send `Content-Type: application/json` and
+`X-CSRF-Token: <session.csrf_token>`. The following walkthrough shows how.
+
+## Create and open a practice event through the API
+
+Use a signed-in organizer on a practice installation. Run these examples
+in the browser console on the Kitsune origin. The helper keeps the request
+on the same origin, supplies the CSRF token on writes, and reports any
+failed response.
+
+```js
+const session = await fetch('/api/v1/auth/session').then((response) => {
+  if (!response.ok) throw new Error('Sign in to Kitsune first');
+  return response.json();
+});
+
+async function kitsuneJson(path, method = 'GET', body) {
+  const headers = new Headers();
+  if (method !== 'GET') {
+    headers.set('X-CSRF-Token', session.csrf_token);
+  }
+  if (body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const response = await fetch(`/api/v1${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+  return response.status === 204 ? undefined : response.json();
+}
+```
+
+Create a draft with `event_manage` and save the returned ID. A second
+run needs a different event slug.
+
+```js
+const event = await kitsuneJson('/events', 'POST', {
+  name: 'Lantern API practice',
+  slug: 'lantern-api-practice',
+  description: 'One example challenge for testing the API.',
+  state: 'draft',
+  participation: 'individual',
+  modes: ['jeopardy']
+});
+
+console.info('Event ID', event.id);
+```
+
+With `challenge_manage`, add a published 100-point text challenge and then
+open the event. The sample answer is safe to publish in a practice prompt.
+Store competition answers only in their verification rules.
+
+```js
+const challenge = await kitsuneJson(`/events/${event.id}/challenges`, 'POST', {
+  name: 'Lantern word',
+  category: 'Warmup',
+  description: 'Enter the practice answer kitsune{lantern}.',
+  kind: { type: 'static_flag' },
+  state: 'published',
+  scoring: { kind: 'static', points: 100 },
+  visibility: { division_ids: [], prerequisites: [] },
+  tags: ['practice'],
+  writeups_enabled: false,
+  position: 1,
+  answers: [{ kind: 'exact', value: 'kitsune{lantern}', case_insensitive: false }],
+  hints: [],
+  survey: []
+});
+
+await kitsuneJson(`/events/${event.id}/state`, 'PATCH', { state: 'live' });
+console.info('Challenge ID', challenge.id);
+```
+
+Sign in as a separate player, run the helper in that player's session, and
+use the event and challenge IDs from the organizer console.
+
+```js
+const eventId = '<event UUID>';
+const challengeId = '<challenge UUID>';
+const eventPath = `/events/${eventId}`;
+await kitsuneJson(`${eventPath}/registration`, 'PUT', {});
+
+const attempt = {
+  idempotency_key: crypto.randomUUID(),
+  answer: 'kitsune{lantern}'
+};
+const attemptPath = `${eventPath}/challenges/${challengeId}/submissions`;
+const receipt = await kitsuneJson(attemptPath, 'POST', attempt);
+console.info(receipt.outcome, receipt.awarded_points);
+
+const retry = await kitsuneJson(attemptPath, 'POST', attempt);
+console.info(retry.id === receipt.id, retry.replayed);
+```
+
+For the first solve on a new event, expect `correct`, 150 points, and
+the same receipt ID on retry. Read the board through
+`GET /api/v1/events/{event_id}/scoreboard` to check the entrant's total.
+[Submission request fields](API_OPTIONS.md#teams-submissions-and-participant-work)
 
 ## Submit an answer
 
@@ -172,37 +272,33 @@ errors use `error` and `error_description`.
 Audit and notification feeds return an opaque `next_cursor`. Send it
 unchanged as the next request's `cursor`, keeping the other filters
 consistent. For example, request the first 25 audit records for an
-`event_id` and `action=team.merge`, then follow the next cursor if
-present. Ranked score history uses explicit `offset` and `limit`.
+`event_id` and action `event.state.change`. Use an organization-wide token
+with `audit_read`.
 
-## Resource index
+```sh
+audit_page() {
+  curl --fail-with-body --silent --show-error \
+    --header "Authorization: Bearer $KITSUNE_TOKEN" \
+    --get "$base_url/api/v1/audit" \
+    --data-urlencode "event_id=$event_id" \
+    --data-urlencode 'action=event.state.change' \
+    --data-urlencode 'limit=25' "$@"
+}
 
-Paths in this table are relative to `/api/v1` except in the last row.
-See each operation in OpenAPI for its exact schema and status
-codes. `{event_id}`, `{challenge_id}`, and record placeholders stand for
-returned resource IDs.
+page=$(audit_page)
+printf '%s\n' "$page" | jq '.entries[] | {action, occurred_at, resource_id}'
+cursor=$(printf '%s\n' "$page" | jq -r '.next_cursor // empty')
+if [ -n "$cursor" ]; then
+  audit_page --data-urlencode "cursor=$cursor"
+fi
+```
 
-| Resource                        | Operations                                                                                                                                                                                                                                |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First-run setup                 | `GET /setup` checks setup status. `POST /setup` creates the initial organization and administrator                                                                                                                                        |
-| Local identity                  | `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/email/verify`, `/auth/recovery`, and `/auth/recovery/complete`                                                                                                               |
-| Sessions and TOTP               | `GET /auth/session` or `GET /auth/sessions`. `DELETE /auth/sessions/{session_id}`. `POST /auth/mfa/totp/start` and `/auth/mfa/totp/confirm`                                                                                               |
-| Passkeys                        | `GET /auth/passkeys`, `DELETE /auth/passkeys/{credential_id}`, and `POST` to `/auth/passkeys/register/start`, `/auth/passkeys/register/finish`, `/auth/passkeys/login/start`, or `/auth/passkeys/login/finish`                            |
-| API tokens and OAuth clients    | `GET` or `POST /auth/tokens` and `/auth/oauth-clients`. `DELETE /auth/tokens/{token_id}` or `/auth/oauth-clients/{client_id}`                                                                                                             |
-| OIDC providers and sign-in      | `GET` or `POST /auth/oidc/providers`, `PUT /auth/oidc/providers/{provider_id}`, `GET /auth/oidc/providers/public`, and `GET` to `/auth/oidc/{organization}/{provider_key}/start` or `/callback` under that provider                       |
-| SAML providers and sign-in      | `GET` or `POST /auth/saml/providers`, `PUT /auth/saml/providers/{provider_id}`, `GET /auth/saml/providers/public`, `GET` to `/auth/saml/{organization}/{provider_key}/start` or `/metadata` under that provider, and `POST` to its `/acs` |
-| Accounts, roles, and grants     | `GET` or `POST /admin/users`, `/admin/roles`, and `/admin/role-grants`. `PATCH /admin/users/{user_id}`, `PUT` or `DELETE /admin/roles/{role_id}`, `DELETE /admin/role-grants/{grant_id}`, and `GET /admin/permissions`                    |
-| Events and classification       | `GET` or `POST /events`. Under `/events/{event_id}`, `PATCH /state`, `GET` or `POST` to `/divisions` and `/brackets`, and `PATCH` or `DELETE` on an individual division or bracket                                                        |
-| Teams                           | `GET` or `POST /teams`, `POST /teams/join`. Under `/teams/{team_id}`, `POST /captain` or `/invite`, and `DELETE /members/{user_id}` or `/membership`                                                                                      |
-| Organizer teams                 | `GET /admin/teams`, `POST /admin/teams/{source_team_id}/members/{user_id}/transfer`, and `POST /admin/teams/{source_team_id}/merge`                                                                                                       |
-| Registration                    | `GET`, `PUT`, or `DELETE /events/{event_id}/registration`                                                                                                                                                                                 |
-| Challenge catalog and presence  | `GET` or `POST /events/{event_id}/challenges`. `GET` or `PUT /events/{event_id}/challenge-presence`                                                                                                                                       |
-| Git challenge import            | `GET /events/{event_id}/challenge-import` previews a configured Git branch. `POST` to the same path imports the reviewed commit. [Request fields](API_OPTIONS.md#import-challenges-from-git)                                              |
-| Git push validation             | `POST /events/{event_id}/challenge-source/webhook` queues a signed GitHub push. `GET /events/{event_id}/challenge-source/syncs` lists recent results for authors with `challenge_manage`. [Git webhook setup](CHALLENGE_RELEASES.md#queue-validation-from-a-github-push) |
-| Attempts and hints              | Under `/events/{event_id}/challenges/{challenge_id}`, `POST /submissions`, `GET /hints`, `POST /hints/{hint_id}/unlock`                                                                                                                   |
-| Manual verification             | `GET /events/{event_id}/manual-reviews` and `PATCH /events/{event_id}/manual-reviews/{submission_id}`                                                                                                                                     |
-| Writeups and surveys            | Under `/events/{event_id}/challenges/{challenge_id}`, `GET` or `PUT /writeup`, `POST /survey`, and `GET /survey-summary`. List and review through `GET /events/{event_id}/writeups` and `PATCH /events/{event_id}/writeups/{writeup_id}`  |
-| Standings and profiles          | Under `/events/{event_id}`, `GET /scoreboard`, `/score-history`, and `/competitors/{competitor_kind}/{competitor_id}`. `PATCH /scoreboard-controls` sets the freeze and hide flags                                                        |
-| Notifications and announcements | `GET /notifications`, `POST /notifications/{notification_id}/read`, `GET` or `POST /admin/announcements`, and `DELETE /admin/announcements/{notification_id}`                                                                             |
-| Audit and realtime              | `GET /audit`, `GET /realtime/sse`, and WebSocket upgrade at `GET /realtime/ws`                                                                                                                                                            |
-| Paths outside the versioned API | `GET /health`, `GET /ready`, `POST /oauth/token`, `GET /api/docs`, and `GET /api/openapi.json`                                                                                                                                            |
+Ranked score history uses explicit `offset` and `limit`.
+
+## Where to look up a route
+
+The [endpoint reference](API_ENDPOINTS.md) is generated from the
+release's OpenAPI document. It lists parameters, request bodies, and response
+statuses for each operation. Follow its schema links for fields and tagged
+alternatives. Use [Swagger](/api/docs) when you need to inspect or try an
+individual request on the running instance.

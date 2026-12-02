@@ -1,16 +1,15 @@
-# Kitsune on Docker Compose
+# Docker Compose for Kitsune development
 
-This example runs PostgreSQL, the Kitsune API, and the Next.js web server on
-one host. Redis and NATS JetStream are available through the scale profile.
-The competition runbook covers host installs, event preparation, public
-rehearsals, and recovery. [Deployment guide](../../docs/DEPLOYMENT.md)
+These checkout-based recipes run PostgreSQL, the Kitsune API, and Next.js
+for development. For event deployments, start with the release CLI.
+[Deployment guide](../../docs/DEPLOYMENT.md)
 
 ## Start locally
 
 For a disposable stack with the Foxden fixture, run `just start` from
 the repository root. `just stop` deletes that project's database and
-volumes. Use the following commands for a fresh installation with data you
-can keep. [Seeded development stack](../../docs/REFERENCE.md#run-a-disposable-seeded-stack)
+volumes. Use the following commands to build a local development stack
+with data you can keep between sessions. [Seeded development stack](../../docs/REFERENCE.md#run-a-disposable-seeded-stack)
 
 From `deploy/compose` on a fresh checkout:
 
@@ -34,27 +33,7 @@ administrator. The API applies database migrations during startup. The web
 and database host ports bind to loopback. Application traffic reaches the API
 over the Compose network.
 
-## Open the public site
-
-Complete first-run setup before exposing the installation. Point DNS at the
-host and allow inbound TCP 80 and 443. Set these values in `.env`:
-
-```dotenv
-KITSUNE__PUBLIC_ORIGIN=https://ctf.example.org
-KITSUNE__SECURE_COOKIES=true
-```
-
-```sh
-docker compose up -d --build --wait
-curl --fail --silent --show-error https://ctf.example.org/ready
-```
-
-Edit and reload your host's Caddyfile so the HTTPS site forwards to the web
-listener at `127.0.0.1:3000`. Share the HTTPS origin with players. Use the
-configured hostname for login,
-passkeys, WebSocket connections, and email links.
-
-## Operations
+## Inspect and stop the development stack
 
 ```sh
 docker compose ps
@@ -69,9 +48,9 @@ docker compose down
 - The `scale` profile starts Redis and NATS JetStream. Apply the API
   environment override to use them. [Scale API and web nodes](../../docs/DEPLOYMENT.md#scale-api-and-web-nodes)
 - Install SMTP or identity providers when the competition needs them.
-  [Platform configuration](../../docs/DEPLOYMENT.md#2-configure-the-platform)
+  [Server configuration](../../docs/CONFIGURATION.md)
 - Run `kit seed` from a checkout pointed at a separate practice database.
-  [Practice deployment](../../docs/DEPLOYMENT.md#rehearse-on-a-separate-database)
+  [Seeded development stack](../../docs/REFERENCE.md#run-a-disposable-seeded-stack)
 - Rehearse new revisions on a database copy before upgrading the event.
   [Updates and rollback](../../docs/DEPLOYMENT.md#updates-and-rollback)
 

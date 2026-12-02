@@ -63,12 +63,29 @@ jobs:
           target: ${{ inputs.component == 'api' && 'runtime' || '' }}
           platforms: linux/amd64
           push: ${{ inputs.publish && github.event_name == 'release' && github.event.action == 'published' }}
+          load: ${{ inputs.component == 'web' && !inputs.publish }}
           tags: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=kitsune-${{ inputs.component }}
           cache-to: type=gha,scope=kitsune-${{ inputs.component }},mode=min
+      - name: Verify the book in the built web image
+        if: inputs.component == 'web' && !inputs.publish
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.tag }}
+        shell: bash
+        run: |
+          container=$(docker run --detach --publish 127.0.0.1::3000 "$IMAGE")
+          trap 'docker stop "$container" >/dev/null; docker rm "$container" >/dev/null' EXIT
+          origin="http://$(docker port "$container" 3000/tcp)"
+          curl --fail --silent --show-error --location --retry 10 --retry-all-errors \
+            --retry-delay 1 --max-time 5 "$origin/docs" --output book.html
+          grep -Fq 'The Kitsune Book' book.html
+          curl --fail --silent --show-error "$origin/docs/API_ENDPOINTS.html" --output endpoints.html
+          grep -Fq '/api/v1/events' endpoints.html
+          curl --fail --silent --show-error "$origin/docs/API_SCHEMAS.html" --output schemas.html
+          grep -Fq 'SessionResponse' schemas.html
       - id: reference
         name: Record immutable release reference
         if: inputs.publish && github.event_name == 'release' && github.event.action == 'published'

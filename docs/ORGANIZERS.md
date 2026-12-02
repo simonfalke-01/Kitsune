@@ -49,7 +49,7 @@ see current standings. **Hide scoreboard** conceals the entire public
 board. For example, freeze 15 minutes before close, have a player test
 what they can see, and unfreeze once the final scores are ready. End the
 event when submissions should stop and export the final board for your
-records. [Deploy and run a competition](DEPLOYMENT.md#4-rehearse-run-and-close-the-competition)
+records. [Deploy and run a competition](DEPLOYMENT.md#run-and-close-the-competition)
 
 ## Announce changes
 
@@ -126,7 +126,7 @@ or resource type. Expand an entry for safe metadata and its correlation ID,
 then use that ID to connect related effects. For example, filter by
 `team.merge` after correcting a roster. Use **Load more** to continue
 through the history. The API additionally supports timestamps on the
-audit query. [API reference](API.md#resource-index)
+audit query. [API endpoint reference](API_ENDPOINTS.md)
 
 ## Configure identity and presentation
 
@@ -144,7 +144,7 @@ service-provider metadata and ACS address shown in Kitsune with your IdP.
 You can pin a certificate to verify signed metadata. For either protocol,
 test new-user sign-in and any enabled verified-email linking on the public
 competition origin.
-[External sign-in](DEPLOYMENT.md#external-sign-in)
+[External sign-in](DEPLOYMENT.md#configure-staff-and-optional-features)
 
 Under **OAuth clients**, create a named machine client and restrict its
 permissions and event access. Copy the one-time secret, and revoke

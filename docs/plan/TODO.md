@@ -362,6 +362,18 @@ or scaffolding alone.
       schema version in `kit version`. Verify migration and replay through the
       CLI against a fresh PostgreSQL database.
 
+## Milestone 15 documentation
+
+- [x] Ship the searchable Kitsune Book with the web image at `/docs`.
+      Show the header entry to platform administrators and serve the book
+      at its direct URL.
+- [x] Build the searchable endpoint and schema reference from generated
+      OpenAPI. Link to the live API explorer and verify representative examples
+      against a fresh instance.
+- [ ] Verify and document the remaining platform workflows as they ship,
+      including all competition modes, managed challenges, migration, plugins,
+      automation, and native deployments.
+
 ## Repository quality
 
 - [x] Root formatter command covers Rust and pnpm workspaces.

@@ -124,6 +124,14 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- The web image serves the searchable Kitsune Book at `/docs`. Chromium
+  verified light and dark layouts, direct search, inline Mermaid diagrams,
+  and the header link for platform administrators. The link was absent for
+  an anonymous reader and a signed-in player.
+- All 107 OpenAPI operations and 127 schemas render as searchable reference
+  chapters, with the Swagger UI linked from the book. The API walkthrough
+  created and opened an event, registered a player, scored the first solve,
+  and recovered the original submission receipt on retry.
 - `kit status`, `kit logs`, and `kit down` operated on a fresh Compose instance
   started by `kit up`. Status showed the stopped services, their logs remained
   readable, and the administrator account survived the restart.

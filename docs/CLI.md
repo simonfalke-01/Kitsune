@@ -1,0 +1,77 @@
+# Command-line reference
+
+`kit` sets up and operates a Kitsune installation. Use the binary from the
+matching published release for its pinned API and web images.
+[Install the release CLI](DEPLOYMENT.md#install-the-release-cli)
+
+## Manage an installation
+
+Commands that take `--directory` default to the current directory. Use an
+explicit path when you manage more than one instance.
+
+| Command | Use |
+| --- | --- |
+| `kit version` | Show the CLI version, OpenAPI version, and latest bundled database migration |
+| `kit init [directory]` | Guide directory, profile, web port, and origin selection in a terminal, pull matching images, and write the instance files |
+| `kit up --directory <directory>` | Start services, apply configuration saved by `kit`, and wait for readiness. Use `--wait-seconds` to extend the default 120-second wait |
+| `kit status --directory <directory>` | List service containers and their current state |
+| `kit logs --directory <directory>` | Read service logs. Repeat `--service` to select multiple services. Use `--tail` to choose the number of lines, `--since 15m` to limit by time, or `--follow` to stream new output |
+| `kit doctor --directory <directory>` | Check API and PostgreSQL readiness and report whether first-run setup is required |
+| `kit admin create --directory <directory>` | Create the first administrator and organization. Pass the password on standard input |
+| `kit down --directory <directory>` | Stop the instance and retain its containers, logs, and data |
+
+For example, run an independent local rehearsal on port 3100.
+
+```sh
+kit init ./rehearsal --yes --profile lean --port 3100
+kit up --directory ./rehearsal --wait-seconds 180
+kit status --directory ./rehearsal
+kit doctor --directory ./rehearsal
+```
+
+Set `--public-origin https://ctf.example.org` on initialization when serving
+public HTTPS. Edit and reload the Caddyfile on your host using the upstream
+printed by `kit init`. For images already loaded on a development machine,
+pass `--skip-pull` along with the two image references.
+[Deployment guide](DEPLOYMENT.md#create-an-instance)
+
+## Validate and link challenge sources
+
+| Command | Use |
+| --- | --- |
+| `kit challenge validate` | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
+| `kit challenge source link` | Link a local Git repository and release branch to an event UUID |
+| `kit challenge source refresh` | Fetch the selected branch from the linked repository into the instance mirror |
+| `kit challenge source check` | Validate the mirrored branch and report its exact commit |
+| `kit challenge source webhook` | Set the numeric GitHub repository ID and read the webhook signing secret from standard input |
+| `kit challenge source answer` | Read the protected exact answer for a manifest secret reference from standard input |
+| `kit orchestrate preview` | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project |
+
+For example, validate the local `release` branch and check a linked event
+after refreshing its mirror.
+
+```sh
+kit challenge validate --repository ./event-source --branch release
+kit challenge source refresh --directory ./my-event --event "$event_id"
+kit challenge source check --directory ./my-event --event "$event_id"
+```
+
+Use `kit up` after linking a source or changing the webhook or answer settings.
+[Challenge delivery tutorial](CHALLENGE_RELEASES.md#set-up-challenge-delivery)
+
+## Database and development commands
+
+`kit migrate` applies the migrations embedded in the binary to the database
+identified by `KITSUNE__DATABASE_URL` or `DATABASE_URL`. It is independent of
+instance startup. If the variables are absent, it reads the same keys from a
+checkout's `.env`. The API in a standard `kit` instance migrates the database
+at startup.
+
+`kit seed` uses the same configuration to write deterministic development
+fixtures. Run it only against a development database, since every seeded
+account shares a fixed practice password.
+[Run a seeded development stack](REFERENCE.md#run-a-disposable-seeded-stack)
+
+`kit openapi --output web/openapi.json` regenerates the checked-in schema.
+Use it from a development checkout when API types or operations change.
+[Development workflow](REFERENCE.md#work-on-kitsune-locally)

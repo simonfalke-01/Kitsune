@@ -1,5 +1,12 @@
 # Configure Kitsune
 
+Start with `kit init` when installing Kitsune. It writes the deployment
+files for the selected profile and origin. Run `kit up` after changing
+challenge source settings with `kit challenge source`.
+[Deployment workflow](DEPLOYMENT.md#create-an-instance)
+
+The following settings are the server and developer reference.
+
 The API reads built-in defaults, `kit.toml`, an optional `config.*`, and
 exported environment variables in that order. Put API configuration files
 in the API process's working directory. Later sources override earlier
@@ -12,7 +19,7 @@ for credentials. Restart the corresponding process when its configuration change
 | File                                                    | Reader and purpose                                                                                                                                                                                                            |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Root .env.example](../.env.example)                    | Optional template for native development. Copy it to root `.env` if you want to use `just serve`, `just dev`, SQLx tools, or `kit seed` with settings from a file. Match the port and credentials to your PostgreSQL instance |
-| [Compose .env.example](../deploy/compose/.env.example)  | Copy to `deploy/compose/.env` for the Compose quick start. Compose substitutes its variables into the service definitions                                                                                                     |
+| [Compose .env.example](../deploy/compose/.env.example)  | Template for the checkout-based Compose development stack. Compose substitutes its variables into the service definitions                                                                                                     |
 | Systemd `EnvironmentFile` or Compose service `env_file` | Passes settings and secrets into a service process                                                                                                                                                                            |
 
 You can skip the root template when using Compose or supplying native
@@ -56,8 +63,8 @@ as arrays in TOML.
 (the default), `debug`, or `warn`. For example, `info,kitsune_api=debug`
 raises the verbosity of the API module.
 
-Here is a native configuration for enabling an OIDC provider at a private
-HTTPS origin. Create the provider record and enter its registered client
+For development against a private OIDC origin, use a server configuration like
+the following example. Create the provider record and enter its registered client
 credentials through Admin or the API. [Identity provider requests](API_OPTIONS.md#configure-identity-providers)
 
 ```toml
@@ -102,11 +109,13 @@ authenticated relay or omit both for an unauthenticated relay.
 
 `plain_local` accepts `localhost`, `127.0.0.1`, `::1`, or `[::1]`.
 Choose a TLS option for a relay in a separate container on the network.
-[SMTP setup examples](DEPLOYMENT.md#email-verification-and-recovery)
+[Optional services](DEPLOYMENT.md#configure-staff-and-optional-features)
+[Test SMTP from a checkout](DEVELOPMENT_STACK.md#test-smtp-delivery)
 
 [Git source configuration](CHALLENGE_RELEASES.md#configure-a-git-source)
+[Test a manually mounted Git source](DEVELOPMENT_STACK.md#test-a-manually-mounted-git-source)
 
-## Web and Compose settings
+## Web and Compose development settings
 
 | Key                            | Accepted values and default                                                                                                                                                                                                    |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

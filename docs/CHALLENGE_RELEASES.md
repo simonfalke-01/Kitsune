@@ -13,10 +13,8 @@ GitHub push delivery.
 2. Commit the files and validate the release branch from your checkout with
    `kit challenge validate --repository . --branch release`. Correct any
    file or field reported in the output before proceeding.
-3. [Link the Git source with `kit`](#link-a-git-source-with-kit) for a
-   CLI-created instance, or [configure the API directly](#configure-a-git-source)
-   for other deployments. Supply the required values for
-   [protected answers](#supply-exact-answers-to-the-api).
+3. [Link the Git source with `kit`](#link-a-git-source-with-kit) and supply
+   any [protected answers](#supply-exact-answers-to-the-api).
 4. To validate pushes automatically, [set up the GitHub
    webhook](#queue-validation-from-a-github-push). Push to the release branch,
    update the API's mirror, and check **Admin → Challenges → Git validation**.
@@ -34,7 +32,8 @@ GitHub push delivery.
 | Declare a per-entrant stack | `on_demand` | Validate the workload and matching pool, then run a disposable Compose preview. Kitsune imports the challenge as a draft |
 
 Automatic builds, managed instance startup, provider connections, and
-autoscaling are pending. Use `external` for player-facing services you need to
+autoscaling are pending. The CLI preview uses a local Compose provider.
+Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
 
@@ -48,6 +47,64 @@ and challenge ID to the CLI:
 kit orchestrate preview --repository ./event-source \
   --commit "$commit" --challenge relay
 ```
+
+### Try a digest-pinned Compose challenge
+
+Create another Git checkout with these three files. It serves the default
+Caddy test page on the internal route. The manual answer rule keeps the
+example independent of deployment secrets.
+
+`event.yml`
+
+```yaml
+version: 1
+pools:
+  - { id: preview, provider: docker, enabled: true, max_active: 1, max_queued: 0 }
+challenges:
+  - { manifest: relay/challenge.yml }
+```
+
+`relay/challenge.yml`
+
+```yaml
+version: 1
+id: relay
+name: Relay
+category: Warmup
+description: Describe the page displayed by the test service.
+scoring: { kind: static, points: 100 }
+verification: { kind: manual }
+delivery:
+  mode: shared
+  provider: docker
+  workload: compose.yaml
+  service: gateway
+  port: 8080
+  readiness: { type: http, path: / }
+```
+
+`relay/compose.yaml`
+
+```yaml
+services:
+  gateway:
+    image: docker.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: ["caddy", "file-server", "--listen", ":8080", "--root", "/usr/share/caddy"]
+```
+
+Commit all three files, then validate and preview that commit from the
+checkout. A successful run confirms that the preview passed and the
+temporary project was removed.
+
+```sh
+git add event.yml relay/challenge.yml relay/compose.yaml
+git commit -m 'Add the Relay preview'
+commit=$(git rev-parse HEAD)
+kit challenge validate --commit "$commit"
+kit orchestrate preview --commit "$commit" --challenge relay
+```
+
+### What the preview checks
 
 Use image references with SHA-256 digests and project-local named volumes.
 Give the services disposable test data and explicit environment values.
@@ -107,6 +164,12 @@ Start in an empty local Git repository with `event.yml` at its root.
 The event manifest can omit runtime pools when it has only content or
 external challenges.
 
+```sh
+git init -b release event-source
+cd event-source
+mkdir paper-trail
+```
+
 ```yaml
 version: 1
 challenges:
@@ -130,6 +193,14 @@ verification: { kind: secret, secret: PAPER_TRAIL_FLAG }
 delivery: { mode: content }
 ```
 
+For a practice dispatch, use the two lines below. The second revision can
+change the time without changing the answer, which is `lantern`.
+
+```text
+A lantern at dawn.
+Leave the lantern by the door.
+```
+
 Commit the three files and run the validator from the source repository.
 Then revise the dispatch, commit that change, and compare the two commits.
 
@@ -147,34 +218,11 @@ kit challenge validate --commit "$(git rev-parse HEAD)" --previous-commit "$prev
 
 ## Configure a Git source
 
-Create the destination event in Kitsune and copy its UUID from
-`GET /api/v1/events`. Keep a local checkout or bare mirror of the same
-repository you pass to `kit challenge validate`. The API service account
-needs read access to its Git objects and refs, plus a Git version with
-`--no-lazy-fetch`. Configure a local branch name such as `release` or
-`release/stable` in the API's `kit.toml`.
-
-```toml
-[challenge_sources."018f42ca-7e30-7fc1-a67d-abcd12345678"]
-repository = "/srv/kitsune/challenges.git"
-branch = "release"
-```
-
-Use the **event UUID** as the quoted key. `repository` is a
-filesystem path to the Git root as seen by the API process. Prefer an
-absolute path. `branch` accepts local names under `refs/heads/`. For a remote repository,
-configure the path to its checkout or mirror. Update the mirror or checkout
-through your Git tooling before previewing a new release. For example, a
-bare mirror maintained by its operator can receive `git remote update`.
-The import reads committed objects and validates the same declarations as
-the CLI.
-
 ### Link a Git source with `kit`
 
-For a local instance created by `kit init`, create the destination event and
-copy its UUID from `GET /api/v1/events`. Point the CLI at a local checkout or
-bare mirror with the configured release branch. Git must be installed on the
-host running `kit`.
+Create the destination event and copy its UUID from `GET /api/v1/events`.
+Point the CLI at a local checkout or bare mirror with the configured release
+branch. Git must be installed on the host running `kit`.
 
 ```sh
 kit challenge source link --directory ./my-event --event "$event_id" \
@@ -206,11 +254,6 @@ kit challenge source webhook --directory ./my-event --event "$event_id" \
 kit up --directory ./my-event
 ```
 
-For a directly configured API deployment, add `github_repository_id` to the
-event's source configuration and set the signing secret in the API process
-environment as `KITSUNE_GIT_WEBHOOK_018F42CA7E307FC1A67DABCD12345678`. Replace
-the UUID with the destination event UUID in uppercase without hyphens.
-
 Use the same secret in the GitHub repository's webhook settings. Configure
 the endpoint
 `https://your-kitsune-host/api/v1/events/{event_id}/challenge-source/webhook`,
@@ -219,7 +262,8 @@ the `application/json` content type, and push events.
 Kitsune authenticates the raw request and queues the commit before returning
 `202`. Redelivery returns the original job ID for the same commit and source.
 Branch deletions and deliveries for other branches return `204`. Keep the
-local mirror current with your Git tooling. Kitsune checks that the exact
+local branch current with Git. Run `kit challenge source refresh` so Kitsune sees
+the updated branch. Kitsune checks that the exact
 delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
 trees from the delivery and reports added, changed, and removed challenges.
@@ -246,48 +290,14 @@ kit up --directory ./my-event
 Each `kit` command reads one UTF-8 value of up to 4096 bytes on standard input.
 Compose passes the values from the private, Git-ignored `.challenge.env` file
 to the API. A later invocation replaces the named setting. Updating an answer
-here affects future imports. For a challenge already imported into the
-catalog, change its answer in challenge administration.
+here affects future imports. Existing catalog entries keep their original
+verification rules.
 
-For a directly configured API deployment, set the following variable in the
-**API process** environment with the private answer for your event.
-
-```dotenv
-KITSUNE_IMPORT_018F42CA7E307FC1A67DABCD12345678_PAPER_TRAIL_FLAG=replace-with-the-private-answer
-```
-
-The variable is `KITSUNE_IMPORT_` plus the event UUID in uppercase without
-hyphens, an underscore, and the exact secret name from YAML. The value must
-contain non-whitespace text and fit in 4096 bytes. Kitsune checks it as a
-case-sensitive exact answer, trims leading and trailing whitespace, and
-stores its digest. The preview reports an unconfigured answer by its
-reference name. `manual` and `instance_flag` need no exact answer variable.
-`delivery.secrets` lists workload requirements and is separate from answer
+Kitsune checks an exact answer case-sensitively, trims leading and trailing
+whitespace, and stores its digest. The preview reports an unconfigured answer
+by its reference name. `manual` and `instance_flag` need no exact answer.
+`delivery.secrets` names workload requirements, which are separate from answer
 configuration.
-
-### Mount a source in Compose
-
-Set `repository = "/challenge-source"` in the mounted `kit.toml`. The
-following override shows where to mount the file and the server-visible Git
-mirror, and how to pass the protected answer variables. Set the host paths
-to match your installation.
-
-```yaml
-services:
-  api:
-    working_dir: /data
-    env_file:
-      - /etc/kitsune/import.env
-    volumes:
-      - /etc/kitsune/kit.toml:/data/kit.toml:ro
-      - /srv/kitsune/challenges.git:/challenge-source:ro
-```
-
-The API image uses service UID `10001`. Give it read access to the mirror
-and have Git trust that exact path. For example, prepare a mirror owned by
-that UID, or set `safe.directory=/challenge-source` in the container's
-system Git configuration for a mirror you control. Apply the override with
-your existing deployment configuration. [Compose deployment](DEPLOYMENT.md#single-host-with-docker-compose)
 
 ### Import through the API
 
@@ -446,6 +456,7 @@ You can also declare `verification: { kind: manual }`.
 The validator checks manifest structure, file references, pool compatibility,
 and the basic document shape of Compose and Kubernetes YAML. It compares
 workload and attachment blobs, build-context trees, schedules, and pool policy
-when reporting changed challenges. Provider policy checks, native Nomad jobspec
-validation, remote Git synchronization, previews, and publication are tracked
-in the release milestones. [Release milestones](plan/MILESTONES.md#06-declarative-challenge-deployment)
+when reporting changed challenges. The disposable Compose preview additionally
+validates the runtime settings it supports. Native Nomad jobspec validation,
+remote Git synchronization, and managed publication are tracked in the release
+milestones. [Release milestones](plan/MILESTONES.md#06-declarative-challenge-deployment)

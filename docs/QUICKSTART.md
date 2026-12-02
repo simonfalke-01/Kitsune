@@ -5,44 +5,41 @@ You will use one browser session to organize the event and a second to register
 and score as a player. The sample challenge uses a plain-text answer and needs
 only the base stack.
 
-To open a pre-seeded development event with existing teams and standings,
-use `just start`. Continue below to practice first-run setup and build a
-new event yourself. [Seeded development stack](REFERENCE.md#run-a-disposable-seeded-stack)
+## Start a practice instance
 
-## Start Kitsune
-
-From a Kitsune checkout, use Docker Engine with the Docker Compose plugin and
-OpenSSL. Allow the first build to fetch its dependencies. The example binds the
-web app to loopback port 3000 and PostgreSQL to loopback port 5432.
+Install the release binary and Docker Compose as described in
+[Install the release CLI](DEPLOYMENT.md#install-the-release-cli). Choose
+a new directory for the practice event.
 
 ```sh
-cd deploy/compose
-umask 077
-cp -n .env.example .env
-openssl rand -hex 32
+kit init ./practice-ctf --yes --profile lean --port 3000
+kit up --directory ./practice-ctf
+kit doctor --directory ./practice-ctf
 ```
 
-Set `POSTGRES_PASSWORD` in `.env` to the generated value. Then start the stack
-and wait for the web proxy and API to report readiness.
-
-```sh
-docker compose config --quiet
-docker compose up -d --build --wait
-curl --fail --silent --show-error --retry 20 --retry-connrefused http://localhost:3000/ready
-```
-
-A ready response includes `"postgres":"ready"`. If startup fails, use
-`docker compose ps` and `docker compose logs --tail=80 db api web`. Keep
-`localhost` in the browser URL so it matches the configured origin. For a
-public host or native install, use the deployment runbook. [Deploy and run Kitsune](DEPLOYMENT.md)
+`kit init` pulls the release images and writes the instance files.
+`kit doctor` reports whether the instance is ready and whether it still
+needs an administrator. If startup fails, inspect
+`kit status --directory ./practice-ctf` and
+`kit logs --directory ./practice-ctf --tail 80`.
 
 ## Create the organizer and event
 
-Open the setup screen and create your first organizer. Use **Practice CTF** as
-the organization name, **practice** as the organization key, and an email
-address such as `organizer@example.test`. Choose a password of 12 to 128
-characters. Use the organization key when signing in or registering another
-account. [Local setup](http://localhost:3000/setup)
+Create a password in your password manager using 12 to 128 characters.
+In Bash, enter it with a silent prompt and pass it to `kit` on standard input.
+
+```bash
+read -r -s -p 'Practice organizer password: ' practice_password
+printf '\n'
+printf '%s\n' "$practice_password" | kit admin create --directory ./practice-ctf \
+  --organization-name 'Practice CTF' --organization-slug practice \
+  --display-name 'Practice Organizer' --email organizer@example.test
+unset practice_password
+```
+
+Open [the local sign-in page](http://localhost:3000/login) and enter
+`practice` as the organization key. Use `localhost` in the browser URL so
+it matches the configured origin.
 
 In **Admin → Events**, choose **Create event**. Enter **Practice Jeopardy** for
 the event name, `practice-jeopardy` for the event key, and `A one-challenge
@@ -93,4 +90,4 @@ In **Admin → Live**, enable **Freeze scoreboard** and compare the player
 view. Turn it off to reveal the latest standings. Change the event state to
 **Ended** and capture the final scoreboard if you want a record. To stop the
 local processes and retain the database and installation secrets, run
-`docker compose down` from `deploy/compose`. [Organize an event](ORGANIZERS.md)
+`kit down --directory ./practice-ctf`. [Organize an event](ORGANIZERS.md)

@@ -15,5 +15,6 @@ for chapter in "$root/docs/"*.md; do
         -e "s@](\(plan/\|design/\|reference/\)@]($repository/docs/\1@g" \
         "$chapter" > "$book/src/${chapter##*/}"
 done
+node "$root/docs/generate-api-reference.mjs" "$root/web/openapi.json" "$book/src"
 mdbook-mermaid install "$book"
 mdbook build "$book" --dest-dir "$root/web/public/docs"
