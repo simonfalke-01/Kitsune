@@ -35,7 +35,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   system/instance-health workspace, design library, theming, i18n, responsive
   behavior, and WCAG AA pass with neutral mascot slots.
 - [ ] 13 — Kitsune platform deployment with Compose, OCI/Podman, Helm,
-  Terraform, and raw Kubernetes works and is documented. Starting with the
+  Terraform, raw Kubernetes, and native Nomad works and is documented.
+  Kubernetes and Nomad have independent non-Compose install and runtime paths.
+  Starting with the
   installed `kit` binary, `kit init <directory>` creates an instance directory
   with configuration and deployment files ready for `kit up`. By default,
   `kit init` pulls the release's pinned images from GHCR. An operator
@@ -68,5 +70,7 @@ Each exit criterion requires passing focused tests and ledger evidence.
   capacity, and the autoscaler. The command checks connections and reports
   health, capacity, and actionable errors. Reproduce the documented setup
   through the CLI for each provider and verify that demand scales within the
-  configured limits. The operator edits and reloads the host Caddyfile for
+  configured limits. Kubernetes uses native workload manifests and Nomad uses
+  native jobspecs on their own provider connections. The operator edits and
+  reloads the host Caddyfile for
   public HTTPS. Kitsune reports the origin and upstream to use.

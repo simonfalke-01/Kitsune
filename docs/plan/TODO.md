@@ -301,6 +301,9 @@ or scaffolding alone.
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
       player-facing routing, and runtime secret references without editing
       Kitsune configuration files by hand.
+- [ ] Run Kubernetes workloads through a native Kubernetes connection and
+      Nomad jobs through a native Nomad connection. Exercise both with the
+      Compose tooling absent from the operator host.
 - [ ] Use `kit orchestrate` to configure instance quotas, warm capacity, and
       autoscaling limits, and to inspect runtime health, demand, and capacity.
 - [x] Document the public origin and upstream that operators put into their
@@ -324,6 +327,9 @@ or scaffolding alone.
 - [ ] Provide an installable `kit` release and a CLI-only path to initialize,
       start, and verify a fresh Kitsune instance using release artifacts. Make
       the default Compose path work without a source checkout or manual edits.
+- [ ] Provide native Kubernetes and Nomad setup and deployment paths. Verify
+      instance readiness and administrator bootstrap independently for each
+      target.
 - [ ] Build the API and web OCI images in CI. On a published release, publish
       both images and attach a checksummed `kit` binary with the matching
       immutable image references. Install that artifact and verify `kit init`
