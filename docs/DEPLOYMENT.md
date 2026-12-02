@@ -1,22 +1,35 @@
 # Deploy and run a Kitsune competition
 
-The Compose deployment includes PostgreSQL, the Kitsune API, and the Next.js
-web server. Add Caddy for public HTTPS. A single API node uses its built-in
-cache and event bus. Add Redis and NATS JetStream when running multiple API
-nodes. For a first practice event, follow the [Quick start](QUICKSTART.md).
+On a single host, the Kitsune stack runs Next.js, the API, and PostgreSQL.
+For public HTTPS, configure Caddy on the host to forward traffic to the
+loopback web listener. For local use, open that listener directly.
+[Quick start](QUICKSTART.md)
 
-```text
-Players and organizers
-        |
-  Caddy or another HTTPS proxy
-        |
-  Next.js web server
-        |
-  Kitsune API
-        +-- PostgreSQL
-        +-- Redis and NATS JetStream for multiple API nodes
-        +-- Optional SMTP and identity providers
+```mermaid
+flowchart TB
+    accTitle: Single-host Kitsune deployment
+    accDescr: Public HTTPS reaches host Caddy, which forwards to the loopback Next.js listener. Next.js forwards API and realtime traffic to the Kitsune API on the private Compose network. The API connects to PostgreSQL.
+    public["Players and organizers"]
+    subgraph host["Deployment host"]
+        local["Local browser"]
+        caddy["Caddy (managed on the host)"]
+        subgraph compose["Kitsune Compose project"]
+            web["Next.js web"]
+            api["Kitsune API"]
+            db[("PostgreSQL")]
+            web -->|"API and realtime on api:3001"| api
+            api -->|"db:5432"| db
+        end
+    end
+    public -->|"HTTPS port 443"| caddy
+    caddy -->|"127.0.0.1:3000"| web
+    local -->|"localhost:3000"| web
 ```
+
+The diagram uses the default web port. The CLI-created stack keeps the API
+and database ports inside Compose. With Lean, the API runs its cache and event
+bus in process. The Scale profile adds private Redis and NATS JetStream
+services. [Scale API and web nodes](#scale-api-and-web-nodes)
 
 | Capability                                                                               | Deployment status                                                                                                                                                                |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -558,6 +571,28 @@ handle shared cache, rate limits, and event fanout. Sessions and durable
 application state remain in PostgreSQL. Use a consistent namespace per
 installation, with separate credentials and namespaces between staging and
 production.
+
+```mermaid
+flowchart TB
+    accTitle: Shared services in a multi-node Kitsune deployment
+    accDescr: The web tier sends requests to a load-balanced private API origin. Each API node connects directly to the same PostgreSQL, Redis, and NATS JetStream services.
+    web["Next.js web tier"] --> origin["Load-balanced API origin"]
+    subgraph private["Private network"]
+        subgraph replicas["API replicas"]
+            api1["Kitsune API 1"]
+            api2["Kitsune API 2"]
+        end
+        origin --> replicas
+        db[("PostgreSQL")]
+        redis[("Redis")]
+        nats[("NATS JetStream")]
+        replicas --> db & redis & nats
+    end
+```
+
+On one host, `kit init --profile scale` provisions Redis and JetStream next
+to one API and one web container. For a multi-node deployment, provision
+the additional replicas and API load balancer separately.
 
 To try the adapters on a single Compose host, create `compose.scale.yml`
 beside `docker-compose.yml`:

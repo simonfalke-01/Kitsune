@@ -58,6 +58,26 @@ declared service port and HTTP or TCP readiness rule, then removes the
 containers, network, and volumes. If cleanup fails, the CLI reports where
 it retained the preview files.
 
+In the multi-service example below, the CLI probes the challenge's Caddy
+container on its private address. The preview has its own Compose project
+and publishes no host ports.
+
+```mermaid
+flowchart TB
+    accTitle: Disposable challenge preview on a Compose host
+    accDescr: The kit CLI reads a pinned Git revision, starts an isolated Compose project, and checks the challenge gateway over its private network. The gateway forwards to the challenge app, which uses its own PostgreSQL and Redis. The CLI removes the preview project and its volumes when finished.
+    git["Pinned Git commit"] --> kit["kit orchestrate preview"]
+    subgraph project["Temporary Compose project"]
+        gateway["Challenge Caddy"]
+        app["Challenge Next.js app"]
+        db[("Challenge PostgreSQL")]
+        redis[("Challenge Redis")]
+        gateway --> app
+        app --> db & redis
+    end
+    kit -->|"HTTP or TCP readiness check"| gateway
+```
+
 ## Run release validation
 
 Authors can run `kit challenge validate` against a local Git checkout or bare
