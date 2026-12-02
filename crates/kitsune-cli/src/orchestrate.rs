@@ -1,5 +1,7 @@
 //! Run disposable previews of pinned challenge releases.
 
+pub(crate) mod publisher;
+
 use std::{
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
@@ -80,6 +82,13 @@ fn release_url(directory: &Path, event: Uuid, challenge: &str) -> Result<reqwest
 }
 
 async fn print_release(response: reqwest::Response) -> Result<()> {
+    let response = checked_response(response).await?;
+    let result: serde_json::Value = response.json().await.context("read the release response")?;
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    Ok(())
+}
+
+async fn checked_response(response: reqwest::Response) -> Result<reqwest::Response> {
     if !response.status().is_success() {
         let status = response.status();
         let error: serde_json::Value = response.json().await.unwrap_or_default();
@@ -88,9 +97,7 @@ async fn print_release(response: reqwest::Response) -> Result<()> {
             .unwrap_or("Check the token and instance readiness.");
         bail!("Kitsune returned HTTP {status}. {detail}");
     }
-    let result: serde_json::Value = response.json().await.context("read the release receipt")?;
-    println!("{}", serde_json::to_string_pretty(&result)?);
-    Ok(())
+    Ok(response)
 }
 
 async fn run_preview(definition: &ComposePreview, seconds: u32) -> Result<()> {
@@ -99,16 +106,7 @@ async fn run_preview(definition: &ComposePreview, seconds: u32) -> Result<()> {
         result = stack.verify(definition, seconds) => result,
         signal = tokio::signal::ctrl_c() => signal.context("wait for interrupt").and_then(|()| Err(anyhow::anyhow!("preview interrupted"))),
     };
-    let cleanup = stack.down().await;
-    if let Err(error) = cleanup {
-        return Err(error).context(format!(
-            "preview files retained at {} for cleanup",
-            stack.directory.display()
-        ));
-    }
-    tokio::fs::remove_dir_all(&stack.directory)
-        .await
-        .context("remove preview files")?;
+    stack.clean().await?;
     result
 }
 
@@ -120,21 +118,18 @@ struct PreviewStack {
 
 impl PreviewStack {
     fn new(definition: &ComposePreview) -> Result<Self> {
+        Self::prepare(definition, &std::env::temp_dir())
+    }
+
+    fn prepare(definition: &ComposePreview, root: &Path) -> Result<Self> {
         let program = match definition.provider {
             Provider::Docker => "docker",
             Provider::Podman => "podman",
             _ => bail!("preview requires a Compose provider"),
         };
         let project = format!("kitsune-preview-{}", Uuid::new_v4().simple());
-        let directory = std::env::temp_dir().join(&project);
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt as _;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&directory)
+        let directory = root.join(&project);
+        instance::create_private_directory(&directory)
             .context("create isolated preview directory")?;
         let prepared = (|| -> Result<()> {
             std::fs::write(
@@ -142,6 +137,7 @@ impl PreviewStack {
                 serde_json::to_vec(&definition.workload)?,
             )?;
             std::fs::write(directory.join(".env"), "")?;
+            std::fs::write(directory.join("engine"), program)?;
             Ok(())
         })();
         if let Err(error) = prepared {
@@ -254,6 +250,19 @@ impl PreviewStack {
             status.success(),
             "Compose preview cleanup did not complete ({status})"
         );
+        Ok(())
+    }
+
+    async fn clean(&self) -> Result<()> {
+        self.down().await.with_context(|| {
+            format!(
+                "preview files retained at {} for cleanup",
+                self.directory.display()
+            )
+        })?;
+        tokio::fs::remove_dir_all(&self.directory)
+            .await
+            .context("remove preview files")?;
         Ok(())
     }
 }

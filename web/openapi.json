@@ -2869,6 +2869,191 @@
         ],
         "type": "object"
       },
+      "PublicationClaimResponse": {
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lease": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "lease",
+          "challenge",
+          "source_commit"
+        ],
+        "type": "object"
+      },
+      "PublicationJobResponse": {
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "claimed_until": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "queued_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "release_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "challenge",
+          "source_commit",
+          "attempts",
+          "queued_at"
+        ],
+        "type": "object"
+      },
+      "PublicationOutcome": {
+        "oneOf": [
+          {
+            "properties": {
+              "artifact_sha256": {
+                "type": "string"
+              },
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "preview_passed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "artifact_sha256",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "preview_failed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "publication_rejected"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "stale"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "lease": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "interrupted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "lease",
+              "outcome"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PublishManagedReleaseRequest": {
         "additionalProperties": false,
         "properties": {
@@ -7971,6 +8156,250 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenge-source/publication-jobs": {
+      "get": {
+        "operationId": "recent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicationJobResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenge-source/publication-jobs/claim": {
+      "post": {
+        "operationId": "claim",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationClaimResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No eligible publication"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}": {
+      "put": {
+        "operationId": "complete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationOutcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedReleaseResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Failure or stale job recorded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {

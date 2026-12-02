@@ -25,6 +25,8 @@ pub struct SyncChanges {
 pub struct SyncReport {
     pub changes: Option<SyncChanges>,
     pub comparison_problem: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub publications: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -176,6 +178,11 @@ impl<'a> SyncRepository<'a> {
         token: Uuid,
         result: Option<SyncResult>,
     ) -> DomainResult<()> {
+        let publications = match &result {
+            Some(SyncResult::Validated(report)) => report.publications.as_slice(),
+            _ => &[],
+        };
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
         let updated = sqlx::query(
             "UPDATE challenge_git_syncs SET result = $3, \
                  finished_at = CASE WHEN $3::jsonb IS NOT NULL THEN now() END, \
@@ -185,13 +192,31 @@ impl<'a> SyncRepository<'a> {
         )
         .bind(job)
         .bind(token)
-        .bind(result.map(Json))
-        .execute(self.0)
+        .bind(result.as_ref().map(Json))
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
         if updated.rows_affected() == 0 {
             return Err(DomainError::Conflict("Git validation lease expired".into()));
         }
+        if !publications.is_empty() {
+            let ids = publications
+                .iter()
+                .map(|_| Uuid::now_v7())
+                .collect::<Vec<_>>();
+            sqlx::query(
+                "INSERT INTO challenge_publication_jobs (id,sync_id,challenge_source_id)
+                 SELECT id, $1, challenge FROM unnest($2::uuid[], $3::text[]) AS pending(id,challenge)
+                 ON CONFLICT (sync_id,challenge_source_id) DO NOTHING",
+            )
+            .bind(job)
+            .bind(ids)
+            .bind(publications)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        }
+        tx.commit().await.map_err(unavailable)?;
         Ok(())
     }
 }

@@ -108,6 +108,18 @@ pub(crate) async fn publish_release(
     actor.require("challenge_manage")?;
     actor.require("instance_manage")?;
     actor.require_csrf(&headers)?;
+    let published = publish(&state, &actor, event, challenge, request, None).await?;
+    Ok(Json(published))
+}
+
+pub(super) async fn publish(
+    state: &AppState,
+    actor: &Actor,
+    event: Uuid,
+    challenge: String,
+    request: PublishManagedReleaseRequest,
+    lease: Option<kitsune_db::publication_jobs::PublicationLease>,
+) -> ApiResult<ManagedReleaseResponse> {
     let organization = actor.session.account.organization_id;
     let repository = ReleaseRepository::new(state.db.pool());
     let commit = super::sync::normalize_commit(&request.source_commit)?;
@@ -122,16 +134,17 @@ pub(crate) async fn publish_release(
     let current = repository
         .current(organization, EventId(event), &challenge)
         .await?;
-    if let Some(current) = current.as_ref()
+    if lease.is_none()
+        && let Some(current) = current.as_ref()
         && current.source_commit == commit
         && current.artifact_sha256 == request.artifact_sha256
     {
-        return Ok(Json(ManagedReleaseResponse {
+        return Ok(ManagedReleaseResponse {
             id: current.id,
             source_commit: current.source_commit.clone(),
             artifact_sha256: current.artifact_sha256.clone(),
             published_at: current.published_at,
-        }));
+        });
     }
     let loader = state
         .challenge_release_loaders
@@ -161,22 +174,37 @@ pub(crate) async fn publish_release(
     }
     let value = serde_json::to_value(&artifact)
         .map_err(|_| DomainError::Unavailable("Cannot encode release.".into()))?;
-    let published = repository
-        .publish(PublishRelease {
-            organization,
-            event: EventId(event),
-            actor: actor.session.account.user_id,
-            challenge: &artifact.challenge_id,
-            source_commit: &artifact.source_commit,
-            artifact_sha256: &digest,
-            artifact: &value,
-            expected_previous,
-        })
-        .await?;
+    let release = PublishRelease {
+        organization,
+        event: EventId(event),
+        actor: actor.session.account.user_id,
+        challenge: &artifact.challenge_id,
+        source_commit: &artifact.source_commit,
+        artifact_sha256: &digest,
+        artifact: &value,
+        expected_previous,
+    };
+    let published = match lease {
+        Some(lease) => {
+            kitsune_db::publication_jobs::PublicationJobs::new(state.db.pool())
+                .publish(lease, release)
+                .await?
+        }
+        None => repository.publish(release).await?,
+    };
     if let Some(envelope) = published.event
         && let Err(error) = state.event_bus.publish(envelope).await
     {
         tracing::warn!(%event, %error, "Managed challenge release committed before realtime delivery failed");
     }
-    Ok(Json(published.release.into()))
+    Ok(published.release.into())
+}
+
+impl PublishManagedReleaseRequest {
+    pub(super) fn from_preview(source_commit: String, artifact_sha256: String) -> Self {
+        Self {
+            source_commit,
+            artifact_sha256,
+        }
+    }
 }

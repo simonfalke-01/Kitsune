@@ -283,6 +283,9 @@ or scaffolding alone.
 - [x] Publish and inspect an immutable prebuilt Compose artifact through
       `kit challenge`. Keep the active release after a failed preview, reject
       stale publication, and verify a Git revert as a new release.
+- [x] Queue publication for the validated Compose release branch tip after a
+      signed push. Resume abandoned jobs and remove orphaned preview resources
+      when the host publisher restarts.
 - [ ] Build, preview, and release managed challenges from pinned Git revisions
       with per-challenge provider selection in `challenge.yml` and native
       Compose YAML, Kubernetes YAML, or `nomad.hcl`, as specified in the

@@ -164,6 +164,15 @@ enum ChallengeCommand {
         #[arg(long)]
         challenge: String,
     },
+    /// Run signed-push publication jobs on the local provider. Pipe a scoped API token on stdin.
+    Publisher(orchestrate::publisher::PublisherOptions),
+    /// List recent automatic publication jobs. Pipe a scoped API token on stdin.
+    PublicationJobs {
+        #[arg(long, default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        event: Uuid,
+    },
     /// Validate the event and challenge declarations at an exact Git commit.
     Validate {
         /// Local Git checkout or bare repository.
@@ -318,6 +327,10 @@ async fn main() -> Result<()> {
                 challenge,
             } => {
                 orchestrate::current_release(&directory, event, &challenge).await?;
+            }
+            ChallengeCommand::Publisher(options) => orchestrate::publisher::run(options).await?,
+            ChallengeCommand::PublicationJobs { directory, event } => {
+                orchestrate::publisher::recent(&directory, event).await?;
             }
             ChallengeCommand::Source { command } => match command {
                 SourceCommand::Link {

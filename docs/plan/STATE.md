@@ -7,8 +7,9 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Current milestone: declarative challenge deployment. The committed source
   validator, operator-configured Git import, and signed GitHub push queue are
   implemented. The queue validates exact commits and exposes tenant-scoped
-  history through OpenAPI and challenge administration. Provider policy
-  checks, previews, and publishing remain open.
+  history through OpenAPI and challenge administration. The host publisher
+  previews and records releases for digest-pinned Compose workloads. Custom
+  image builds, runtime connections, and instance lifecycle remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -124,6 +125,12 @@ Updated: 2026-12-02 (Asia/Singapore)
 
 ## Verified
 
+- The signed-push Compose rehearsal published an inert HTTP workload and
+  deduplicated a repeated delivery. A failed readiness check kept the last
+  release active. A Git revert published a new release. After the worker was
+  killed during a preview, a fresh worker removed the orphaned preview and
+  reclaimed the job. PostgreSQL tests cover tenant scoping and reject an expired
+  claim while recording a release and its job outcome for the new owner.
 - `kit challenge publish` saved a digest-pinned Compose workload after its
   HTTP preview passed. The current release survived a failed readiness check
   and an out-of-date publication attempt. A Git revert published a new

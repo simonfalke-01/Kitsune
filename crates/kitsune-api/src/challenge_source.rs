@@ -1,5 +1,6 @@
 //! Preview and import a server-configured, pinned Git release.
 
+pub mod publication;
 pub mod release;
 pub mod sync;
 

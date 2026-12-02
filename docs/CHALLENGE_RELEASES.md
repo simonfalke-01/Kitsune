@@ -16,23 +16,23 @@ GitHub push delivery.
 3. [Link the Git source with `kit`](#link-a-git-source-with-kit) and supply
    any [protected answers](#supply-exact-answers-to-the-api).
 4. To validate pushes automatically, [set up the GitHub
-   webhook](#queue-validation-from-a-github-push). Push to the release branch,
-   update the API's mirror, and check **Admin → Challenges → Git validation**.
-5. For a Compose workload, [preview and publish the pinned artifact](#publish-a-compose-workload)
-   from the mirrored release branch.
+   webhook](#queue-validation-from-a-github-push). Check the delivered commit
+   under **Admin → Challenges → Git validation**.
+5. For a Compose workload, [run a publisher](#publish-compose-workloads-from-pushes)
+   or [publish the mirrored release branch on demand](#publish-a-compose-workload).
 6. Open **Admin → Challenges → Import from Git** and check the displayed
    commit. Import the new records as drafts, or choose to publish eligible
    content and external challenges on import.
 
-| Goal | Delivery mode | What operators can do today |
-| --- | --- | --- |
-| Publish a text challenge | `content` | Import from Git. Host player downloads separately and add their links to the challenge description |
-| Give players access to a service | `external` | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
-| Declare a shared stack | `shared` | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft |
-| Declare a per-entrant stack | `on_demand` | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft |
+| Goal                             | Delivery mode | What operators can do today                                                                                                                                  |
+| -------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Publish a text challenge         | `content`     | Import from Git. Host player downloads separately and add their links to the challenge description                                                           |
+| Give players access to a service | `external`    | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
+| Declare a shared stack           | `shared`      | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
+| Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
-Automatic publication from push jobs, image builds, managed instance startup,
-provider connections, and autoscaling are pending. The CLI preview uses a local Compose provider.
+Image builds, managed instance startup, provider connections, and autoscaling
+are pending. The CLI preview uses a local Compose provider.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -89,7 +89,7 @@ delivery:
 services:
   gateway:
     image: docker.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    command: ["caddy", "file-server", "--listen", ":8080", "--root", "/usr/share/caddy"]
+    command: ['caddy', 'file-server', '--listen', ':8080', '--root', '/usr/share/caddy']
 ```
 
 Commit all three files, then validate and preview that commit from the
@@ -162,6 +162,41 @@ Managed instance startup is pending.
 A failed preview preserves the current release. A late publisher cannot
 replace a newer release. To restore an earlier workload, revert its changes
 in a new commit, refresh the mirror, and publish the new commit.
+
+### Publish Compose workloads from pushes
+
+First [configure GitHub push delivery](#queue-validation-from-a-github-push).
+Use the event-scoped token described above. Run the publisher on a Linux host
+with the instance directory, the linked Git repository, and Docker Compose or
+Podman Compose. Keep the release branch in the linked repository current with
+GitHub. The publisher fetches from that repository into the Kitsune mirror.
+
+```sh
+kit challenge publisher --directory ./my-event --event "$event_id" \
+  < "$operator_token_file"
+```
+
+A signed push whose exact commit validates at the mirrored tip queues previews
+for the Compose challenges declared in that revision. The publisher checks
+readiness and cleans up each preview before Kitsune records the release.
+If the branch advances or a preview fails, the current release stays available.
+Push a corrected commit or use `kit challenge publish` to retry the current tip.
+
+Run the publisher under a service supervisor for continuous operation. Keep
+the same instance directory and runtime connection on restart so the worker can
+remove previews left by an interrupted run. Once an abandoned claim expires,
+the job can be claimed again. For a scheduled run, pass `--once` to check for
+and process at most one job.
+
+```sh
+kit challenge publication-jobs --directory ./my-event --event "$event_id" \
+  < "$operator_token_file"
+kit challenge release --directory ./my-event --event "$event_id" \
+  --challenge relay < "$operator_token_file"
+```
+
+Job history includes the commit, challenge ID, attempts, and either the release
+ID or a failure reason. Inspect the publisher logs for preview details.
 
 ## Run release validation
 
@@ -290,8 +325,8 @@ the `application/json` content type, and push events.
 Kitsune authenticates the raw request and queues the commit before returning
 `202`. Redelivery returns the original job ID for the same commit and source.
 Branch deletions and deliveries for other branches return `204`. Keep the
-local branch current with Git. Run `kit challenge source refresh` so Kitsune sees
-the updated branch. Kitsune checks that the exact
+local branch current with Git. Run `kit challenge source refresh` or keep the
+publisher running so Kitsune sees the updated branch. Kitsune checks that the exact
 delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
 trees from the delivery and reports added, changed, and removed challenges.
@@ -300,8 +335,7 @@ With `challenge_manage` for the event, open **Admin → Challenges → Git
 validation** or use `GET /api/v1/events/{event_id}/challenge-source/syncs`
 to see the latest 30 jobs. A job can be queued, validating, validated, or failed.
 If the previous commit is missing or invalid, the job reports that comparison
-was unavailable. These jobs validate manifests and produce reports. Use the
-existing import workflow to add challenge records to the catalog.
+was unavailable. Use the import workflow to add challenge records to the catalog.
 
 ### Supply exact answers to the API
 

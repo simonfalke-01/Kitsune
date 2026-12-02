@@ -100,14 +100,18 @@ fn bind_webhook(
 }
 
 impl GitSourceConfig {
+    fn tip(&self) -> DomainResult<String> {
+        ReleaseSource::branch_tip(&self.repository, &self.branch)
+            .map_err(|error| DomainError::Validation(error.to_string()))
+    }
+
     fn resolve_release(
         &self,
         commit: &str,
         challenge: &str,
         previous: Option<&str>,
     ) -> DomainResult<ComposePreview> {
-        let tip = ReleaseSource::branch_tip(&self.repository, &self.branch)
-            .map_err(|error| DomainError::Validation(error.to_string()))?;
+        let tip = self.tip()?;
         if tip != commit {
             return Err(DomainError::Conflict(
                 "Publish the current mirrored release branch tip.".into(),
@@ -130,13 +134,14 @@ impl GitSourceConfig {
         })?;
         let release = ReleaseSource::validate(&self.repository, commit)
             .map_err(|error| DomainError::Validation(error.to_string()))?;
-        let report = match previous {
+        let mut report = match previous {
             None => SyncReport {
                 changes: Some(SyncChanges {
                     added: release.challenges.keys().cloned().collect(),
                     ..SyncChanges::default()
                 }),
                 comparison_problem: None,
+                publications: Vec::new(),
             },
             Some(previous) => match ReleaseSource::validate(&self.repository, previous) {
                 Ok(previous) => {
@@ -149,6 +154,7 @@ impl GitSourceConfig {
                             removed: to_owned(changes.removed),
                         }),
                         comparison_problem: None,
+                        publications: Vec::new(),
                     }
                 }
                 Err(error) => SyncReport {
@@ -156,9 +162,23 @@ impl GitSourceConfig {
                     comparison_problem: Some(format!(
                         "Previous commit could not be compared. {error}"
                     )),
+                    publications: Vec::new(),
                 },
             },
         };
+        if self.tip()? == commit {
+            report.publications = release
+                .challenges
+                .iter()
+                .filter(|(_, challenge)| {
+                    matches!(
+                        challenge.provider,
+                        Some(Provider::Docker | Provider::Podman)
+                    )
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+        }
         Ok(report)
     }
 

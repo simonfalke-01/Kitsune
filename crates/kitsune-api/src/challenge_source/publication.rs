@@ -1,0 +1,226 @@
+//! Event-scoped release work for an authenticated host publisher.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse as _, Response},
+};
+use chrono::{DateTime, Utc};
+use kitsune_core::{DomainError, identity::EventId};
+use kitsune_db::publication_jobs::{PublicationJob, PublicationJobs, PublicationLease, Publisher};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{Actor, ApiResult, AppState, ErrorBody};
+
+use super::release::{self, ManagedReleaseResponse, PublishManagedReleaseRequest};
+
+#[derive(Serialize, ToSchema)]
+pub struct PublicationClaimResponse {
+    id: Uuid,
+    lease: Uuid,
+    challenge: String,
+    source_commit: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PublicationOutcome {
+    PreviewPassed {
+        lease: Uuid,
+        artifact_sha256: String,
+    },
+    PreviewFailed {
+        lease: Uuid,
+    },
+    PublicationRejected {
+        lease: Uuid,
+    },
+    Stale {
+        lease: Uuid,
+    },
+    Interrupted {
+        lease: Uuid,
+    },
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PublicationJobResponse {
+    id: Uuid,
+    challenge: String,
+    source_commit: String,
+    attempts: i32,
+    queued_at: DateTime<Utc>,
+    claimed_until: Option<DateTime<Utc>>,
+    finished_at: Option<DateTime<Utc>>,
+    release_id: Option<Uuid>,
+    failure: Option<String>,
+}
+
+impl From<PublicationJob> for PublicationJobResponse {
+    fn from(job: PublicationJob) -> Self {
+        Self {
+            id: job.id,
+            challenge: job.challenge_source_id,
+            source_commit: job.source_commit,
+            attempts: job.attempts,
+            queued_at: job.queued_at,
+            claimed_until: job.claimed_until,
+            finished_at: job.finished_at,
+            release_id: job.release_id,
+            failure: job.failure,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/events/{event_id}/challenge-source/publication-jobs",
+    tag = "challenges",
+    params(("event_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = [PublicationJobResponse]),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
+pub(crate) async fn recent(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(event): Path<Uuid>,
+) -> ApiResult<Json<Vec<PublicationJobResponse>>> {
+    actor.require("challenge_manage")?;
+    let jobs = PublicationJobs::new(state.db.pool())
+        .recent(actor.session.account.organization_id, EventId(event))
+        .await?;
+    Ok(Json(jobs.into_iter().map(Into::into).collect()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/events/{event_id}/challenge-source/publication-jobs/claim",
+    tag = "challenges",
+    params(("event_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = PublicationClaimResponse),
+        (status = 204, description = "No eligible publication"),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
+pub(crate) async fn claim(
+    State(state): State<AppState>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(event): Path<Uuid>,
+) -> ApiResult<Response> {
+    let publisher = authenticate(&actor, &headers, event)?;
+    let source = state
+        .challenge_sync_sources
+        .get(&event)
+        .ok_or(DomainError::NotFound)?;
+    let lease = Uuid::new_v4();
+    let next = PublicationJobs::new(state.db.pool())
+        .claim(publisher, source.repository_id, &source.branch, lease)
+        .await?;
+    Ok(match next {
+        Some(job) => Json(PublicationClaimResponse {
+            id: job.id,
+            lease,
+            challenge: job.challenge_source_id,
+            source_commit: job.source_commit,
+        })
+        .into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}",
+    tag = "challenges",
+    params(("event_id" = Uuid, Path), ("job" = Uuid, Path)),
+    request_body = PublicationOutcome,
+    responses(
+        (status = 200, body = ManagedReleaseResponse),
+        (status = 204, description = "Failure or stale job recorded"),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
+pub(crate) async fn complete(
+    State(state): State<AppState>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path((event, job)): Path<(Uuid, Uuid)>,
+    Json(outcome): Json<PublicationOutcome>,
+) -> ApiResult<Response> {
+    let publisher = authenticate(&actor, &headers, event)?;
+    let jobs = PublicationJobs::new(state.db.pool());
+    let (token, reason) = match outcome {
+        PublicationOutcome::PreviewPassed {
+            lease,
+            artifact_sha256,
+        } => {
+            let lease = PublicationLease { job, token: lease };
+            let candidate = jobs.leased(publisher, lease).await?;
+            if !state
+                .challenge_sync_sources
+                .get(&event)
+                .is_some_and(|source| {
+                    source.repository_id == candidate.repository_id
+                        && source.branch == candidate.branch
+                })
+            {
+                return Err(
+                    DomainError::Conflict("The configured release source changed.".into()).into(),
+                );
+            }
+            let release = release::publish(
+                &state,
+                &actor,
+                event,
+                candidate.challenge_source_id,
+                PublishManagedReleaseRequest::from_preview(
+                    candidate.source_commit,
+                    artifact_sha256,
+                ),
+                Some(lease),
+            )
+            .await?;
+            return Ok(Json(release).into_response());
+        }
+        PublicationOutcome::PreviewFailed { lease } => (lease, "preview_failed"),
+        PublicationOutcome::PublicationRejected { lease } => (lease, "publication_rejected"),
+        PublicationOutcome::Stale { lease } => (lease, "stale"),
+        PublicationOutcome::Interrupted { lease } => {
+            jobs.release(publisher, PublicationLease { job, token: lease })
+                .await?;
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
+    };
+    jobs.fail(publisher, PublicationLease { job, token }, reason)
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn authenticate(actor: &Actor, headers: &HeaderMap, event: Uuid) -> ApiResult<Publisher> {
+    actor.require("challenge_manage")?;
+    actor.require("instance_manage")?;
+    actor.require_csrf(headers)?;
+    Ok(Publisher {
+        organization: actor.session.account.organization_id,
+        event: EventId(event),
+        user: actor.session.account.user_id,
+    })
+}

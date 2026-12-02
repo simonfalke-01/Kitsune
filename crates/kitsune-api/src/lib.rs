@@ -341,6 +341,9 @@ pub struct ReadinessResponse {
         resources::create_challenge,
         challenge_source::preview_git_challenges,
         challenge_source::import_git_challenges,
+        challenge_source::publication::claim,
+        challenge_source::publication::complete,
+        challenge_source::publication::recent,
         challenge_source::release::current_release,
         challenge_source::release::publish_release,
         challenge_source::sync::receive_push,
@@ -429,6 +432,9 @@ pub struct ReadinessResponse {
         challenge_source::GitChallengeSourcePreview,
         challenge_source::ImportGitChallengesRequest,
         challenge_source::ImportGitChallengesResponse,
+        challenge_source::publication::PublicationClaimResponse,
+        challenge_source::publication::PublicationJobResponse,
+        challenge_source::publication::PublicationOutcome,
         challenge_source::release::ManagedReleaseResponse,
         challenge_source::release::PublishManagedReleaseRequest,
         challenge_source::sync::GitHubPush,
@@ -765,6 +771,19 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/events/{event_id}/challenge-source/releases/{challenge}",
             get(challenge_source::release::current_release)
                 .post(challenge_source::release::publish_release)
+                .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/publication-jobs",
+            get(challenge_source::publication::recent),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/publication-jobs/claim",
+            post(challenge_source::publication::claim),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}",
+            axum::routing::put(challenge_source::publication::complete)
                 .layer(DefaultBodyLimit::max(4096)),
         )
         .route(
@@ -1175,6 +1194,7 @@ mod tests {
                                 ..SyncChanges::default()
                             }),
                             comparison_problem: None,
+                            publications: vec!["paper-trail".into()],
                         })
                     }
                 }),
@@ -1307,6 +1327,67 @@ mod tests {
             authorized_json_request(&app, "GET", &history, &admin, None).await,
             records
         );
+        let jobs_path = format!("/api/v1/events/{event}/challenge-source/publication-jobs");
+        let claim_path = format!("{jobs_path}/claim");
+        let jobs = authorized_json_request(&app, "GET", &jobs_path, &admin, None).await;
+        assert_eq!(jobs.as_array().unwrap().len(), 1);
+        assert_eq!(jobs[0]["challenge"], "paper-trail");
+        assert_eq!(jobs[0]["source_commit"], commit);
+        let request = |method: &str, path: &str, body: Body| {
+            app.clone().oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header(header::COOKIE, &admin.cookies)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-csrf-token", &admin.csrf)
+                    .body(body)
+                    .unwrap(),
+            )
+        };
+        let lease = authorized_json_request(&app, "POST", &claim_path, &admin, None).await;
+        assert_eq!(jobs[0]["id"], lease["id"]);
+        assert_eq!(
+            request("POST", &claim_path, Body::empty())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let job = lease["id"].as_str().unwrap();
+        let complete = format!("{jobs_path}/{job}");
+        let invalid = Body::from(
+            serde_json::json!({
+                "outcome": "preview_failed", "lease": Uuid::new_v4(),
+            })
+            .to_string(),
+        );
+        assert_eq!(
+            request("PUT", &complete, invalid).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        sqlx::query("UPDATE challenge_publication_jobs SET claimed_until = now() WHERE id = $1")
+            .bind(job.parse::<Uuid>().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let retried = authorized_json_request(&app, "POST", &claim_path, &admin, None).await;
+        assert_eq!(retried["id"], lease["id"]);
+        assert_ne!(retried["lease"], lease["lease"]);
+        let failure = Body::from(
+            serde_json::json!({
+                "outcome": "preview_failed", "lease": retried["lease"],
+            })
+            .to_string(),
+        );
+        assert_eq!(
+            request("PUT", &complete, failure).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        let jobs = authorized_json_request(&app, "GET", &jobs_path, &admin, None).await;
+        assert_eq!(jobs[0]["failure"], "preview_failed");
+        assert_eq!(jobs[0]["attempts"], 2);
+        assert!(jobs[0]["release_id"].is_null());
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

@@ -7,7 +7,7 @@ use kitsune_core::{
     identity::{EventId, OrganizationId, UserId},
 };
 use serde_json::Value;
-use sqlx::{PgConnection, PgPool, types::Json};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
 use crate::{resources::persist_audit_event, unavailable};
@@ -64,71 +64,79 @@ impl<'a> ReleaseRepository<'a> {
     pub async fn publish(&self, release: PublishRelease<'_>) -> DomainResult<Publication> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, release.organization, release.event).await?;
-        let latest = current_release(&mut tx, release.event, release.challenge).await?;
-        let previous = latest.as_ref().map(|release| release.id);
-        if let Some(latest) = latest
-            && latest.source_commit == release.source_commit
-            && latest.artifact_sha256 == release.artifact_sha256
-        {
-            tx.commit().await.map_err(unavailable)?;
-            return Ok(Publication {
-                release: latest,
-                event: None,
-            });
-        }
-        if previous != release.expected_previous {
-            return Err(DomainError::Conflict(
-                "The published release changed. Check and retry.".into(),
-            ));
-        }
-        let published = sqlx::query_as::<_, PublishedRelease>(
-            "INSERT INTO managed_challenge_releases
+        let publication = append_release(&mut tx, release).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(publication)
+    }
+}
+
+/// Append the release within the transaction that holds the event lock.
+pub(crate) async fn append_release(
+    tx: &mut Transaction<'_, Postgres>,
+    release: PublishRelease<'_>,
+) -> DomainResult<Publication> {
+    let latest = current_release(tx, release.event, release.challenge).await?;
+    let previous = latest.as_ref().map(|release| release.id);
+    if let Some(latest) = latest
+        && latest.source_commit == release.source_commit
+        && latest.artifact_sha256 == release.artifact_sha256
+    {
+        return Ok(Publication {
+            release: latest,
+            event: None,
+        });
+    }
+    if previous != release.expected_previous {
+        return Err(DomainError::Conflict(
+            "The published release changed. Check and retry.".into(),
+        ));
+    }
+    let published = sqlx::query_as::<_, PublishedRelease>(
+        "INSERT INTO managed_challenge_releases
              (id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact,previous_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7)
              ON CONFLICT (event_id,challenge_source_id,source_commit) DO NOTHING
              RETURNING id,source_commit,artifact_sha256,artifact,published_at",
-        )
-        .bind(Uuid::now_v7())
-        .bind(release.event.0)
-        .bind(release.challenge)
-        .bind(release.source_commit)
-        .bind(release.artifact_sha256)
-        .bind(Json(release.artifact))
-        .bind(release.expected_previous)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            DomainError::Conflict("This Git commit already has a published artifact.".into())
-        })?;
-        let event = EventEnvelope::new(
-            release.organization,
-            Some(release.event),
-            Some(release.actor),
-            published.id,
-            published.published_at,
-            DomainEvent::ManagedReleasePublished {
-                release_id: published.id,
-                challenge_source_id: release.challenge.into(),
-            },
-        );
-        persist_audit_event(
-            &mut tx,
-            &event,
-            "challenge.release.publish",
-            "managed_challenge_release",
-            &published.id.to_string(),
-        )
-        .await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(Publication {
-            release: published,
-            event: Some(event),
-        })
-    }
+    )
+    .bind(Uuid::now_v7())
+    .bind(release.event.0)
+    .bind(release.challenge)
+    .bind(release.source_commit)
+    .bind(release.artifact_sha256)
+    .bind(Json(release.artifact))
+    .bind(release.expected_previous)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?
+    .ok_or_else(|| {
+        DomainError::Conflict("This Git commit already has a published artifact.".into())
+    })?;
+    let event = EventEnvelope::new(
+        release.organization,
+        Some(release.event),
+        Some(release.actor),
+        published.id,
+        published.published_at,
+        DomainEvent::ManagedReleasePublished {
+            release_id: published.id,
+            challenge_source_id: release.challenge.into(),
+        },
+    );
+    persist_audit_event(
+        tx,
+        &event,
+        "challenge.release.publish",
+        "managed_challenge_release",
+        &published.id.to_string(),
+    )
+    .await?;
+    Ok(Publication {
+        release: published,
+        event: Some(event),
+    })
 }
 
-async fn require_event(
+pub(crate) async fn require_event(
     connection: &mut PgConnection,
     organization: OrganizationId,
     event: EventId,

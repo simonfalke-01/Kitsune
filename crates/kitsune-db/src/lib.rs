@@ -17,6 +17,7 @@ pub mod oauth;
 pub mod oidc;
 pub mod passkeys;
 pub mod profiles;
+pub mod publication_jobs;
 pub mod releases;
 pub mod resources;
 pub mod saml;

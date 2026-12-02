@@ -87,6 +87,12 @@ pub(crate) fn link(directory: &Path, event: Uuid, repository: &Path, branch: &st
 }
 
 pub(crate) fn refresh(directory: &Path, event: Uuid) -> Result<()> {
+    let branch = refresh_mirror(directory, event)?;
+    println!("Refreshed {branch} for event {event}");
+    Ok(())
+}
+
+pub(crate) fn refresh_mirror(directory: &Path, event: Uuid) -> Result<String> {
     let directory = instance_directory(directory)?;
     let _lock = lock_configuration(&directory)?;
     let (mirror, branch) = binding(&directory, event)?;
@@ -103,8 +109,7 @@ pub(crate) fn refresh(directory: &Path, event: Uuid) -> Result<()> {
     ]))?;
     #[cfg(unix)]
     make_readable(&mirror)?;
-    println!("Refreshed {branch} for event {event}");
-    Ok(())
+    Ok(branch)
 }
 
 pub(crate) fn check(directory: &Path, event: Uuid) -> Result<()> {

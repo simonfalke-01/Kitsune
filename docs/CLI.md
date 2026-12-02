@@ -9,18 +9,18 @@ matching published release for its pinned API and web images.
 Commands that take `--directory` default to the current directory. Use an
 explicit path when you manage more than one instance.
 
-| Command | Use |
-| --- | --- |
-| `kit version` | Show the CLI version, OpenAPI version, and latest bundled database migration |
-| `kit init [directory]` | Guide directory, profile, web port, and origin selection in a terminal, pull matching images, and write the instance files |
-| `kit up --directory <directory>` | Start services, apply configuration saved by `kit`, and wait for readiness. Use `--wait-seconds` to extend the default 120-second wait |
-| `kit status --directory <directory>` | List service containers and their current state |
-| `kit logs --directory <directory>` | Read service logs. Repeat `--service` to select multiple services. Use `--tail` to choose the number of lines, `--since 15m` to limit by time, or `--follow` to stream new output |
-| `kit doctor --directory <directory>` | Check API and PostgreSQL readiness and report whether first-run setup is required |
-| `kit admin create --directory <directory>` | Create the first administrator and organization. Pass the password on standard input |
-| `kit down --directory <directory>` | Stop the instance and retain its containers, logs, and data |
-| `kit backup --directory <directory> --output <new-directory>` | Snapshot a running Compose instance into a private directory with a checksum manifest |
-| `kit restore <backup> --directory <new-directory>` | Verify a backup and restore it into a separate Compose project. Start the restored project with `kit up` |
+| Command                                                       | Use                                                                                                                                                                               |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit version`                                                 | Show the CLI version, OpenAPI version, and latest bundled database migration                                                                                                      |
+| `kit init [directory]`                                        | Guide directory, profile, web port, and origin selection in a terminal, pull matching images, and write the instance files                                                        |
+| `kit up --directory <directory>`                              | Start services, apply configuration saved by `kit`, and wait for readiness. Use `--wait-seconds` to extend the default 120-second wait                                            |
+| `kit status --directory <directory>`                          | List service containers and their current state                                                                                                                                   |
+| `kit logs --directory <directory>`                            | Read service logs. Repeat `--service` to select multiple services. Use `--tail` to choose the number of lines, `--since 15m` to limit by time, or `--follow` to stream new output |
+| `kit doctor --directory <directory>`                          | Check API and PostgreSQL readiness and report whether first-run setup is required                                                                                                 |
+| `kit admin create --directory <directory>`                    | Create the first administrator and organization. Pass the password on standard input                                                                                              |
+| `kit down --directory <directory>`                            | Stop the instance and retain its containers, logs, and data                                                                                                                       |
+| `kit backup --directory <directory> --output <new-directory>` | Snapshot a running Compose instance into a private directory with a checksum manifest                                                                                             |
+| `kit restore <backup> --directory <new-directory>`            | Verify a backup and restore it into a separate Compose project. Start the restored project with `kit up`                                                                          |
 
 For example, run an independent local rehearsal on port 3100.
 
@@ -44,17 +44,19 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 
 ## Validate and link challenge sources
 
-| Command | Use |
-| --- | --- |
-| `kit challenge validate` | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
-| `kit challenge source link` | Link a local Git repository and release branch to an event UUID |
-| `kit challenge source refresh` | Fetch the selected branch from the linked repository into the instance mirror |
-| `kit challenge source check` | Validate the mirrored branch and report its exact commit |
-| `kit challenge source webhook` | Set the numeric GitHub repository ID and read the webhook signing secret from standard input |
-| `kit challenge source answer` | Read the protected exact answer for a manifest secret reference from standard input |
-| `kit challenge publish` | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input |
-| `kit challenge release` | Read the current published workload receipt. Reads an API token from standard input |
-| `kit orchestrate preview` | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project |
+| Command                          | Use                                                                                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit challenge validate`         | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
+| `kit challenge source link`      | Link a local Git repository and release branch to an event UUID                                                                                       |
+| `kit challenge source refresh`   | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
+| `kit challenge source check`     | Validate the mirrored branch and report its exact commit                                                                                              |
+| `kit challenge source webhook`   | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
+| `kit challenge source answer`    | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
+| `kit challenge publish`          | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
+| `kit challenge release`          | Read the current published workload receipt. Reads an API token from standard input                                                                   |
+| `kit challenge publisher`        | Run signed-push publication jobs on the Compose host. Reads an event-scoped API token from standard input. `--once` processes at most one job         |
+| `kit challenge publication-jobs` | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
+| `kit orchestrate preview`        | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.
