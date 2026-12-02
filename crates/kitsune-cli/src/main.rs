@@ -33,6 +33,9 @@ enum Command {
         /// Matching Kitsune web release image built for http://api:3001.
         #[arg(long, env = "KITSUNE_WEB_IMAGE")]
         web_image: Option<String>,
+        /// Create the instance files without pulling the images first.
+        #[arg(long)]
+        skip_pull: bool,
         /// Local HTTP port for the web app.
         #[arg(long, default_value_t = NonZeroU16::new(3000).unwrap())]
         port: NonZeroU16,
@@ -160,6 +163,7 @@ async fn main() -> Result<()> {
             directory,
             api_image,
             web_image,
+            skip_pull,
             port,
         } => {
             let api_image = api_image
@@ -174,7 +178,7 @@ async fn main() -> Result<()> {
                 .context(
                     "no web release image embedded. Supply --web-image or KITSUNE_WEB_IMAGE.",
                 )?;
-            instance::init(&directory, api_image, web_image, port)?;
+            instance::init(&directory, api_image, web_image, port, skip_pull)?;
         }
         Command::Up {
             directory,

@@ -35,7 +35,8 @@ Players and organizers
 
 Install Docker with the Compose plugin. From a published Kitsune release,
 download `kit-linux-x86_64.tar.gz` and `SHA256SUMS` to the same directory,
-then run:
+then run the commands below. If the image packages are private, run
+`docker login ghcr.io` before initializing the instance.
 
 ```sh
 sha256sum --check SHA256SUMS
@@ -47,10 +48,10 @@ kit doctor --directory ./my-event
 ```
 
 Keep `$HOME/.local/bin` on your PATH. The release binary supplies the
-matching GHCR image digests. If the packages are private, authenticate with
-`docker login ghcr.io` before running `kit up`. When using a local build of
-`kit`, supply `--api-image` and `--web-image` with your image tags or
-digests. Build the web image with `KITSUNE_API_ORIGIN=http://api:3001`.
+matching GHCR image digests. `kit init` pulls both images before creating the
+instance directory. For images already loaded locally, pass `--skip-pull`
+with `--api-image` and `--web-image` to select their tags or digests. Build
+the web image with `KITSUNE_API_ORIGIN=http://api:3001`.
 
 `kit init` writes `kit.toml`, `compose.yaml`, and a private `.env` with a
 generated database password. Pick a new directory for each installation.

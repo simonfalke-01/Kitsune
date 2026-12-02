@@ -24,6 +24,7 @@ impl Instance {
                 "registry.example.test/kitsune-web:0.1.0",
                 "--port",
                 "53100",
+                "--skip-pull",
             ])
             .output()
             .expect("run kit init")
@@ -77,6 +78,47 @@ fn init_rejects_invalid_image_without_creating_files() {
     let result = instance.init("kitsune-api:0.1.0\nOTHER=unsafe");
     assert!(!result.status.success());
     assert!(!instance.0.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn init_pulls_selected_images_and_preserves_the_path_on_pull_failure() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tools = Instance::new();
+    fs::create_dir(&tools.0).unwrap();
+    let log = tools.0.join("pulls");
+    let docker = tools.0.join("docker");
+    fs::write(&docker, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$KIT_TEST_PULL_LOG\"\nexit \"$KIT_TEST_PULL_RESULT\"\n").unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let instance = Instance::new();
+    let api = "ghcr.io/example/kitsune-api:v0.1.0";
+    let web = "ghcr.io/example/kitsune-web:v0.1.0";
+    let init = |result: &str| {
+        Command::new(env!("CARGO_BIN_EXE_kit"))
+            .arg("init")
+            .arg(&instance.0)
+            .args(["--api-image", api, "--web-image", web])
+            .env("PATH", &tools.0)
+            .env("KIT_TEST_PULL_LOG", &log)
+            .env("KIT_TEST_PULL_RESULT", result)
+            .output()
+            .unwrap()
+    };
+    assert!(!init("1").status.success());
+    assert!(!instance.0.exists());
+    let result = init("0");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(log).unwrap(),
+        format!("image pull -- {api}\nimage pull -- {api}\nimage pull -- {web}\n")
+    );
+    assert!(instance.0.join("compose.yaml").is_file());
 }
 
 #[test]

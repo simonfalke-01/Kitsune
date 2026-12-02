@@ -32,9 +32,29 @@ pub(crate) fn init(
     api_image: &str,
     web_image: &str,
     port: NonZeroU16,
+    skip_pull: bool,
 ) -> Result<()> {
     validate_image(api_image)?;
     validate_image(web_image)?;
+    match fs::symlink_metadata(directory) {
+        Ok(_) => anyhow::bail!("instance directory {} already exists", directory.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("check the instance directory"),
+    }
+    let parent = directory
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    ensure!(
+        parent.is_dir(),
+        "the parent of the instance directory must exist"
+    );
+    if !skip_pull {
+        pull_image(api_image)?;
+        if web_image != api_image {
+            pull_image(web_image)?;
+        }
+    }
     let id = Uuid::new_v4().simple().to_string();
     let password = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let environment = format!(
@@ -113,13 +133,28 @@ pub(crate) fn init(
 
 fn validate_image(image: &str) -> Result<()> {
     ensure!(
-        !image.is_empty()
+        image
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
             && image.len() <= 512
             && image.bytes().all(|character| {
                 character.is_ascii_alphanumeric()
                     || matches!(character, b'.' | b'/' | b':' | b'_' | b'-' | b'@')
             }),
         "provide an OCI image name with an optional tag or digest"
+    );
+    Ok(())
+}
+
+fn pull_image(image: &str) -> Result<()> {
+    let status = Command::new("docker")
+        .args(["image", "pull", "--", image])
+        .status()
+        .context("run Docker image pull. Install Docker and start its engine.")?;
+    ensure!(
+        status.success(),
+        "could not pull {image} ({status}). Sign in to the registry if the image is private, then retry."
     );
     Ok(())
 }

@@ -321,10 +321,13 @@ or scaffolding alone.
       immutable image references. Install that artifact and verify `kit init`
       and `kit up` from outside the source checkout.
   - [x] Define the CI and release workflows and deployment instructions.
+  - [x] Make `kit init` pull both pinned GHCR images by default and offer
+        `--skip-pull` for images already on the host. Verify that a failed
+        pull leaves the instance directory untouched.
   - [ ] Verify the published GitHub release, GHCR image pulls, and its binary.
-- [x] Implement `kit init <directory>` with supplied OCI images to create a self-contained instance
-      directory with usable `kit.toml` and deployment files. Generate the
-      required local secrets with restricted permissions. Preserve existing
+- [x] Implement `kit init <directory>` with supplied OCI images to create a
+      self-contained instance directory with usable `kit.toml` and deployment
+      files. Generate local secrets with restricted permissions. Preserve existing
       files on rerun and allow the operator to point `kit up` at the directory
       from another working directory.
 - [x] Expose first-administrator creation and readiness diagnostics in `kit`.

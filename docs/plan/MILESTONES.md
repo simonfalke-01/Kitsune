@@ -35,7 +35,8 @@ Each exit criterion requires passing focused tests and ledger evidence.
 - [ ] 13 — Kitsune platform deployment with Compose, OCI/Podman, Helm,
   Terraform, and raw Kubernetes works and is documented. Starting with the
   installed `kit` binary, `kit init <directory>` creates an instance directory
-  with configuration and deployment files ready for `kit up`. An operator
+  with configuration and deployment files ready for `kit up`. By default,
+  `kit init` pulls the release's pinned images from GHCR. An operator
   can start the instance, create the first administrator, and verify the
   deployment without a source checkout, browser setup, or hand-edited
   configuration. CI builds the API and web OCI images. A published release
