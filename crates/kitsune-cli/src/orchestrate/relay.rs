@@ -31,13 +31,9 @@ use tokio_tungstenite::tungstenite::{
 };
 use uuid::Uuid;
 
-use crate::instance;
+use crate::{config::api_origin, instance};
 
-use super::{
-    PreviewStack, checked_response,
-    publisher::{Connection, api_origin},
-    runtime::ComposeEngine,
-};
+use super::{PreviewStack, checked_response, publisher::Connection, runtime::ComposeEngine};
 
 const CHUNK: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 64;

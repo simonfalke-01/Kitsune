@@ -284,11 +284,13 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(paths).unwrap();
     let event = Uuid::new_v4().to_string();
+    let config = commands.0.join("config");
     let command = || {
         let mut command = Command::new(&kit);
         command
             .current_dir(&commands.0)
             .env("PATH", &path)
+            .env("XDG_CONFIG_HOME", &config)
             .env("KIT_TEST_REMOTE_REPOSITORY", &repository.0);
         command
     };
@@ -329,13 +331,14 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let publisher = Instance::new();
-    let init = |origin: &str| {
-        command()
-            .args(["orchestrate", "init"])
-            .arg(&publisher.0)
+    let init = |origin: Option<&str>| {
+        let mut entry = command();
+        entry.args(["orchestrate", "init"]).arg(&publisher.0);
+        if let Some(origin) = origin {
+            entry.args(["--api-origin", origin]);
+        }
+        entry
             .args([
-                "--api-origin",
-                origin,
                 "--event",
                 &event,
                 "--remote",
@@ -346,9 +349,24 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             .output()
             .unwrap()
     };
-    assert!(!init("http://kitsune.example.test").status.success());
+    let missing = init(None);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("kit config set-origin"));
+    assert!(!init(Some("http://kitsune.example.test")).status.success());
     assert!(!publisher.0.exists());
-    let initialized = init(&origin);
+    let set_origin = |origin: &str| {
+        command()
+            .args(["config", "set-origin", origin])
+            .output()
+            .unwrap()
+    };
+    assert!(set_origin(&format!("{origin}/")).status.success());
+    assert!(!set_origin("http://kitsune.example.test").status.success());
+    assert_eq!(
+        fs::read_to_string(config.join("kitsune/kit.toml")).unwrap(),
+        format!("api_origin = \"{origin}\"\n")
+    );
+    let initialized = init(None);
     assert!(
         initialized.status.success(),
         "{}",
@@ -356,7 +374,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     );
     assert!(!publisher.0.join("compose.yaml").exists());
     assert!(publisher.0.join("mirror.git").is_dir());
-    assert!(!init(&origin).status.success());
+    assert!(!init(None).status.success());
+    assert!(set_origin("https://unused.example.test").status.success());
 
     let environment = instance.0.join(".env");
     let contents = fs::read_to_string(&environment).unwrap();
@@ -423,6 +442,11 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             ),
             (
                 format!("DELETE {shared} HTTP/1.1"),
+                "204 No Content",
+                String::new(),
+            ),
+            (
+                format!("GET /api/v1/events/{event}/challenges/{challenge}/instance HTTP/1.1"),
                 "204 No Content",
                 String::new(),
             ),
@@ -538,6 +562,19 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             );
         }
     }
+    assert!(set_origin(&origin).status.success());
+    let mut entry = command();
+    entry
+        .args([
+            "orchestrate",
+            "instance",
+            "status",
+            "--event",
+            &event,
+            "--challenge",
+        ])
+        .arg(challenge.to_string());
+    assert_eq!(with_token(entry), b"null\n");
     api.join().unwrap();
 
     let systemctl = commands.0.join("systemctl");
@@ -548,13 +585,11 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     )
     .unwrap();
     fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
-    let config = commands.0.join("config");
     let service = |action| {
         let mut entry = command();
         entry
             .args(["orchestrate", action, "--directory"])
             .arg(&publisher.0)
-            .env("XDG_CONFIG_HOME", &config)
             .env("KIT_TEST_UNIT_CALLS", &calls);
         entry
     };

@@ -12,6 +12,7 @@ explicit path when you manage more than one instance.
 | Command                                                       | Use                                                                                                                                                                               |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit version`                                                 | Show the CLI version, OpenAPI version, and latest bundled database migration                                                                                                      |
+| `kit config set-origin <url>`                                 | Save the default Kitsune platform URL for this user                                                                                                                               |
 | `kit init [directory]`                                        | Guide directory, profile, web port, and origin selection in a terminal, pull matching images, and write the instance files                                                        |
 | `kit up --directory <directory>`                              | Start services, apply configuration saved by `kit`, and wait for readiness. Use `--wait-seconds` to extend the default 120-second wait                                            |
 | `kit status --directory <directory>`                          | List service containers and their current state                                                                                                                                   |
@@ -71,10 +72,24 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate challenge stop`                   | Stop the shared stack, or pass `--instance` to stop a single private lease. Reads an event token with `instance_manage` from standard input           |
 | `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
-The `kit orchestrate instance` and `kit orchestrate challenge` commands read
-the platform URL from the current directory when it was created by
-`kit init` or `kit orchestrate init`. Use `--directory` to select either
-directory or `--api-origin` to supply the URL for one invocation.
+### Choose the platform URL
+
+Run this once on a workstation or before initializing a challenge host.
+
+```sh
+kit config set-origin https://ctf.example.org
+```
+
+The CLI saves `api_origin` in `~/.config/kitsune/kit.toml`. If you set
+`XDG_CONFIG_HOME` to an absolute path, it uses `$XDG_CONFIG_HOME/kitsune/kit.toml`.
+Commands still read their API tokens separately.
+
+`kit orchestrate init`, `kit orchestrate instance`, and `kit orchestrate challenge`
+use the URL from the current Kitsune directory when one exists, then fall back
+to the user default. For runtime commands, use `--directory` to select an
+initialized directory explicitly. Use `--api-origin` for an explicit override.
+Agent initialization copies the selected URL into the agent directory for
+its service to use at startup.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.

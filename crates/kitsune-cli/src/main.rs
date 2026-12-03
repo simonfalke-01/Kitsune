@@ -1,6 +1,7 @@
 //! `kit` operator command.
 
 mod admin;
+mod config;
 mod database;
 mod instance;
 mod orchestrate;
@@ -24,6 +25,11 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Save defaults for connecting to a Kitsune platform.
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
     /// Create an instance directory with configuration and deployment files.
     Init(instance::InitOptions),
     /// Start a configured Kitsune instance and wait for readiness.
@@ -98,6 +104,15 @@ enum Command {
     Challenge {
         #[command(subcommand)]
         command: ChallengeCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Save the default platform URL for this user.
+    SetOrigin {
+        /// HTTPS origin of the Kitsune platform.
+        origin: String,
     },
 }
 
@@ -300,6 +315,9 @@ async fn main() -> Result<()> {
         Command::Backup { directory, output } => instance::recovery::backup(&directory, &output)?,
         Command::Restore(options) => instance::recovery::restore(options)?,
         Command::Doctor { directory } => instance::doctor(&directory).await?,
+        Command::Config {
+            command: ConfigCommand::SetOrigin { origin },
+        } => config::set_origin(&origin)?,
         Command::Orchestrate { command } => match command {
             OrchestrateCommand::Init(options) => orchestrate::publisher::init(options)?,
             OrchestrateCommand::Up(options) => orchestrate::service::up(&options)?,

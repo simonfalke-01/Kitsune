@@ -32,8 +32,9 @@ GitHub push delivery.
 | Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
 
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
-before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance).
-Direct browser routing, shared-stack startup, and autoscaling are pending.
+before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance)
+and [run shared stacks](#start-and-stop-a-shared-stack).
+Direct browser routing and autoscaling are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -232,7 +233,8 @@ the agent. The service commands use the account's systemd user manager. Keep
 that manager running after the account logs out and at system startup.
 
 ```sh
-kit orchestrate init ./publisher --api-origin https://ctf.example.org \
+kit config set-origin https://ctf.example.org
+kit orchestrate init ./publisher \
   --event "$event_id" --remote https://github.com/example/event-source.git \
   --branch release
 kit orchestrate doctor --directory ./publisher < "$operator_token_file"
@@ -250,7 +252,8 @@ kit orchestrate down --directory /srv/kitsune/publisher --ssh kit@challenge.exam
 kit orchestrate up --directory /srv/kitsune/publisher --ssh kit@challenge.example.org
 ```
 
-The agent connects outbound to the platform's HTTPS API. The platform receives
+Initialization saves the platform URL in `./publisher/publisher.json`. The
+agent connects outbound to that HTTPS API. The platform receives
 GitHub webhooks and queues jobs. The agent claims those jobs, fetches Git, and
 reports results after checking the private Compose endpoint.
 For manual releases, link the Git source and use `kit challenge publish`.
@@ -330,16 +333,18 @@ Give a challenge `delivery.mode: on_demand` and
 with the publish option enabled. Make the event live for a player rehearsal.
 
 Use a participant's event API token with `challenge_read` and `submission_create`
-from either host.
+from either host. On a workstation, save the platform URL before running these
+commands. On either VPS, run them from its initialized Kitsune directory.
 Pass the catalogue challenge UUID. The `start`, `status`, and `stop` commands
 act on the caller's lease. In team events, teammates share the same lease.
 
 ```sh
-kit orchestrate instance start --api-origin https://ctf.example.org \
+kit config set-origin https://ctf.example.org
+kit orchestrate instance start \
   --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
-kit orchestrate instance status --api-origin https://ctf.example.org \
+kit orchestrate instance status \
   --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
-kit orchestrate instance stop --api-origin https://ctf.example.org \
+kit orchestrate instance stop \
   --event "$event_id" --challenge "$challenge_id" < "$participant_token_file"
 ```
 
@@ -357,7 +362,7 @@ connection. The relay checks ownership through the platform API and closes
 connections when the lease stops, expires, or the ticket expires.
 
 ```sh
-kit orchestrate instance connect --api-origin https://ctf.example.org \
+kit orchestrate instance connect \
   --event "$event_id" --challenge "$challenge_id" --local-port 8080 \
   < "$participant_token_file"
 ```
@@ -409,9 +414,9 @@ kit orchestrate challenge stop --directory "$runtime_directory" \
   < "$operator_token_file"
 ```
 
-From a workstation without either directory, pass
-`--api-origin https://ctf.example.org`. The participant commands also accept
-`--directory` in place of `--api-origin`.
+From a workstation, run `kit config set-origin https://ctf.example.org` once
+and omit `--directory` from the examples. The participant commands use the
+same [platform URL settings](CLI.md#choose-the-platform-url).
 
 Take the instance UUID from `instances[].id`. Pass `--before` with the
 `next_before` value to read the next page when one exists. Once a stop request

@@ -15,12 +15,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::{instance, source};
+use crate::{config::api_origin, instance, source};
 
 use super::{
     PreviewStack,
     build::{self, BuildSettings},
-    checked_response, print_release, relay, runtime,
+    checked_response, platform_origin, print_release, relay, runtime,
 };
 
 #[derive(Debug, clap::Args)]
@@ -46,9 +46,9 @@ pub(crate) struct PublisherOptions {
 pub(crate) struct InitOptions {
     /// New directory on the challenge host.
     directory: PathBuf,
-    /// HTTPS origin of the Kitsune platform.
+    /// Override the platform URL for this agent.
     #[arg(long)]
-    api_origin: String,
+    api_origin: Option<String>,
     #[arg(long)]
     event: Uuid,
     /// HTTPS or SSH Git remote configured for the event on the platform.
@@ -97,7 +97,7 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         builds.validate()?;
     }
     let connection = Connection {
-        api_origin: api_origin(&options.api_origin)?,
+        api_origin: platform_origin(options.api_origin.as_deref(), None)?,
         event: options.event,
         agent_id: Uuid::new_v4(),
         branch: options.branch,
@@ -240,28 +240,6 @@ pub(crate) async fn doctor(directory: &Path) -> Result<()> {
         connection.api_origin, connection.event, source.commit
     );
     Ok(())
-}
-
-pub(super) fn api_origin(input: &str) -> Result<String> {
-    let url = reqwest::Url::parse(input).context("parse the Kitsune API origin")?;
-    let local = url.host_str().is_some_and(|host| {
-        host == "localhost"
-            || host
-                .trim_matches(['[', ']'])
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    });
-    ensure!(
-        url.host().is_some()
-            && (url.scheme() == "https" || url.scheme() == "http" && local)
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none(),
-        "provide an HTTPS origin without credentials or a path. HTTP is available on loopback for development"
-    );
-    Ok(url.origin().ascii_serialization())
 }
 
 #[derive(Deserialize)]

@@ -18,8 +18,8 @@ use uuid::Uuid;
 use crate::{instance, source};
 
 use super::{
-    PreviewStack, checked_response, print_release,
-    publisher::{Connection, PublisherOptions, api_origin},
+    PreviewStack, checked_response, platform_origin, print_release,
+    publisher::{Connection, PublisherOptions},
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -74,10 +74,10 @@ pub(crate) enum ChallengeCommand {
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct InstanceTarget {
-    /// Directory created by kit init or kit orchestrate init.
-    #[arg(long, default_value = ".")]
-    directory: PathBuf,
-    /// Override the platform origin from the configured directory.
+    /// Use the platform URL saved in a specific platform or challenge host directory.
+    #[arg(long)]
+    directory: Option<PathBuf>,
+    /// Override the platform URL from the directory or kit config set-origin.
     #[arg(long)]
     api_origin: Option<String>,
     #[arg(long)]
@@ -115,15 +115,7 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
 
 impl InstanceTarget {
     fn challenge_url(&self) -> Result<String> {
-        let origin = if let Some(origin) = &self.api_origin {
-            api_origin(origin)?
-        } else if let Some(connection) = Connection::configured(&self.directory)? {
-            api_origin(&connection.api_origin)?
-        } else {
-            let configured = instance::public_origin(&self.directory)
-                .context("use a directory created by kit init or kit orchestrate init, or supply --api-origin")?;
-            api_origin(&configured)?
-        };
+        let origin = platform_origin(self.api_origin.as_deref(), self.directory.as_deref())?;
         Ok(format!(
             "{origin}/api/v1/events/{}/challenges/{}",
             self.event, self.challenge

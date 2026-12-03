@@ -153,12 +153,7 @@ fn service_name(directory: &Path, connection: &Connection) -> String {
 }
 
 fn unit_directory() -> Result<PathBuf> {
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::home_dir().map(|home| home.join(".config")))
-        .context("find the user configuration directory")?;
-    Ok(config.join("systemd/user"))
+    Ok(crate::config::user_directory()?.join("systemd/user"))
 }
 
 fn unit_config(kit: &Path, directory: &Path, token: &Path) -> Result<String> {

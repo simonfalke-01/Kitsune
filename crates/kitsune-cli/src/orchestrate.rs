@@ -18,7 +18,24 @@ use secrecy::ExposeSecret as _;
 use tokio::{net::TcpStream, process::Command, time};
 use uuid::Uuid;
 
-use crate::{instance, source};
+use crate::{config, instance, source};
+
+fn platform_origin(overridden: Option<&str>, directory: Option<&Path>) -> Result<String> {
+    if let Some(origin) = overridden {
+        return config::api_origin(origin);
+    }
+    let target = directory.unwrap_or_else(|| Path::new("."));
+    if let Some(connection) = publisher::Connection::configured(target)? {
+        return config::api_origin(&connection.api_origin);
+    }
+    if directory.is_some()
+        || target.join("kit.toml").try_exists()? && target.join("compose.yaml").try_exists()?
+    {
+        return config::api_origin(&instance::public_origin(target)?);
+    }
+    config::default_origin()?
+        .context("no platform URL found. Run kit config set-origin <url> or supply --api-origin")
+}
 
 pub(crate) async fn preview(
     repository: &Path,
