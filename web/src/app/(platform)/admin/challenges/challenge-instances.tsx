@@ -60,25 +60,28 @@ const counts = [
 ] as const;
 
 function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
-  if (!statistics.release_id && !counts.some(({ key }) => statistics.instances[key] > 0)) {
+  const hasActivity = counts.some(({ key }) => statistics.instances[key] > 0);
+  if (!statistics.release_id && !hasActivity) {
     return <p className="m-0 text-sm text-text-muted">No managed release</p>;
   }
 
   return (
     <div className="grid min-w-0 gap-2">
-      <dl aria-label="Challenge activity" className="m-0 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        {counts.map(({ key, label }) => {
-          const value = statistics.instances[key];
-          if (key === 'ready' && statistics.shared_replicas) return null;
-          if (value === 0 && key !== 'ready' && key !== 'queued') return null;
-          return (
-            <div className="flex items-baseline gap-2" key={key}>
-              <dt className="text-text-muted">{label}</dt>
-              <dd className="m-0 font-medium tabular-nums">{value}</dd>
-            </div>
-          );
-        })}
-      </dl>
+      {hasActivity ? (
+        <dl aria-label="Challenge activity" className="m-0 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {counts.map(({ key, label }) => {
+            const value = statistics.instances[key];
+            if (key === 'ready' && statistics.shared_replicas) return null;
+            if (value === 0 && key !== 'ready' && key !== 'queued') return null;
+            return (
+              <div className="flex items-baseline gap-2" key={key}>
+                <dt className="text-text-muted">{label}</dt>
+                <dd className="m-0 font-medium tabular-nums">{value}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
       {statistics.pools.length > 0 ? (
         <Disclosure
           className="border-b border-border-subtle"
@@ -110,6 +113,20 @@ function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
                     <dt>Requests queued</dt>
                     <dd className="m-0 tabular-nums">{pool.queued}</dd>
                   </div>
+                  {pool.warm_capacity > 0 || pool.warm_ready > 0 ? (
+                    <div className="flex items-baseline gap-2">
+                      <dt>Standbys ready</dt>
+                      <dd className="m-0 tabular-nums">
+                        {pool.warm_ready} of {pool.warm_capacity}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {pool.warm_starting > 0 ? (
+                    <div className="flex items-baseline gap-2">
+                      <dt>Standbys starting</dt>
+                      <dd className="m-0 tabular-nums">{pool.warm_starting}</dd>
+                    </div>
+                  ) : null}
                 </dl>
               </li>
             ))}
@@ -473,7 +490,13 @@ export function ChallengeInstances({
           <Skeleton className="h-16 w-full" />
         </div>
       ) : null}
-      {page?.instances.length === 0 && !failed ? <EmptyState title="No managed instances" /> : null}
+      {page?.instances.length === 0 && !failed ? (
+        <EmptyState
+          title={
+            statistics?.delivery === 'on_demand' ? 'No assigned instances' : 'No managed instances'
+          }
+        />
+      ) : null}
       {page && page.instances.length > 0 ? (
         <ol
           className="m-0 min-w-0 list-none divide-y divide-border-subtle border-s border-border p-0"

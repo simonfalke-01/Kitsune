@@ -51,6 +51,8 @@ pub struct RuntimePool {
 pub struct RuntimePoolLimits {
     pub max_active: u32,
     pub max_queued: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_capacity: Option<u32>,
 }
 
 /// Provider-independent lifecycle for a challenge instance.

@@ -112,6 +112,12 @@ pub struct ManagedPoolStatistics {
     max_active: u32,
     /// Backlog allowance beyond free active slots.
     max_queued: u32,
+    /// Target number of unassigned standbys within the active slot limit.
+    warm_capacity: u32,
+    /// Unassigned standbys that passed startup readiness.
+    warm_ready: i64,
+    /// Unassigned standbys still starting.
+    warm_starting: i64,
     /// Live ceilings configured by the event operator, if any.
     operator_limits: Option<pools::PoolLimits>,
     /// Capacity permits another request under these release limits.
@@ -161,6 +167,9 @@ impl From<RuntimeStatistics> for ManagedStatisticsResponse {
                     queued: entry.queued,
                     max_active: entry.pool.max_active,
                     max_queued: entry.pool.max_queued,
+                    warm_capacity: entry.pool.warm_capacity,
+                    warm_ready: entry.warm_ready,
+                    warm_starting: entry.warm_starting,
                     operator_limits: entry.operator_limits.map(Into::into),
                     accepts_requests: entry.accepts_requests,
                 })
@@ -238,6 +247,9 @@ enum ComposeProvider {
 pub struct RuntimeClaimRequest {
     agent: Uuid,
     providers: Vec<ComposeProvider>,
+    /// The host can serve private workloads through its configured relay.
+    #[serde(default)]
+    relay_available: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -544,7 +556,7 @@ pub(crate) async fn claim(
         .collect::<Vec<_>>();
     let lease = Uuid::new_v4();
     let work = RuntimeRepository::new(state.db.pool())
-        .claim(agent, &providers, lease)
+        .claim(agent, &providers, lease, request.relay_available)
         .await?;
     Ok(match work {
         Some(work) => {

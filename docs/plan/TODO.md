@@ -333,6 +333,9 @@ or scaffolding alone.
       autoscaling limits, and to inspect runtime health, demand, and capacity.
   - [x] Set, read, and reset audited event pool ceilings from either VPS. Enforce
         the tighter limit at admission and claim while preserving cleanup.
+  - [x] Maintain a configurable pool of one-use Compose standbys under the live
+        slot cap. Reclaim idle standbys for queued demand and expose occupancy
+        through the CLI, organizer web interface, and private metrics endpoint.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.

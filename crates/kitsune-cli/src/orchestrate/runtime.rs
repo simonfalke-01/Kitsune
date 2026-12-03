@@ -238,7 +238,7 @@ pub(super) async fn run(
         let response = client
             .post(format!("{url}/claim"))
             .bearer_auth(token.expose_secret())
-            .json(&json!({"agent": connection.agent_id,"providers":[engine]}))
+            .json(&json!({"agent": connection.agent_id,"providers":[engine],"relay_available":connection.relay.is_some()}))
             .send()
             .await;
         let response = match response {

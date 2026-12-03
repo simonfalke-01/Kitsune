@@ -455,12 +455,12 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             (
                 format!("PUT {pool} HTTP/1.1"),
                 "200 OK",
-                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1}}"#.into(),
+                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1,"warm_capacity":1}}"#.into(),
             ),
             (
                 format!("GET {pool} HTTP/1.1"),
                 "200 OK",
-                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1}}"#.into(),
+                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1,"warm_capacity":1}}"#.into(),
             ),
             (
                 format!("DELETE {pool} HTTP/1.1"),
@@ -506,7 +506,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 let expected = if request.contains("/shared-replicas ") {
                     serde_json::json!({"replicas":2})
                 } else {
-                    serde_json::json!({"max_active":2, "max_queued":1})
+                    serde_json::json!({"max_active":2, "max_queued":1, "warm_capacity":1})
                 };
                 assert_eq!(json, expected);
             }
@@ -629,11 +629,21 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             "runner",
         ]);
         if action == "set" {
-            entry.args(["--max-active", "2", "--max-queued", "1"]);
+            entry.args([
+                "--max-active",
+                "2",
+                "--max-queued",
+                "1",
+                "--warm-capacity",
+                "1",
+            ]);
         }
         let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
         assert_eq!(response["pool_id"], "runner");
         assert_eq!(response["operator_limits"].is_null(), action == "reset");
+        if action != "reset" {
+            assert_eq!(response["operator_limits"]["warm_capacity"], 1);
+        }
     }
     let mut entry = command();
     entry

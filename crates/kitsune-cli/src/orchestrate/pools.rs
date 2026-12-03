@@ -23,6 +23,9 @@ pub(crate) enum PoolCommand {
         /// Maximum backlog beyond free slots. Zero disables the backlog.
         #[arg(long)]
         max_queued: u32,
+        /// Override the number of unassigned standbys. Zero disables warming.
+        #[arg(long)]
+        warm_capacity: Option<u32>,
     },
     /// Clear the operator ceilings and restore the pinned release limits.
     Reset(PoolTarget),
@@ -44,12 +47,14 @@ pub(crate) async fn run(command: PoolCommand) -> Result<()> {
             target,
             max_active,
             max_queued,
+            warm_capacity,
         } => (
             Method::PUT,
             target,
             Some(RuntimePoolLimits {
                 max_active,
                 max_queued,
+                warm_capacity,
             }),
         ),
         PoolCommand::Reset(target) => (Method::DELETE, target, None),

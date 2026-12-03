@@ -2556,6 +2556,21 @@ export interface components {
              * @description Includes starting, ready, unhealthy, and stopping workloads until cleanup is confirmed.
              */
             reserved: number;
+            /**
+             * Format: int32
+             * @description Target number of unassigned standbys within the active slot limit.
+             */
+            warm_capacity: number;
+            /**
+             * Format: int64
+             * @description Unassigned standbys that passed startup readiness.
+             */
+            warm_ready: number;
+            /**
+             * Format: int64
+             * @description Unassigned standbys still starting.
+             */
+            warm_starting: number;
         };
         ManagedReleaseResponse: {
             artifact_sha256: string;
@@ -2857,6 +2872,11 @@ export interface components {
              * @description Maximum backlog beyond free slots at admission time.
              */
             max_queued: number;
+            /**
+             * Format: int32
+             * @description Override the standby target. Omit to use the release's declared target.
+             */
+            warm_capacity?: number | null;
         };
         PoolLimitsResponse: {
             operator_limits?: components["schemas"]["PoolLimits"] | null;
@@ -3148,6 +3168,8 @@ export interface components {
             /** Format: uuid */
             agent: string;
             providers: components["schemas"]["ComposeProvider"][];
+            /** @description The host can serve private workloads through its configured relay. */
+            relay_available?: boolean;
         };
         RuntimeClaimResponse: {
             artifact: unknown;
@@ -9148,6 +9170,14 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

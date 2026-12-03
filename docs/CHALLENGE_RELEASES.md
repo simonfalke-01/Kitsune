@@ -34,7 +34,7 @@ GitHub push delivery.
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
 before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance)
 and [run shared stacks](#start-and-stop-a-shared-stack).
-Direct browser routing and autoscaling are pending.
+Direct browser routing and autoscaling provider infrastructure are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -456,6 +456,32 @@ lifecycle ends. Agents can still clean up workloads and resume provisioning they
 already claimed. Reset the limits before queued requests expire to let agents
 claim them again.
 
+### Keep standbys ready
+
+Set `warm_capacity` in `event.yml` or override it from either VPS. Provide an
+event token with `event_manage` and configure the challenge agent with a relay.
+
+```sh
+kit orchestrate pool set --event "$event_id" --pool compose-east \
+  --max-active 8 --max-queued 4 --warm-capacity 2 < "$event_token_file"
+```
+
+The agent starts unassigned on-demand stacks from the current releases up to
+five minutes before their opening. An eligible player's request can take a
+matching standby as soon as it is ready. Each standby is assigned once. Its
+network, volumes, and flag stay with that lease until cleanup.
+
+Standbys count toward the pool's active slots. The agent starts queued work
+first and removes idle standbys if they hold slots needed by other challenges.
+The slots stay reserved until cleanup succeeds. An idle agent replenishes the
+standby target when demand leaves room. This works even with a zero backlog
+limit when an unassigned standby can give up its slot.
+
+`kit orchestrate challenge stats` and **Event pool capacity** in the organizer
+web view show the target and the ready and starting counts. Use
+`--warm-capacity 0` to retire standbys. Omit the flag when setting limits to
+use the release's target. Changing the target preserves assigned workloads.
+
 ## Read instance logs
 
 In **Admin → Challenges → Instances**, select **Logs** next to an assigned
@@ -759,7 +785,7 @@ Each pool requires a unique `id`, a `provider` (`docker`, `podman`,
 needs `max_active >= 1`. `warm_capacity` defaults to `0` and cannot exceed
 `max_active`. The CLI uses compatible enabled pools for validation. These
 capacities declare the release policy. Operators can
-[set lower live limits](#set-live-pool-limits) through the CLI.
+[set live limits and warm capacity](#set-live-pool-limits) through the CLI.
 
 ```yaml
 version: 1

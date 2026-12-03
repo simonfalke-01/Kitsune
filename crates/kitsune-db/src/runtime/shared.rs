@@ -295,7 +295,7 @@ async fn reserve(
     policy: &ReleasePolicy,
     now: DateTime<Utc>,
 ) -> DomainResult<RuntimeInstance> {
-    let pool = choose_pool(tx, event, policy).await?;
+    let pool = choose_pool(tx, event, target.release_id, policy.provider).await?;
     sqlx::query_as(
         "INSERT INTO instances (id,event_id,challenge_id,orchestrator,template,state,
              idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,shared,shared_replica)
@@ -603,7 +603,7 @@ mod tests {
         };
         let lease = Uuid::new_v4();
         assert!(
-            repo.claim(agent, &["docker"], lease)
+            repo.claim(agent, &["docker"], lease, false)
                 .await
                 .unwrap()
                 .unwrap()
@@ -650,7 +650,7 @@ mod tests {
         assert!(set_target(2).await.unwrap().1.is_none());
         let scale_lease = Uuid::new_v4();
         let second = repo
-            .claim(agent, &["docker"], scale_lease)
+            .claim(agent, &["docker"], scale_lease, false)
             .await
             .unwrap()
             .unwrap();
@@ -673,7 +673,7 @@ mod tests {
         set_target(1).await.unwrap();
         let scale_cleanup = Uuid::new_v4();
         let excess = repo
-            .claim(agent, &["docker"], scale_cleanup)
+            .claim(agent, &["docker"], scale_cleanup, false)
             .await
             .unwrap()
             .unwrap();
@@ -715,7 +715,7 @@ mod tests {
         let failed_release = publish("c", first.release_id).await;
         let failed_lease = Uuid::new_v4();
         let failed = repo
-            .claim(agent, &["docker"], failed_lease)
+            .claim(agent, &["docker"], failed_lease, false)
             .await
             .unwrap()
             .unwrap();
@@ -726,7 +726,7 @@ mod tests {
         assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
         let failed_cleanup = Uuid::new_v4();
         assert_eq!(
-            repo.claim(agent, &["docker"], failed_cleanup)
+            repo.claim(agent, &["docker"], failed_cleanup, false)
                 .await
                 .unwrap()
                 .unwrap()
@@ -737,7 +737,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            repo.claim(agent, &["docker"], Uuid::new_v4())
+            repo.claim(agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()
@@ -747,7 +747,7 @@ mod tests {
         set_target(2).await.unwrap();
         let next_lease = Uuid::new_v4();
         let candidate = repo
-            .claim(agent, &["docker"], next_lease)
+            .claim(agent, &["docker"], next_lease, false)
             .await
             .unwrap()
             .unwrap();
@@ -776,7 +776,7 @@ mod tests {
         assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
         let second_lease = Uuid::new_v4();
         let second = repo
-            .claim(agent, &["docker"], second_lease)
+            .claim(agent, &["docker"], second_lease, false)
             .await
             .unwrap()
             .unwrap();
@@ -816,7 +816,7 @@ mod tests {
         assert!(repo.relay_target_for(player, Some(first.id)).await.is_err());
         let first_cleanup = Uuid::new_v4();
         assert_eq!(
-            repo.claim(agent, &["docker"], first_cleanup)
+            repo.claim(agent, &["docker"], first_cleanup, false)
                 .await
                 .unwrap()
                 .unwrap()
@@ -850,7 +850,7 @@ mod tests {
         let mut deleted = Vec::new();
         for lease in [cleanup, Uuid::new_v4()] {
             let work = repo
-                .claim(agent, &["docker"], lease)
+                .claim(agent, &["docker"], lease, false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -862,7 +862,7 @@ mod tests {
         }
         assert!(deleted.contains(&first.id) && deleted.contains(&second.id));
         assert!(
-            repo.claim(agent, &["docker"], Uuid::new_v4())
+            repo.claim(agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()
@@ -880,7 +880,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            repo.claim(agent, &["docker"], Uuid::new_v4())
+            repo.claim(agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()

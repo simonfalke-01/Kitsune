@@ -2251,6 +2251,22 @@
             "description": "Includes starting, ready, unhealthy, and stopping workloads until cleanup is confirmed.",
             "format": "int64",
             "type": "integer"
+          },
+          "warm_capacity": {
+            "description": "Target number of unassigned standbys within the active slot limit.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warm_ready": {
+            "description": "Unassigned standbys that passed startup readiness.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "warm_starting": {
+            "description": "Unassigned standbys still starting.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -2261,6 +2277,9 @@
           "queued",
           "max_active",
           "max_queued",
+          "warm_capacity",
+          "warm_ready",
+          "warm_starting",
           "accepts_requests"
         ],
         "type": "object"
@@ -2969,6 +2988,15 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "warm_capacity": {
+            "description": "Override the standby target. Omit to use the release's declared target.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3744,6 +3772,10 @@
               "$ref": "#/components/schemas/ComposeProvider"
             },
             "type": "array"
+          },
+          "relay_available": {
+            "description": "The host can serve private workloads through its configured relay.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12212,6 +12244,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {

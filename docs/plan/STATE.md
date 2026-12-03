@@ -127,9 +127,9 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add replica controls, autoscaling, and
-  provider resource usage. The cross-route responsive and accessibility audit
-  also remains open.
+- Next for challenge deployment: add provider autoscaling, runtime health and
+  resource measurements, and native provider connections. The cross-route
+  responsive and accessibility audit also remains open.
 
 ## Verified
 
@@ -169,6 +169,11 @@ Updated: 2026-12-03 (Asia/Singapore)
   the web with the keyboard, and preserved the old route while a live pool
   cap prevented full replacement. Lowering the target and stopping the
   challenge removed the corresponding Docker projects.
+- A Docker rehearsal with a checksummed `kit` archive configured an unassigned
+  standby from the CLI. The relay and scoring API accepted the assigned owner
+  and rejected another participant. With a zero backlog limit, another
+  challenge's request reclaimed the idle slot before starting. The organizer
+  disclosure and private Prometheus endpoint showed the standby counts.
 
 - A checksummed CLI archive used the saved platform URL from both generated
   directories. A local split-host rehearsal with PostgreSQL, Docker, Caddy,

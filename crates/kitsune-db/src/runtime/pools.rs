@@ -1,11 +1,9 @@
 //! Live pool ceilings and admission against the immutable release policy.
 
-use std::collections::HashMap;
-
 use super::{
     DomainError, DomainEvent, DomainResult, EventEnvelope, EventId, OrganizationId, PgConnection,
-    ReleasePolicy, RuntimePoolLimits, RuntimePoolStatistics, RuntimeRepository, UserId, Utc, Uuid,
-    persist_audit_event, require_event, unavailable,
+    Provider, RuntimePool, RuntimePoolLimits, RuntimePoolStatistics, RuntimeRepository, UserId,
+    Utc, Uuid, persist_audit_event, require_event, unavailable,
 };
 
 impl RuntimeRepository<'_> {
@@ -18,8 +16,8 @@ impl RuntimeRepository<'_> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, organization, event).await?;
         require_pool(&mut tx, event, pool).await?;
-        let limits = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT max_active, max_queued FROM runtime_pool_limits WHERE event_id = $1 AND pool_id = $2",
+        let limits = sqlx::query_as::<_, (i64, i64, Option<i64>)>(
+            "SELECT max_active, max_queued, warm_capacity FROM runtime_pool_limits WHERE event_id = $1 AND pool_id = $2",
         )
         .bind(event.0)
         .bind(pool)
@@ -38,22 +36,32 @@ impl RuntimeRepository<'_> {
         pool: &str,
         limits: Option<RuntimePoolLimits>,
     ) -> DomainResult<Option<EventEnvelope>> {
+        if limits.is_some_and(|limits| {
+            limits
+                .warm_capacity
+                .is_some_and(|warm| warm > limits.max_active)
+        }) {
+            return Err(DomainError::Validation(
+                "Warm capacity must fit within the active slot limit.".into(),
+            ));
+        }
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, organization, event).await?;
         require_pool(&mut tx, event, pool).await?;
         let changed = match limits {
             Some(limits) => {
                 sqlx::query(
-                    "INSERT INTO runtime_pool_limits AS saved (event_id, pool_id, max_active, max_queued)
-                     VALUES ($1, $2, $3, $4) ON CONFLICT (event_id, pool_id) DO UPDATE
-                     SET max_active = EXCLUDED.max_active, max_queued = EXCLUDED.max_queued
-                     WHERE (saved.max_active, saved.max_queued)
-                        IS DISTINCT FROM (EXCLUDED.max_active, EXCLUDED.max_queued)",
+                    "INSERT INTO runtime_pool_limits AS saved (event_id, pool_id, max_active, max_queued, warm_capacity)
+                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id, pool_id) DO UPDATE
+                     SET max_active = EXCLUDED.max_active, max_queued = EXCLUDED.max_queued, warm_capacity = EXCLUDED.warm_capacity
+                     WHERE (saved.max_active, saved.max_queued, saved.warm_capacity)
+                        IS DISTINCT FROM (EXCLUDED.max_active, EXCLUDED.max_queued, EXCLUDED.warm_capacity)",
                 )
                 .bind(event.0)
                 .bind(pool)
                 .bind(i64::from(limits.max_active))
                 .bind(i64::from(limits.max_queued))
+                .bind(limits.warm_capacity.map(i64::from))
                 .execute(&mut *tx)
                 .await
             }
@@ -123,19 +131,23 @@ async fn require_pool(
     Ok(())
 }
 
-fn decode_limits((active, queued): (i64, i64)) -> DomainResult<RuntimePoolLimits> {
+fn decode_limits(
+    (active, queued, warm): (i64, i64, Option<i64>),
+) -> DomainResult<RuntimePoolLimits> {
     Ok(RuntimePoolLimits {
         max_active: u32::try_from(active).map_err(unavailable)?,
         max_queued: u32::try_from(queued).map_err(unavailable)?,
+        warm_capacity: warm.map(u32::try_from).transpose().map_err(unavailable)?,
     })
 }
 
 pub(super) async fn choose_pool(
     connection: &mut PgConnection,
     event: EventId,
-    policy: &ReleasePolicy,
+    release: Uuid,
+    provider: Provider,
 ) -> DomainResult<String> {
-    statistics(connection, event, policy)
+    statistics(connection, event, release, provider)
         .await?
         .into_iter()
         .filter(|entry| entry.accepts_requests)
@@ -144,12 +156,12 @@ pub(super) async fn choose_pool(
             let right_occupied = right.reserved + right.queued;
             (
                 left_occupied >= i64::from(left.pool.max_active),
-                left_occupied,
+                left_occupied - left.warm_ready - left.warm_starting,
                 &left.pool.id,
             )
                 .cmp(&(
                     right_occupied >= i64::from(right.pool.max_active),
-                    right_occupied,
+                    right_occupied - right.warm_ready - right.warm_starting,
                     &right.pool.id,
                 ))
         })
@@ -162,68 +174,66 @@ pub(super) async fn choose_pool(
 #[derive(sqlx::FromRow)]
 struct PoolStatus {
     id: String,
-    max_active: Option<i64>,
-    max_queued: Option<i64>,
+    enabled: bool,
+    max_active: i64,
+    max_queued: i64,
+    warm_capacity: i64,
+    operator_active: Option<i64>,
+    operator_queued: Option<i64>,
+    operator_warm: Option<i64>,
     reserved: i64,
     queued: i64,
+    warm_ready: i64,
+    warm_starting: i64,
 }
 
 pub(super) async fn statistics(
     connection: &mut PgConnection,
     event: EventId,
-    policy: &ReleasePolicy,
+    release: Uuid,
+    provider: Provider,
 ) -> DomainResult<Vec<RuntimePoolStatistics>> {
-    let compatible = policy
-        .pools
-        .iter()
-        .filter(|pool| pool.provider == policy.provider);
-    let ids = compatible
-        .clone()
-        .map(|pool| pool.id.as_str())
-        .collect::<Vec<_>>();
     let status = sqlx::query_as::<_, PoolStatus>(
-        "SELECT pool.id, limits.max_active, limits.max_queued,
-             count(*) FILTER (WHERE i.state <> 'requested') AS reserved,
-             count(*) FILTER (WHERE i.state = 'requested') AS queued
-         FROM unnest($2::text[]) pool(id)
+        "SELECT pool.id, pool.enabled, pool.max_active, pool.max_queued, pool.warm_capacity,
+             limits.max_active AS operator_active, limits.max_queued AS operator_queued, limits.warm_capacity AS operator_warm,
+             COALESCE(usage.reserved, 0) AS reserved, COALESCE(usage.queued, 0) AS queued,
+             COALESCE(usage.warm_ready, 0) AS warm_ready, COALESCE(usage.warm_starting, 0) AS warm_starting
+         FROM runtime_release_pools pool
          LEFT JOIN runtime_pool_limits limits ON limits.event_id = $1 AND limits.pool_id = pool.id
-         LEFT JOIN instances i ON i.event_id = $1 AND i.pool_id = pool.id AND i.release_id IS NOT NULL
-             AND i.state IN ('requested','provisioning','ready','unhealthy','stopping')
-         GROUP BY pool.id, limits.max_active, limits.max_queued",
+         LEFT JOIN runtime_pool_occupancy usage ON usage.event_id = $1 AND usage.pool_id = pool.id
+         WHERE pool.event_id = $1 AND pool.release_id = $2 AND pool.provider = $3 ORDER BY pool.id",
     )
     .bind(event.0)
-    .bind(ids)
+    .bind(release)
+    .bind(provider.as_str())
     .fetch_all(connection)
     .await
     .map_err(unavailable)?;
-    let mut status: HashMap<_, _> = status
+    status
         .into_iter()
-        .map(|row| (row.id.clone(), row))
-        .collect();
-    compatible
-        .map(|pool| {
-            let mut pool = pool.clone();
-            let row = status
-                .remove(&pool.id)
-                .ok_or_else(|| DomainError::Unavailable("Pool occupancy is unavailable.".into()))?;
+        .map(|row| {
             let operator_limits = row
-                .max_active
-                .zip(row.max_queued)
-                .map(decode_limits)
+                .operator_active
+                .zip(row.operator_queued)
+                .map(|(active, queued)| decode_limits((active, queued, row.operator_warm)))
                 .transpose()?;
-            if let Some(limits) = operator_limits {
-                pool.max_active = pool.max_active.min(limits.max_active);
-                pool.max_queued = pool.max_queued.min(limits.max_queued);
-                pool.warm_capacity = pool.warm_capacity.min(pool.max_active);
-            }
-            let available = (i64::from(pool.max_active) - row.reserved).max(0);
-            let accepts_requests =
-                pool.enabled && row.queued < available + i64::from(pool.max_queued);
+            let available =
+                (row.max_active - row.reserved + row.warm_ready + row.warm_starting).max(0);
+            let accepts_requests = row.enabled && row.queued < available + row.max_queued;
             Ok(RuntimePoolStatistics {
-                pool,
+                pool: RuntimePool {
+                    id: row.id,
+                    provider,
+                    enabled: row.enabled,
+                    max_active: u32::try_from(row.max_active).map_err(unavailable)?,
+                    max_queued: u32::try_from(row.max_queued).map_err(unavailable)?,
+                    warm_capacity: u32::try_from(row.warm_capacity).map_err(unavailable)?,
+                },
                 operator_limits,
                 reserved: row.reserved,
                 queued: row.queued,
+                warm_ready: row.warm_ready,
+                warm_starting: row.warm_starting,
                 accepts_requests,
             })
         })

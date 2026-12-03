@@ -22,6 +22,9 @@ pub struct PoolLimits {
     max_active: u32,
     /// Maximum backlog beyond free slots at admission time.
     max_queued: u32,
+    /// Override the standby target. Omit to use the release's declared target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    warm_capacity: Option<u32>,
 }
 
 impl From<RuntimePoolLimits> for PoolLimits {
@@ -29,6 +32,7 @@ impl From<RuntimePoolLimits> for PoolLimits {
         Self {
             max_active: limits.max_active,
             max_queued: limits.max_queued,
+            warm_capacity: limits.warm_capacity,
         }
     }
 }
@@ -73,7 +77,7 @@ pub(crate) async fn get(
     operation_id = "set_runtime_pool_limits",
     params(("event_id" = Uuid, Path), ("pool_id" = String, Path)), request_body = PoolLimits,
     responses((status = 200, body = PoolLimitsResponse), (status = 401, body = ErrorBody),
-        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody))
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody))
 )]
 pub(crate) async fn set(
     State(state): State<AppState>,
@@ -121,6 +125,7 @@ async fn update(
             limits.map(|limits| RuntimePoolLimits {
                 max_active: limits.max_active,
                 max_queued: limits.max_queued,
+                warm_capacity: limits.warm_capacity,
             }),
         )
         .await?;

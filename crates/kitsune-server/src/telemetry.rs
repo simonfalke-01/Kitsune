@@ -85,7 +85,7 @@ fn append_runtime_pressure(output: &mut String, pressure: &[RuntimePressure]) {
         Provider::Kubernetes,
         Provider::Nomad,
     ];
-    let gauges: [Gauge; 3] = [
+    let gauges: [Gauge; 5] = [
         (
             "queued",
             "Unexpired managed requests awaiting a provider claim.",
@@ -100,6 +100,16 @@ fn append_runtime_pressure(output: &mut String, pressure: &[RuntimePressure]) {
             "stopping",
             "Managed instances awaiting provider cleanup.",
             |row| row.stopping,
+        ),
+        (
+            "warm_ready",
+            "Ready managed standbys without a scoring identity.",
+            |row| row.warm_ready,
+        ),
+        (
+            "warm_starting",
+            "Managed standbys still starting without a scoring identity.",
+            |row| row.warm_starting,
         ),
     ];
     for (metric, help, value) in gauges {

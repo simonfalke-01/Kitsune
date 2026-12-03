@@ -3,6 +3,7 @@
 mod logs;
 mod pools;
 mod shared;
+mod warm;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
 
 use chrono::{DateTime, Duration, Utc};
@@ -96,6 +97,8 @@ pub struct RuntimePoolStatistics {
     pub operator_limits: Option<RuntimePoolLimits>,
     pub reserved: i64,
     pub queued: i64,
+    pub warm_ready: i64,
+    pub warm_starting: i64,
     pub accepts_requests: bool,
 }
 
@@ -128,6 +131,8 @@ pub struct RuntimePressure {
     pub queued: i64,
     pub reserved: i64,
     pub stopping: i64,
+    pub warm_ready: i64,
+    pub warm_starting: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -186,7 +191,9 @@ impl<'a> RuntimeRepository<'a> {
                       AND e.state NOT IN ('ended','archived')
                       AND (e.ends_at IS NULL OR e.ends_at > statement_timestamp())) AS queued,
                     count(*) FILTER (WHERE i.state <> 'requested') AS reserved,
-                    count(*) FILTER (WHERE i.state = 'stopping') AS stopping
+                    count(*) FILTER (WHERE i.state = 'stopping') AS stopping,
+                    count(*) FILTER (WHERE i.runtime_warm AND i.state = 'ready' AND i.expires_at > statement_timestamp()) AS warm_ready,
+                    count(*) FILTER (WHERE i.runtime_warm AND i.state = 'provisioning' AND i.expires_at > statement_timestamp()) AS warm_starting
              FROM instances i JOIN events e ON e.id = i.event_id
              WHERE i.release_id IS NOT NULL AND i.orchestrator IN ('docker','podman','kubernetes','nomad')
                AND i.state IN ('requested','provisioning','ready','unhealthy','stopping')
@@ -219,7 +226,7 @@ impl<'a> RuntimeRepository<'a> {
              FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
              JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
              WHERE i.event_id = $1 AND i.challenge_id = $2
-                AND ((NOT i.shared AND i.user_id IS NOT DISTINCT FROM $3 AND i.team_id IS NOT DISTINCT FROM $4)
+                AND ((NOT i.shared AND NOT i.runtime_warm AND i.user_id IS NOT DISTINCT FROM $3 AND i.team_id IS NOT DISTINCT FROM $4)
                     OR (i.shared AND EXISTS (SELECT 1 FROM shared_runtime_routes route
                             WHERE route.challenge_id = i.challenge_id AND route.release_id = i.release_id)
                         AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $7)
@@ -278,10 +285,28 @@ impl<'a> RuntimeRepository<'a> {
                 "This workload is outside its on-demand release window.".into(),
             ));
         }
-        let pool = pools::choose_pool(&mut tx, player.event, &policy).await?;
         let expires = policy.retires_at.map_or(now + Duration::hours(1), |end| {
             end.min(now + Duration::hours(1))
         });
+        if let Some(instance) =
+            warm::assign(&mut tx, player, (user, team), release.id, now, expires).await?
+        {
+            let event = record_change(
+                &mut tx,
+                player.organization,
+                player.event,
+                player.user,
+                &instance,
+                now,
+            )
+            .await?;
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(RuntimeMutation {
+                instance,
+                event: Some(event),
+            });
+        }
+        let pool = pools::choose_pool(&mut tx, player.event, release.id, policy.provider).await?;
         let instance = sqlx::query_as::<_, RuntimeInstance>(
             "INSERT INTO instances (id,event_id,challenge_id,user_id,team_id,orchestrator,template,state,
                  idempotency_key,expires_at,created_at,updated_at,release_id,pool_id)
@@ -384,7 +409,8 @@ impl<'a> RuntimeRepository<'a> {
              LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id AND i.shared
              LEFT JOIN teams t ON t.id = i.team_id AND t.organization_id = $5
              LEFT JOIN users u ON u.id = i.user_id AND u.organization_id = $5
-             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id IS NOT NULL AND ($3::uuid IS NULL OR i.id < $3)
+             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id IS NOT NULL AND NOT i.runtime_warm
+               AND ($3::uuid IS NULL OR i.id < $3)
              ORDER BY i.id DESC LIMIT $4",
         ).bind(event.0).bind(challenge.0).bind(before).bind(i64::from(PAGE_SIZE) + 1)
             .bind(organization.0).fetch_all(&mut *tx).await.map_err(unavailable)?;
@@ -429,14 +455,14 @@ impl<'a> RuntimeRepository<'a> {
                         count(*) FILTER (WHERE state = 'unhealthy' AND expires_at > $3) AS unhealthy,
                         count(*) FILTER (WHERE state = 'stopping') AS stopping,
                         count(*) FILTER (WHERE state <> 'stopping' AND expires_at <= $3) AS expired
-                 FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL
+                 FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL AND NOT runtime_warm
                    AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
             ).bind(event.0).bind(challenge.0).bind(observed_at)
                 .fetch_one(&mut *tx).await.map_err(unavailable)?;
         let (release_id, delivery, pools, shared_replicas) = if let Some(release) = release {
             let policy: ReleasePolicy =
                 serde_json::from_value(release.artifact.0).map_err(unavailable)?;
-            let pools = pools::statistics(&mut tx, event, &policy).await?;
+            let pools = pools::statistics(&mut tx, event, release.id, policy.provider).await?;
             let shared_replicas = if policy.delivery == "shared" {
                 Some(
                     shared::replica_status(
@@ -519,7 +545,7 @@ impl<'a> RuntimeRepository<'a> {
         require_event(&mut tx, organization, event).await?;
         sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM instances WHERE id = $1 AND event_id = $2 AND challenge_id = $3
-             AND release_id IS NOT NULL AND NOT shared",
+             AND release_id IS NOT NULL AND NOT shared AND NOT runtime_warm",
         )
         .bind(id)
         .bind(event.0)
@@ -548,6 +574,7 @@ impl<'a> RuntimeRepository<'a> {
         agent: RuntimeAgent,
         providers: &[&str],
         token: Uuid,
+        relay_available: bool,
     ) -> DomainResult<Option<RuntimeWork>> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, agent.organization, agent.event).await?;
@@ -564,22 +591,21 @@ impl<'a> RuntimeRepository<'a> {
             .await?;
         }
         shared::reconcile(&mut tx, agent, providers, now).await?;
+        warm::reconcile(&mut tx, agent, now).await?;
         let work = sqlx::query_as::<_, RuntimeWork>(
             "WITH candidate AS (
                 SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
-                LEFT JOIN runtime_pool_limits limits ON limits.event_id = i.event_id AND limits.pool_id = i.pool_id
                 WHERE i.event_id = $1 AND i.orchestrator = ANY($2)
                   AND (i.runtime_claim_until IS NULL OR i.runtime_claim_until <= $4)
                   AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3)
                     OR (i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
-                        SELECT count(*) FROM instances active WHERE active.event_id = i.event_id AND active.pool_id = i.pool_id
-                          AND active.release_id IS NOT NULL
-                          AND active.state IN ('provisioning','ready','unhealthy','stopping')) < (
-                        SELECT LEAST((pool->>'max_active')::bigint, limits.max_active)
-                        FROM jsonb_array_elements(r.artifact->'pools') pool
-                          WHERE pool->>'id' = i.pool_id AND pool->>'provider' = i.orchestrator
-                            AND (pool->>'enabled')::boolean)))
-                ORDER BY CASE i.state WHEN 'stopping' THEN 0 WHEN 'provisioning' THEN 1 ELSE 2 END, i.created_at, i.id
+                        SELECT COALESCE((SELECT reserved FROM runtime_pool_occupancy usage
+                          WHERE usage.event_id = i.event_id AND usage.pool_id = i.pool_id), 0)) < (
+                        SELECT pool.max_active FROM runtime_release_pools pool
+                          WHERE pool.release_id = i.release_id AND pool.id = i.pool_id
+                            AND pool.provider = i.orchestrator AND pool.enabled)))
+                ORDER BY CASE WHEN i.state = 'stopping' THEN 0 WHEN i.runtime_warm THEN 3
+                              WHEN i.state = 'provisioning' THEN 1 ELSE 2 END, i.created_at, i.id
                 LIMIT 1 FOR UPDATE OF i SKIP LOCKED
              ) UPDATE instances i SET runtime_agent_id = $3, runtime_claim_token = $5,
                  runtime_claim_until = $4 + interval '10 minutes', updated_at = $4,
@@ -588,6 +614,12 @@ impl<'a> RuntimeRepository<'a> {
                RETURNING i.id,i.pool_id,i.state,candidate.artifact,i.expires_at,i.shared",
         ).bind(agent.event.0).bind(providers).bind(agent.id).bind(now).bind(token)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?;
+        let work = match work {
+            None if relay_available => {
+                warm::claim_idle(&mut tx, agent, providers, token, now).await?
+            }
+            work => work,
+        };
         tx.commit().await.map_err(unavailable)?;
         Ok(work)
     }
@@ -711,7 +743,7 @@ async fn player_instance(
     sqlx::query_as::<_, RuntimeInstance>(
         "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,
              CASE WHEN expires_at > clock_timestamp() AND state = 'ready' THEN connection END AS connection, expires_at
-         FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL
+         FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL AND NOT runtime_warm
             AND user_id IS NOT DISTINCT FROM $3 AND team_id IS NOT DISTINCT FROM $4
             AND ($5 OR state IN ('requested','provisioning','ready','unhealthy','stopping'))
          ORDER BY created_at DESC, id DESC LIMIT 1",
@@ -778,6 +810,7 @@ async fn record_change(
     );
     let action = match instance.state.as_str() {
         "requested" => "instance.requested",
+        "provisioning" => "instance.provisioning",
         "ready" => "instance.ready",
         "deleted" => "instance.deleted",
         "failed" => "instance.failed",
@@ -865,6 +898,7 @@ mod tests {
         let paused = RuntimePoolLimits {
             max_active: 0,
             max_queued: 0,
+            warm_capacity: None,
         };
         assert!(set_limits(Some(paused)).await.unwrap().is_some());
         assert!(set_limits(Some(paused)).await.unwrap().is_none());
@@ -913,13 +947,13 @@ mod tests {
         };
         let token = Uuid::new_v4();
         assert!(
-            repo.claim(agent, &["nomad"], token)
+            repo.claim(agent, &["nomad"], token, false)
                 .await
                 .unwrap()
                 .is_none()
         );
         let work = repo
-            .claim(agent, &["docker"], token)
+            .claim(agent, &["docker"], token, false)
             .await
             .unwrap()
             .unwrap();
@@ -928,14 +962,14 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+            repo.claim(other_agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()
         );
         let token = Uuid::new_v4();
         assert_eq!(
-            repo.claim(agent, &["docker"], token)
+            repo.claim(agent, &["docker"], token, false)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1179,14 +1213,14 @@ mod tests {
         .unwrap();
         assert!(digest.is_none());
         assert!(
-            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+            repo.claim(other_agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()
         );
         let cleanup = Uuid::new_v4();
         let work = repo
-            .claim(agent, &["docker"], cleanup)
+            .claim(agent, &["docker"], cleanup, false)
             .await
             .unwrap()
             .unwrap();
@@ -1207,7 +1241,7 @@ mod tests {
         assert_eq!(cleaned.pools[0].reserved, 0);
         assert!(!cleaned.pools[0].accepts_requests);
         assert!(
-            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+            repo.claim(other_agent, &["docker"], Uuid::new_v4(), false)
                 .await
                 .unwrap()
                 .is_none()
@@ -1221,6 +1255,7 @@ mod tests {
         let above_release = RuntimePoolLimits {
             max_active: 10,
             max_queued: 10,
+            warm_capacity: None,
         };
         set_limits(Some(above_release)).await.unwrap();
         let reopened = stats().await.unwrap();
@@ -1271,7 +1306,7 @@ mod tests {
         assert_eq!(other_stats.pools[0].reserved, 0);
         let failed_start = Uuid::new_v4();
         assert_eq!(
-            repo.claim(other_agent, &["docker"], failed_start)
+            repo.claim(other_agent, &["docker"], failed_start, false)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1288,7 +1323,7 @@ mod tests {
         .unwrap();
         let failed_cleanup = Uuid::new_v4();
         assert_eq!(
-            repo.claim(other_agent, &["docker"], failed_cleanup)
+            repo.claim(other_agent, &["docker"], failed_cleanup, false)
                 .await
                 .unwrap()
                 .unwrap()
