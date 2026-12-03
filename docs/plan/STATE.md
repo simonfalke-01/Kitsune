@@ -159,6 +159,10 @@ Updated: 2026-12-03 (Asia/Singapore)
 - PostgreSQL tests verify challenge stats across releases, event-wide pool
   counts, admission at the queue limit, and reservations held through expiry
   and cleanup. The CLI reads the same stats from both setup directories.
+- A live Docker rehearsal verified `kit orchestrate pool` from both setup
+  directories. A zero cap blocks admission and claims while preserving a
+  ready gateway and allowing cleanup. Resetting the cap resumes startup.
+  PostgreSQL and API tests cover release ceilings, audit, event scope, and CSRF.
 
 - A checksummed CLI archive used the saved platform URL from both generated
   directories. A local split-host rehearsal with PostgreSQL, Docker, Caddy,

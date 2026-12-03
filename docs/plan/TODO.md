@@ -331,6 +331,8 @@ or scaffolding alone.
       Compose tooling absent from the operator host.
 - [ ] Use `kit orchestrate` to configure instance quotas, warm capacity, and
       autoscaling limits, and to inspect runtime health, demand, and capacity.
+  - [x] Set, read, and reset audited event pool ceilings from either VPS. Enforce
+        the tighter limit at admission and claim while preserving cleanup.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.

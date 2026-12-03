@@ -255,7 +255,7 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
 #[test]
 fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     use std::{
-        io::{BufRead as _, BufReader},
+        io::{BufRead as _, BufReader, Read as _},
         net::TcpListener,
         os::unix::fs::PermissionsExt as _,
         time::Duration,
@@ -398,6 +398,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             "POST /api/v1/events/{event}/challenges/{challenge}/instances/{managed}/logs HTTP/1.1"
         );
         let shared = format!("/api/v1/events/{event}/challenges/{challenge}/shared-instance");
+        let pool = format!("/api/v1/events/{event}/runtime/pools/runner");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -450,6 +451,21 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "204 No Content",
                 String::new(),
             ),
+            (
+                format!("PUT {pool} HTTP/1.1"),
+                "200 OK",
+                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1}}"#.into(),
+            ),
+            (
+                format!("GET {pool} HTTP/1.1"),
+                "200 OK",
+                r#"{"pool_id":"runner","operator_limits":{"max_active":2,"max_queued":1}}"#.into(),
+            ),
+            (
+                format!("DELETE {pool} HTTP/1.1"),
+                "200 OK",
+                r#"{"pool_id":"runner","operator_limits":null}"#.into(),
+            ),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -461,6 +477,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             reader.read_line(&mut line).unwrap();
             assert_eq!(line.trim_end(), request);
             let mut authorized = false;
+            let mut length = 0;
             loop {
                 line.clear();
                 assert!(reader.read_line(&mut line).unwrap() > 0);
@@ -470,8 +487,17 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 authorized |= line
                     .trim_end()
                     .eq_ignore_ascii_case("authorization: Bearer fixture-token");
+                if let Some(value) = line.trim_end().strip_prefix("content-length: ") {
+                    length = value.parse::<usize>().unwrap();
+                }
             }
             assert!(authorized);
+            if request.starts_with("PUT ") {
+                let mut data = vec![0; length];
+                reader.read_exact(&mut data).unwrap();
+                let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
+                assert_eq!(json, serde_json::json!({"max_active":2, "max_queued":1}));
+            }
             write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
     });
@@ -575,6 +601,28 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         ])
         .arg(challenge.to_string());
     assert_eq!(with_token(entry), b"null\n");
+    for (directory, action) in [
+        (&instance.0, "set"),
+        (&publisher.0, "limits"),
+        (&commands.0, "reset"),
+    ] {
+        let mut entry = command();
+        entry.current_dir(directory).args([
+            "orchestrate",
+            "pool",
+            action,
+            "--event",
+            &event,
+            "--pool",
+            "runner",
+        ]);
+        if action == "set" {
+            entry.args(["--max-active", "2", "--max-queued", "1"]);
+        }
+        let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+        assert_eq!(response["pool_id"], "runner");
+        assert_eq!(response["operator_limits"].is_null(), action == "reset");
+    }
     api.join().unwrap();
 
     let systemctl = commands.0.join("systemctl");

@@ -269,9 +269,9 @@ impl RealtimeAudience {
             | DomainEvent::ScoreboardControlChanged { .. }
             | DomainEvent::KothTickCompleted { .. }
             | DomainEvent::AttackDefenseTickCompleted { .. } => "scoreboard_read",
-            DomainEvent::InstanceChanged { .. } | DomainEvent::FlagRotated { .. } => {
-                "instance_manage"
-            }
+            DomainEvent::InstanceChanged { .. }
+            | DomainEvent::FlagRotated { .. }
+            | DomainEvent::RuntimePoolLimitsChanged { .. } => "instance_manage",
             DomainEvent::AutomationActivated { .. } | DomainEvent::AutomationExecuted { .. } => {
                 "automation_manage"
             }

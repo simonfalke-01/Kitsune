@@ -1,6 +1,7 @@
 //! Run disposable previews of pinned challenge releases.
 
 pub(crate) mod build;
+pub(crate) mod pools;
 pub(crate) mod publisher;
 mod relay;
 pub(crate) mod runtime;
@@ -35,6 +36,26 @@ fn platform_origin(overridden: Option<&str>, directory: Option<&Path>) -> Result
     }
     config::default_origin()?
         .context("no platform URL found. Run kit config set-origin <url> or supply --api-origin")
+}
+
+#[derive(Debug, clap::Args)]
+struct EventTarget {
+    /// Use the platform URL saved in a specific platform or challenge host directory.
+    #[arg(long)]
+    directory: Option<PathBuf>,
+    /// Override the platform URL from the directory or kit config set-origin.
+    #[arg(long)]
+    api_origin: Option<String>,
+    /// Kitsune event UUID.
+    #[arg(long)]
+    event: Uuid,
+}
+
+impl EventTarget {
+    fn url(&self) -> Result<String> {
+        let origin = platform_origin(self.api_origin.as_deref(), self.directory.as_deref())?;
+        Ok(format!("{origin}/api/v1/events/{}", self.event))
+    }
 }
 
 pub(crate) async fn preview(

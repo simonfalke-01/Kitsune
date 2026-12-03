@@ -149,6 +149,11 @@ enum OrchestrateCommand {
         #[command(subcommand)]
         command: orchestrate::runtime::ChallengeCommand,
     },
+    /// Configure event pool ceilings. Pipe an event token with event_manage on stdin.
+    Pool {
+        #[command(subcommand)]
+        command: orchestrate::pools::PoolCommand,
+    },
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
         #[arg(long, default_value = ".")]
@@ -335,6 +340,7 @@ async fn main() -> Result<()> {
             OrchestrateCommand::Challenge { command } => {
                 orchestrate::runtime::challenge(command).await?;
             }
+            OrchestrateCommand::Pool { command } => orchestrate::pools::run(command).await?,
             OrchestrateCommand::Preview {
                 repository,
                 commit,

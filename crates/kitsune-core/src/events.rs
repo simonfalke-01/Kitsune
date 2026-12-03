@@ -9,6 +9,7 @@ use crate::{
         ChallengeId, EventId, FlowId, InstanceId, NotificationId, OrganizationId, SubmissionId,
         SurveyResponseId, TeamId, UserId, WriteupId,
     },
+    instances::RuntimePoolLimits,
     scoring::CompetitorId,
 };
 
@@ -199,6 +200,11 @@ pub enum DomainEvent {
     },
     /// Instance flag rotated; the secret value is never included.
     FlagRotated { instance_id: InstanceId, tick: u64 },
+    /// An event operator set or cleared live admission ceilings for a pool.
+    RuntimePoolLimitsChanged {
+        pool_id: String,
+        limits: Option<RuntimePoolLimits>,
+    },
     /// Automation version activated.
     AutomationActivated { flow_id: FlowId, version: u32 },
     /// Automation execution completed.
@@ -260,6 +266,7 @@ impl DomainEvent {
             Self::AttackDefenseTickCompleted { .. } => "attack_defense.tick.completed",
             Self::InstanceChanged { .. } => "instance.changed",
             Self::FlagRotated { .. } => "instance.flag_rotated",
+            Self::RuntimePoolLimitsChanged { .. } => "runtime.pool.limits.changed",
             Self::AutomationActivated { .. } => "automation.activated",
             Self::AutomationExecuted { .. } => "automation.executed",
             Self::ConfigurationChanged { .. } => "configuration.changed",

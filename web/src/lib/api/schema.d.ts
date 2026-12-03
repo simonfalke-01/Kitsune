@@ -1278,6 +1278,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/runtime/pools/{pool_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read live ceilings on a published pool. Requires event_manage. */
+        get: operations["get_runtime_pool_limits"];
+        /** Set live ceilings within the pool limits declared by each release. Requires event_manage. */
+        put: operations["set_runtime_pool_limits"];
+        post?: never;
+        /** Restore a pool's pinned release limits. Requires event_manage. */
+        delete: operations["reset_runtime_pool_limits"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/runtime/{instance_id}": {
         parameters: {
             query?: never;
@@ -2503,6 +2522,7 @@ export interface components {
              * @description Backlog allowance beyond free active slots.
              */
             max_queued: number;
+            operator_limits?: components["schemas"]["PoolLimits"] | null;
             provider: string;
             /**
              * Format: int64
@@ -2802,6 +2822,22 @@ export interface components {
         /** @description Permission available to custom roles. */
         PermissionResponse: {
             key: string;
+        };
+        PoolLimits: {
+            /**
+             * Format: int32
+             * @description Maximum occupied slots across all releases in the pool.
+             */
+            max_active: number;
+            /**
+             * Format: int32
+             * @description Maximum backlog beyond free slots at admission time.
+             */
+            max_queued: number;
+        };
+        PoolLimitsResponse: {
+            operator_limits?: components["schemas"]["PoolLimits"] | null;
+            pool_id: string;
         };
         /** @description Public team roster member. */
         ProfileMemberResponse: {
@@ -8893,6 +8929,148 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_runtime_pool_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolLimitsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_runtime_pool_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoolLimits"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolLimitsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reset_runtime_pool_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolLimitsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,6 +1,7 @@
 //! Participant and organizer instance operations and authenticated agent work.
 
 pub(crate) mod logs;
+pub(crate) mod pools;
 
 use axum::{
     Json,
@@ -108,6 +109,8 @@ pub struct ManagedPoolStatistics {
     max_active: u32,
     /// Backlog allowance beyond free active slots.
     max_queued: u32,
+    /// Live ceilings configured by the event operator, if any.
+    operator_limits: Option<pools::PoolLimits>,
     /// Capacity permits another request under these release limits.
     accepts_requests: bool,
 }
@@ -153,6 +156,7 @@ impl From<RuntimeStatistics> for ManagedStatisticsResponse {
                     queued: entry.queued,
                     max_active: entry.pool.max_active,
                     max_queued: entry.pool.max_queued,
+                    operator_limits: entry.operator_limits.map(Into::into),
                     accepts_requests: entry.accepts_requests,
                 })
                 .collect(),
@@ -731,6 +735,6 @@ async fn publish_change(state: &AppState, change: Option<EventEnvelope>) {
     if let Some(event) = change
         && let Err(error) = state.event_bus.publish(event).await
     {
-        tracing::warn!(%error, "Instance state committed before realtime delivery failed");
+        tracing::warn!(%error, "Runtime state committed before realtime delivery failed");
     }
 }

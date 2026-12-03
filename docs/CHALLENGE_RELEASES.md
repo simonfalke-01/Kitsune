@@ -431,6 +431,31 @@ release. It can be true while the challenge host is offline. Use
 `kit orchestrate doctor` from the agent directory to check the provider
 connection. The [API reference](API_ENDPOINTS.md) covers these operations.
 
+## Set live pool limits
+
+Publish a managed release with a named pool in `event.yml`. Use a token scoped
+to the event with `event_manage`. From either initialized VPS, set the cap on
+occupied slots and the backlog beyond free slots. See the current occupancy and
+effective limits with `kit orchestrate challenge stats` and an `instance_manage`
+token, or open **Event pool capacity** in the challenge admin view.
+
+```sh
+kit orchestrate pool set --event "$event_id" --pool compose-east \
+  --max-active 4 --max-queued 8 < "$event_token_file"
+kit orchestrate pool limits --event "$event_id" --pool compose-east \
+  < "$event_token_file"
+kit orchestrate pool reset --event "$event_id" --pool compose-east \
+  < "$event_token_file"
+```
+
+Each release uses the lower of its pinned limits and the live limits for the
+pool. Until you reset the live settings, they also apply to new releases that
+use the same pool ID. Set both limits to zero to pause admission and startup.
+Already admitted work keeps its reservation or queue entry until its normal
+lifecycle ends. Agents can still clean up workloads and resume provisioning they
+already claimed. Reset the limits before queued requests expire to let agents
+claim them again.
+
 ## Read instance logs
 
 In **Admin → Challenges → Instances**, select **Logs** next to an assigned
@@ -709,7 +734,8 @@ Each pool requires a unique `id`, a `provider` (`docker`, `podman`,
 `max_active` and `max_queued` values that fit in 32 bits. An enabled pool
 needs `max_active >= 1`. `warm_capacity` defaults to `0` and cannot exceed
 `max_active`. The CLI uses compatible enabled pools for validation. These
-capacities declare runtime policy.
+capacities declare the release policy. Operators can
+[set lower live limits](#set-live-pool-limits) through the CLI.
 
 ```yaml
 version: 1

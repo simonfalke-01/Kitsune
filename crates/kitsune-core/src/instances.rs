@@ -42,6 +42,14 @@ pub struct RuntimePool {
     pub warm_capacity: u32,
 }
 
+/// An event operator's ceilings on admission and startup for a named pool.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimePoolLimits {
+    pub max_active: u32,
+    pub max_queued: u32,
+}
+
 /// Provider-independent lifecycle for a challenge instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

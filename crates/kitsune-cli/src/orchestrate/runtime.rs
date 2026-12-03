@@ -2,10 +2,7 @@
 
 pub(super) mod logs;
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use kitsune_orchestrator::release::{ComposePreview, Provider};
@@ -18,7 +15,7 @@ use uuid::Uuid;
 use crate::{instance, source};
 
 use super::{
-    PreviewStack, checked_response, platform_origin, print_release,
+    EventTarget, PreviewStack, checked_response, print_release,
     publisher::{Connection, PublisherOptions},
 };
 
@@ -74,14 +71,8 @@ pub(crate) enum ChallengeCommand {
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct InstanceTarget {
-    /// Use the platform URL saved in a specific platform or challenge host directory.
-    #[arg(long)]
-    directory: Option<PathBuf>,
-    /// Override the platform URL from the directory or kit config set-origin.
-    #[arg(long)]
-    api_origin: Option<String>,
-    #[arg(long)]
-    event: Uuid,
+    #[command(flatten)]
+    target: EventTarget,
     /// Challenge UUID in the Kitsune event catalogue.
     #[arg(long)]
     challenge: Uuid,
@@ -115,10 +106,10 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
 
 impl InstanceTarget {
     fn challenge_url(&self) -> Result<String> {
-        let origin = platform_origin(self.api_origin.as_deref(), self.directory.as_deref())?;
         Ok(format!(
-            "{origin}/api/v1/events/{}/challenges/{}",
-            self.event, self.challenge
+            "{}/challenges/{}",
+            self.target.url()?,
+            self.challenge
         ))
     }
 

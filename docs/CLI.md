@@ -70,6 +70,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate challenge logs`                   | Capture recent logs for a managed instance on its assigned challenge host. Reads an event token with `instance_manage` from standard input            |
 | `kit orchestrate challenge start`                  | Start a shared stack from the challenge's current release. Reads an event token with `instance_manage` from standard input                           |
 | `kit orchestrate challenge stop`                   | Stop the shared stack, or pass `--instance` to stop a single private lease. Reads an event token with `instance_manage` from standard input           |
+| `kit orchestrate pool limits`, `set`, `reset`      | Read, set, or clear live ceilings on occupied slots and queued requests. Reads an event token with `event_manage` from standard input                |
 | `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 ### Choose the platform URL
@@ -84,7 +85,7 @@ The CLI saves `api_origin` in `~/.config/kitsune/kit.toml`. If you set
 `XDG_CONFIG_HOME` to an absolute path, it uses `$XDG_CONFIG_HOME/kitsune/kit.toml`.
 Commands still read their API tokens separately.
 
-`kit orchestrate init`, `kit orchestrate instance`, and `kit orchestrate challenge`
+`kit orchestrate init`, `instance`, `challenge`, and `pool`
 use the URL from the current Kitsune directory when one exists, then fall back
 to the user default. For runtime commands, use `--directory` to select an
 initialized directory explicitly. Use `--api-origin` for an explicit override.

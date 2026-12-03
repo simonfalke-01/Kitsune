@@ -2220,6 +2220,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "operator_limits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PoolLimits",
+                "description": "Live ceilings configured by the event operator, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provider": {
             "type": "string"
           },
@@ -2923,6 +2934,50 @@
         },
         "required": [
           "key"
+        ],
+        "type": "object"
+      },
+      "PoolLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_active": {
+            "description": "Maximum occupied slots across all releases in the pool.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_queued": {
+            "description": "Maximum backlog beyond free slots at admission time.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_active",
+          "max_queued"
+        ],
+        "type": "object"
+      },
+      "PoolLimitsResponse": {
+        "properties": {
+          "operator_limits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PoolLimits",
+                "description": "Null when each release's declared limits apply."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool_id"
         ],
         "type": "object"
       },
@@ -11795,6 +11850,210 @@
             }
           }
         },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/pools/{pool_id}": {
+      "delete": {
+        "operationId": "reset_runtime_pool_limits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolLimitsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Restore a pool's pinned release limits. Requires event_manage.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "get": {
+        "operationId": "get_runtime_pool_limits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolLimitsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read live ceilings on a published pool. Requires event_manage.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "put": {
+        "operationId": "set_runtime_pool_limits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolLimitsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set live ceilings within the pool limits declared by each release. Requires event_manage.",
         "tags": [
           "challenges"
         ]

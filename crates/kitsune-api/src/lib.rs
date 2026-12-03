@@ -271,6 +271,9 @@ pub struct ReadinessResponse {
         runtime::stop,
         runtime::inventory,
         runtime::statistics,
+        runtime::pools::get,
+        runtime::pools::set,
+        runtime::pools::reset,
         runtime::stop_managed,
         runtime::start_shared,
         runtime::stop_shared,
@@ -457,6 +460,8 @@ pub struct ReadinessResponse {
         runtime::ManagedRuntimeCounts,
         runtime::ManagedPoolStatistics,
         runtime::ManagedStatisticsResponse,
+        runtime::pools::PoolLimits,
+        runtime::pools::PoolLimitsResponse,
         runtime::logs::RuntimeLogsResponse,
         runtime::logs::RuntimeLogsClaimRequest,
         runtime::logs::RuntimeLogsClaimResponse,
@@ -831,6 +836,13 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats",
             get(runtime::statistics),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/pools/{pool_id}",
+            get(runtime::pools::get)
+                .put(runtime::pools::set)
+                .delete(runtime::pools::reset)
+                .layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}",
@@ -1227,6 +1239,80 @@ mod tests {
         .await;
         assert_eq!(catalog.as_array().unwrap().len(), 1);
         assert_eq!(catalog[0]["state"], "draft");
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn live_pool_limits_require_an_event_manager_and_a_published_pool(pool: PgPool) {
+        let app = router(test_state(pool.clone()));
+        let admin = setup_test_admin(
+            &app,
+            "Pool limits",
+            "pool-limits",
+            "Organizer",
+            "admin@pools.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Pools", "pools").await;
+        let event = event["id"].as_str().unwrap();
+        sqlx::query(
+            "INSERT INTO managed_challenge_releases (id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact)
+             VALUES ($1,$2,'gateway',repeat('a',40),repeat('b',64),$3)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(event.parse::<Uuid>().unwrap())
+        .bind(serde_json::json!({"pools":[{"id":"runner","provider":"docker","enabled":true,"max_active":4,"max_queued":4}]}))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let path = format!("/api/v1/events/{event}/runtime/pools/runner");
+        let limits = serde_json::json!({"max_active":2,"max_queued":1});
+        let build = |method: &str, path: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+        };
+        let original = authorized_json_request(&app, "GET", &path, &admin, None).await;
+        assert!(original["operator_limits"].is_null());
+        let without_csrf = build("PUT", &path)
+            .header(header::COOKIE, &admin.cookies)
+            .body(Body::from(limits.to_string()))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(without_csrf).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        for (scopes, expected) in [
+            (vec!["instance_manage"], StatusCode::FORBIDDEN),
+            (vec!["event_manage"], StatusCode::OK),
+        ] {
+            let token = authorized_json_request(&app, "POST", "/api/v1/auth/tokens", &admin, Some(serde_json::json!({
+                "name":"Pool verification", "scopes":scopes, "event_ids":[event], "expires_in_days":1
+            }))).await;
+            let token = token["token"].as_str().unwrap();
+            let request = build("PUT", &path)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::from(limits.to_string()))
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                assert_eq!(response_json(response).await["operator_limits"], limits);
+            }
+        }
+        let unknown = build("PUT", &format!("{path}-missing"))
+            .header(header::COOKIE, &admin.cookies)
+            .header("x-csrf-token", &admin.csrf)
+            .body(Body::from(limits.to_string()))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(unknown).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        let saved = authorized_json_request(&app, "GET", &path, &admin, None).await;
+        assert_eq!(saved["operator_limits"], limits);
+        let reset = authorized_json_request(&app, "DELETE", &path, &admin, None).await;
+        assert!(reset["operator_limits"].is_null());
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

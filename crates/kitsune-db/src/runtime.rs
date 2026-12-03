@@ -1,17 +1,16 @@
 //! Durable admission and provider work for managed challenge instances.
 
 mod logs;
+mod pools;
 mod shared;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
-
-use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
     events::DomainEvent,
     identity::{ChallengeId, EventId, InstanceId, OrganizationId, UserId},
-    instances::{Provider, RuntimePool},
+    instances::{Provider, RuntimePool, RuntimePoolLimits},
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -91,24 +90,9 @@ pub struct RuntimeCounts {
     pub expired: i64,
 }
 
-#[derive(Debug, Default)]
-struct PoolUsage {
-    reserved: i64,
-    queued: i64,
-}
-
-impl PoolUsage {
-    fn available_slots(&self, pool: &RuntimePool) -> i64 {
-        (i64::from(pool.max_active) - self.reserved).max(0)
-    }
-
-    fn accepts_requests(&self, pool: &RuntimePool) -> bool {
-        pool.enabled && self.queued < self.available_slots(pool) + i64::from(pool.max_queued)
-    }
-}
-
 pub struct RuntimePoolStatistics {
     pub pool: RuntimePool,
+    pub operator_limits: Option<RuntimePoolLimits>,
     pub reserved: i64,
     pub queued: i64,
     pub accepts_requests: bool,
@@ -281,7 +265,7 @@ impl<'a> RuntimeRepository<'a> {
                 "This workload is outside its on-demand release window.".into(),
             ));
         }
-        let pool = choose_pool(&mut tx, player.event, &policy).await?;
+        let pool = pools::choose_pool(&mut tx, player.event, &policy).await?;
         let expires = policy.retires_at.map_or(now + Duration::hours(1), |end| {
             end.min(now + Duration::hours(1))
         });
@@ -436,27 +420,7 @@ impl<'a> RuntimeRepository<'a> {
         let (release_id, delivery, pools) = if let Some(release) = release {
             let policy: ReleasePolicy =
                 serde_json::from_value(release.artifact.0).map_err(unavailable)?;
-            let compatible = policy
-                .pools
-                .into_iter()
-                .filter(|pool| pool.provider == policy.provider);
-            let ids = compatible
-                .clone()
-                .map(|pool| pool.id.clone())
-                .collect::<Vec<_>>();
-            let mut usage = pool_usage(&mut tx, event, &ids).await?;
-            let pools = compatible
-                .map(|pool| {
-                    let usage = usage.remove(&pool.id).unwrap_or_default();
-                    let accepts_requests = usage.accepts_requests(&pool);
-                    RuntimePoolStatistics {
-                        pool,
-                        reserved: usage.reserved,
-                        queued: usage.queued,
-                        accepts_requests,
-                    }
-                })
-                .collect();
+            let pools = pools::statistics(&mut tx, event, &policy).await?;
             (Some(release.id), Some(policy.delivery), pools)
         } else {
             (None, None, Vec::new())
@@ -557,14 +521,18 @@ impl<'a> RuntimeRepository<'a> {
         let work = sqlx::query_as::<_, RuntimeWork>(
             "WITH candidate AS (
                 SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
+                LEFT JOIN runtime_pool_limits limits ON limits.event_id = i.event_id AND limits.pool_id = i.pool_id
                 WHERE i.event_id = $1 AND i.orchestrator = ANY($2)
                   AND (i.runtime_claim_until IS NULL OR i.runtime_claim_until <= $4)
                   AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3)
                     OR (i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
                         SELECT count(*) FROM instances active WHERE active.event_id = i.event_id AND active.pool_id = i.pool_id
+                          AND active.release_id IS NOT NULL
                           AND active.state IN ('provisioning','ready','unhealthy','stopping')) < (
-                        SELECT (pool->>'max_active')::bigint FROM jsonb_array_elements(r.artifact->'pools') pool
-                          WHERE pool->>'id' = i.pool_id)))
+                        SELECT LEAST((pool->>'max_active')::bigint, limits.max_active)
+                        FROM jsonb_array_elements(r.artifact->'pools') pool
+                          WHERE pool->>'id' = i.pool_id AND pool->>'provider' = i.orchestrator
+                            AND (pool->>'enabled')::boolean)))
                 ORDER BY CASE i.state WHEN 'stopping' THEN 0 WHEN 'provisioning' THEN 1 ELSE 2 END, i.created_at, i.id
                 LIMIT 1 FOR UPDATE OF i SKIP LOCKED
              ) UPDATE instances i SET runtime_agent_id = $3, runtime_claim_token = $5,
@@ -705,38 +673,6 @@ async fn player_instance(
         .fetch_optional(&mut **tx).await.map_err(unavailable)
 }
 
-async fn choose_pool(
-    tx: &mut Transaction<'_, Postgres>,
-    event: EventId,
-    policy: &ReleasePolicy,
-) -> DomainResult<String> {
-    let compatible = policy
-        .pools
-        .iter()
-        .filter(|pool| pool.enabled && pool.provider == policy.provider);
-    let ids = compatible
-        .clone()
-        .map(|pool| pool.id.clone())
-        .collect::<Vec<_>>();
-    let mut usage = pool_usage(tx, event, &ids).await?;
-    compatible
-        .filter_map(|pool| {
-            let usage = usage.remove(&pool.id).unwrap_or_default();
-            usage.accepts_requests(pool).then(|| {
-                (
-                    usage.queued >= usage.available_slots(pool),
-                    usage.reserved + usage.queued,
-                    &pool.id,
-                )
-            })
-        })
-        .min()
-        .map(|(_, _, pool)| pool.clone())
-        .ok_or_else(|| {
-            DomainError::LimitExceeded("All compatible runtime pools are at capacity.".into())
-        })
-}
-
 async fn catalogue_source(
     connection: &mut PgConnection,
     organization: OrganizationId,
@@ -755,29 +691,6 @@ async fn catalogue_source(
     .await
     .map_err(unavailable)?
     .ok_or(DomainError::NotFound)
-}
-
-async fn pool_usage(
-    connection: &mut PgConnection,
-    event: EventId,
-    ids: &[String],
-) -> DomainResult<HashMap<String, PoolUsage>> {
-    let usage = sqlx::query_as::<_, (String, i64, i64)>(
-        "SELECT pool_id, count(*) FILTER (WHERE state <> 'requested') AS reserved,
-                count(*) FILTER (WHERE state = 'requested') AS queued
-         FROM instances WHERE event_id = $1 AND pool_id = ANY($2) AND release_id IS NOT NULL
-           AND state IN ('requested','provisioning','ready','unhealthy','stopping')
-         GROUP BY pool_id",
-    )
-    .bind(event.0)
-    .bind(ids)
-    .fetch_all(connection)
-    .await
-    .map_err(unavailable)?;
-    Ok(usage
-        .into_iter()
-        .map(|(id, reserved, queued)| (id, PoolUsage { reserved, queued }))
-        .collect())
 }
 
 async fn stop_instances(
@@ -901,6 +814,19 @@ mod tests {
             user,
         };
         let repo = RuntimeRepository::new(&pool);
+        let set_limits =
+            |limits| repo.set_pool_limits(organization, event, owner, "runner", limits);
+        let paused = RuntimePoolLimits {
+            max_active: 0,
+            max_queued: 0,
+        };
+        assert!(set_limits(Some(paused)).await.unwrap().is_some());
+        assert!(set_limits(Some(paused)).await.unwrap().is_none());
+        assert!(matches!(
+            repo.request(player(user)).await,
+            Err(DomainError::LimitExceeded(_))
+        ));
+        assert!(set_limits(None).await.unwrap().is_some());
         let (one, two) = tokio::join!(repo.request(player(user)), repo.request(player(teammate)));
         let one = one.unwrap().instance;
         assert_eq!(one.id, two.unwrap().instance.id);
@@ -1182,10 +1108,13 @@ mod tests {
         assert_eq!(count, 1);
         let stopped = repo.current(player(teammate)).await.unwrap().unwrap();
         assert_eq!(stopped.state, "stopping");
+        assert!(set_limits(Some(paused)).await.unwrap().is_some());
         let stopping = stats().await.unwrap();
         assert_eq!(stopping.instances.stopping, 1);
         assert_eq!(stopping.instances.ready, 0);
         assert_eq!(stopping.pools[0].reserved, 1);
+        assert_eq!(stopping.pools[0].pool.max_active, 0);
+        assert_eq!(stopping.pools[0].operator_limits, Some(paused));
         assert!(!stopping.pools[0].accepts_requests);
         let pressure = repo.pressure().await.unwrap().pop().unwrap();
         assert_eq!(pressure.reserved, 1);
@@ -1230,7 +1159,35 @@ mod tests {
             }
         );
         assert_eq!(cleaned.pools[0].reserved, 0);
-        assert!(cleaned.pools[0].accepts_requests);
+        assert!(!cleaned.pools[0].accepts_requests);
+        assert!(
+            repo.claim(other_agent, &["docker"], Uuid::new_v4())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            repo.pool_limits(organization, event, "runner")
+                .await
+                .unwrap(),
+            Some(paused)
+        );
+        let above_release = RuntimePoolLimits {
+            max_active: 10,
+            max_queued: 10,
+        };
+        set_limits(Some(above_release)).await.unwrap();
+        let reopened = stats().await.unwrap();
+        assert_eq!(reopened.pools[0].pool.max_active, 1);
+        assert_eq!(reopened.pools[0].pool.max_queued, 1);
+        assert_eq!(reopened.pools[0].operator_limits, Some(above_release));
+        assert!(reopened.pools[0].accepts_requests);
+        assert!(set_limits(None).await.unwrap().is_some());
+        assert!(set_limits(None).await.unwrap().is_none());
+        let changes: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM audit_log WHERE event_id = $1 AND resource_type = 'runtime_pool' AND resource_id = 'runner'",
+        ).bind(event.0).fetch_all(&pool).await.unwrap();
+        assert_eq!(changes, vec!["runtime.pool.limits.update"; 5]);
         let pressure = repo.pressure().await.unwrap().pop().unwrap();
         assert_eq!(pressure.reserved, 0);
         assert_eq!(pressure.stopping, 0);

@@ -2,8 +2,8 @@
 
 use super::{
     ReleasePolicy, RuntimeAgent, RuntimeInstance, RuntimeMutation, RuntimeRepository,
-    catalogue_source, choose_pool, current_release, record_change, require_event, stop_instances,
-    unavailable,
+    catalogue_source, current_release, pools::choose_pool, record_change, require_event,
+    stop_instances, unavailable,
 };
 use chrono::{DateTime, Utc};
 use kitsune_core::{
