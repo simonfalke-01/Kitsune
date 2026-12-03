@@ -34,8 +34,7 @@ fn platform_origin(overridden: Option<&str>, directory: Option<&Path>) -> Result
     {
         return config::api_origin(&instance::public_origin(target)?);
     }
-    config::default_origin()?
-        .context("no platform URL found. Run kit config set-origin <url> or supply --api-origin")
+    config::default_origin()?.context("no platform URL found. Run kit config set-origin <url>")
 }
 
 #[derive(Debug, clap::Args)]
@@ -43,7 +42,7 @@ struct EventTarget {
     /// Use the platform URL saved in a specific platform or challenge host directory.
     #[arg(long)]
     directory: Option<PathBuf>,
-    /// Override the platform URL from the directory or kit config set-origin.
+    /// Override the saved platform URL for this command.
     #[arg(long)]
     api_origin: Option<String>,
     /// Kitsune event UUID.

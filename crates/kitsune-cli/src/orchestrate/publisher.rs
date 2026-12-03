@@ -46,7 +46,7 @@ pub(crate) struct PublisherOptions {
 pub(crate) struct InitOptions {
     /// New directory on the challenge host.
     directory: PathBuf,
-    /// Override the platform URL for this agent.
+    /// Override the saved platform URL when initializing this agent.
     #[arg(long)]
     api_origin: Option<String>,
     #[arg(long)]

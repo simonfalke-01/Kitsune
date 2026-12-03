@@ -82,16 +82,20 @@ Run this once on a workstation or before initializing a challenge host.
 kit config set-origin https://ctf.example.org
 ```
 
-The CLI saves `api_origin` in `~/.config/kitsune/kit.toml`. If you set
-`XDG_CONFIG_HOME` to an absolute path, it uses `$XDG_CONFIG_HOME/kitsune/kit.toml`.
-Commands still read their API tokens separately.
+This writes `~/.config/kitsune/kit.toml` or `$XDG_CONFIG_HOME/kitsune/kit.toml`
+when `XDG_CONFIG_HOME` is absolute. The file stores the URL. Commands read
+their API tokens separately.
 
-`kit orchestrate init`, `instance`, `challenge`, and `pool`
-use the URL from the current Kitsune directory when one exists, then fall back
-to the user default. For runtime commands, use `--directory` to select an
-initialized directory explicitly. Use `--api-origin` for an explicit override.
-Agent initialization copies the selected URL into the agent directory for
-its service to use at startup.
+```toml
+api_origin = "https://ctf.example.org"
+```
+
+`kit orchestrate init`, `instance`, `challenge`, and `pool` read the URL from
+the current initialized Kitsune directory first, then from the user config.
+Runtime commands also accept `--directory` to select another initialized
+directory. Agent initialization saves the resolved URL in the new directory
+for the resident service. Use `--api-origin` only when you want to override
+the saved URL for a command.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.
