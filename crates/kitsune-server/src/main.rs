@@ -205,7 +205,7 @@ async fn main() -> Result<()> {
     let saml = SamlService::new(saml_credentials, config.saml_trusted_origins.clone())
         .context("SAML service-provider configuration")?;
     let mut state = AppState::new(
-        store,
+        store.clone(),
         auth_repository,
         auth,
         tokens,
@@ -240,7 +240,7 @@ async fn main() -> Result<()> {
         .with_context(|| format!("bind {}", config.listen))?;
     let metrics = match config.metrics_listen {
         Some(address) => {
-            let (recorder, server) = telemetry::start(address).await?;
+            let (recorder, server) = telemetry::start(address, store).await?;
             state = state.with_metrics(recorder);
             Some(server)
         }

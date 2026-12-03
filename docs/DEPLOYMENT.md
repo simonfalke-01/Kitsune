@@ -270,7 +270,15 @@ or yield. Verify browser delivery separately when measuring user-visible lag.
 | API p99 by read or write | `histogram_quantile(0.99, sum by (le, kind) (rate(kitsune_http_response_seconds_bucket[5m])))` |
 | Request errors by route | `sum by (route) (rate(kitsune_http_requests_total{status="5xx"}[5m]))` |
 | Open realtime subscriptions | `sum by (transport) (kitsune_realtime_connections)` |
+| Managed workloads waiting for a claim | `kitsune_runtime_queued_instances` |
+| Occupied workload slots | `kitsune_runtime_reserved_instances` |
+| Workloads awaiting cleanup | `kitsune_runtime_stopping_instances` |
 | Server dispatch p99 by transport | `histogram_quantile(0.99, sum by (le, transport) (rate(kitsune_realtime_dispatch_seconds_bucket[5m])))` |
+
+The runtime gauges group persisted counts by provider across the installation.
+Reservations include resources awaiting cleanup. Check
+`kitsune_runtime_metrics_available` for a successful database snapshot. For
+scoped event-pool occupancy, use `kit orchestrate challenge stats`.
 | Submitted answers by outcome | `sum by (outcome) (rate(kitsune_submissions_total[5m]))` |
 
 OpenTelemetry and Grafana provisioning are tracked in milestone 05.

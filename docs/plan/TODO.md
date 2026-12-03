@@ -256,6 +256,8 @@ or scaffolding alone.
 
 - [ ] Expose bounded Prometheus metrics without tenant-cardinality leaks.
   - [x] Ship opt-in API request, realtime stream, and submission metrics.
+  - [x] Expose aggregate managed runtime demand, reservations, and cleanup
+        through the private Prometheus listener using bounded provider labels.
   - [ ] Instrument game ticks, automation, and orchestration as their runtime
         workers become available.
 - [ ] Export traces and logs through configurable OpenTelemetry endpoints while

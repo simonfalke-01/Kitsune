@@ -132,6 +132,11 @@ Updated: 2026-12-03 (Asia/Singapore)
 
 ## Verified
 
+- The private Prometheus listener exposes queued, reserved, and stopping
+  workloads with fixed provider labels. When PostgreSQL is unreachable,
+  the listener still serves API metrics and reports the runtime snapshot
+  as unavailable.
+
 - The Docker agent returned stdout and stderr through the checksummed CLI
   from both setup directories and through the organizer log viewer. Tests
   cover request scope, assignment, flag redaction, audit metadata, and

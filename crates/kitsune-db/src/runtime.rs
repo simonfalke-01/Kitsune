@@ -118,6 +118,16 @@ pub struct RuntimeStatistics {
     pub pools: Vec<RuntimePoolStatistics>,
 }
 
+/// Managed workload counts across the installation. Provider names are bounded
+/// by the runtime provider catalogue before they reach telemetry.
+#[derive(sqlx::FromRow)]
+pub struct RuntimePressure {
+    pub provider: String,
+    pub queued: i64,
+    pub reserved: i64,
+    pub stopping: i64,
+}
+
 #[derive(sqlx::FromRow)]
 pub struct RuntimeWork {
     pub id: Uuid,
@@ -162,6 +172,26 @@ pub struct RuntimeRepository<'a>(&'a PgPool);
 impl<'a> RuntimeRepository<'a> {
     pub const fn new(pool: &'a PgPool) -> Self {
         Self(pool)
+    }
+
+    /// Report persisted demand and capacity still occupied, including cleanup.
+    pub async fn pressure(&self) -> DomainResult<Vec<RuntimePressure>> {
+        sqlx::query_as(
+            "SELECT i.orchestrator AS provider,
+                    count(*) FILTER (WHERE i.state = 'requested'
+                      AND i.expires_at > statement_timestamp()
+                      AND e.state NOT IN ('ended','archived')
+                      AND (e.ends_at IS NULL OR e.ends_at > statement_timestamp())) AS queued,
+                    count(*) FILTER (WHERE i.state <> 'requested') AS reserved,
+                    count(*) FILTER (WHERE i.state = 'stopping') AS stopping
+             FROM instances i JOIN events e ON e.id = i.event_id
+             WHERE i.release_id IS NOT NULL AND i.orchestrator IN ('docker','podman','kubernetes','nomad')
+               AND i.state IN ('requested','provisioning','ready','unhealthy','stopping')
+             GROUP BY i.orchestrator",
+        )
+        .fetch_all(self.0)
+        .await
+        .map_err(unavailable)
     }
 
     /// Resolve the declared service for the current scoring identity. Clients never choose an upstream.
@@ -1017,6 +1047,12 @@ mod tests {
         assert_eq!(running.pools[0].reserved, 1);
         assert_eq!(running.pools[0].queued, 1);
         assert!(!running.pools[0].accepts_requests);
+        let pressure = repo.pressure().await.unwrap();
+        assert_eq!(pressure.len(), 1);
+        assert_eq!(pressure[0].provider, "docker");
+        assert_eq!(pressure[0].queued, 1);
+        assert_eq!(pressure[0].reserved, 1);
+        assert_eq!(pressure[0].stopping, 0);
         sqlx::query("UPDATE instances SET expires_at = now() - interval '1 second' WHERE id = $1")
             .bind(one.id)
             .execute(&pool)
@@ -1081,6 +1117,9 @@ mod tests {
         assert_eq!(stopping.instances.ready, 0);
         assert_eq!(stopping.pools[0].reserved, 1);
         assert!(!stopping.pools[0].accepts_requests);
+        let pressure = repo.pressure().await.unwrap().pop().unwrap();
+        assert_eq!(pressure.reserved, 1);
+        assert_eq!(pressure.stopping, 1);
         assert!(matches!(
             repo.relay_target(player(user)).await,
             Err(DomainError::NotFound)
@@ -1122,6 +1161,9 @@ mod tests {
         );
         assert_eq!(cleaned.pools[0].reserved, 0);
         assert!(cleaned.pools[0].accepts_requests);
+        let pressure = repo.pressure().await.unwrap().pop().unwrap();
+        assert_eq!(pressure.reserved, 0);
+        assert_eq!(pressure.stopping, 0);
 
         // A second challenge sharing the same pool should see its own zero activity
         // and the existing reservation demand from this event.

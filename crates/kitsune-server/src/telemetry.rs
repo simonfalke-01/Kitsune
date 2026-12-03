@@ -1,7 +1,12 @@
-use std::{net::SocketAddr, time::Duration};
+use std::{fmt::Write as _, net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result};
 use axum::{Router, extract::State, http::header, routing::get};
+use kitsune_core::instances::Provider;
+use kitsune_db::{
+    PostgresStore,
+    runtime::{RuntimePressure, RuntimeRepository},
+};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle, PrometheusRecorder};
 use tokio::{net::TcpListener, task::JoinHandle};
 
@@ -9,7 +14,16 @@ const BUCKETS_SECONDS: &[f64] = &[
     0.005, 0.010, 0.025, 0.050, 0.075, 0.100, 0.150, 0.250, 0.500, 0.750, 1.0, 2.5, 5.0, 10.0,
 ];
 
-pub(crate) async fn start(address: SocketAddr) -> Result<(PrometheusRecorder, JoinHandle<()>)> {
+#[derive(Clone)]
+struct Metrics {
+    handle: PrometheusHandle,
+    store: PostgresStore,
+}
+
+pub(crate) async fn start(
+    address: SocketAddr,
+    store: PostgresStore,
+) -> Result<(PrometheusRecorder, JoinHandle<()>)> {
     let listener = TcpListener::bind(address)
         .await
         .with_context(|| format!("bind Prometheus listener at {address}"))?;
@@ -19,7 +33,10 @@ pub(crate) async fn start(address: SocketAddr) -> Result<(PrometheusRecorder, Jo
     let handle = recorder.handle();
     let router = Router::new()
         .route("/metrics", get(scrape))
-        .with_state(handle.clone());
+        .with_state(Metrics {
+            handle: handle.clone(),
+            store,
+        });
     tracing::info!(address = %listener.local_addr()?, "Prometheus listener is ready");
     let server = tokio::spawn(async move {
         tokio::select! {
@@ -34,7 +51,20 @@ pub(crate) async fn start(address: SocketAddr) -> Result<(PrometheusRecorder, Jo
     Ok((recorder, server))
 }
 
-async fn scrape(State(handle): State<PrometheusHandle>) -> impl axum::response::IntoResponse {
+async fn scrape(State(metrics): State<Metrics>) -> impl axum::response::IntoResponse {
+    let mut output = metrics.handle.render();
+    let runtime = RuntimeRepository::new(metrics.store.pool());
+    let pressure = tokio::time::timeout(Duration::from_secs(2), runtime.pressure()).await;
+    let available = if let Ok(Ok(pressure)) = pressure {
+        append_runtime_pressure(&mut output, &pressure);
+        1
+    } else {
+        0
+    };
+    output.push_str("# HELP kitsune_runtime_metrics_available Whether PostgreSQL returned a runtime snapshot.\n");
+    output.push_str("# TYPE kitsune_runtime_metrics_available gauge\n");
+    writeln!(output, "kitsune_runtime_metrics_available {available}")
+        .expect("write runtime metrics");
     (
         [
             (
@@ -43,8 +73,49 @@ async fn scrape(State(handle): State<PrometheusHandle>) -> impl axum::response::
             ),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        handle.render(),
+        output,
     )
+}
+
+fn append_runtime_pressure(output: &mut String, pressure: &[RuntimePressure]) {
+    type Gauge = (&'static str, &'static str, fn(&RuntimePressure) -> i64);
+    let providers = [
+        Provider::Docker,
+        Provider::Podman,
+        Provider::Kubernetes,
+        Provider::Nomad,
+    ];
+    let gauges: [Gauge; 3] = [
+        (
+            "queued",
+            "Unexpired managed requests awaiting a provider claim.",
+            |row| row.queued,
+        ),
+        (
+            "reserved",
+            "Managed instances occupying capacity until cleanup completes.",
+            |row| row.reserved,
+        ),
+        (
+            "stopping",
+            "Managed instances awaiting provider cleanup.",
+            |row| row.stopping,
+        ),
+    ];
+    for (metric, help, value) in gauges {
+        let name = format!("kitsune_runtime_{metric}_instances");
+        writeln!(output, "# HELP {name} {help}\n# TYPE {name} gauge")
+            .expect("write runtime metrics");
+        for provider in providers {
+            let provider = provider.as_str();
+            let count = pressure
+                .iter()
+                .find(|row| row.provider == provider)
+                .map_or(0, value);
+            writeln!(output, "{name}{{provider=\"{provider}\"}} {count}")
+                .expect("write runtime metrics");
+        }
+    }
 }
 
 async fn aggregate_histograms(handle: PrometheusHandle) {
