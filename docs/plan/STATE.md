@@ -15,8 +15,8 @@ Updated: 2026-12-03 (Asia/Singapore)
   Both show challenge lifecycle counts and event-wide release pool occupancy
   and can request recent logs from the assigned Compose agent. Both can start
   and stop a shared Compose stack from its pinned release. Direct browser
-  routing, scheduled shared startup and cutover, and native provider
-  connections remain open.
+  routing and native provider connections remain open. Shared releases now
+  stage ahead of opening and replace the serving release after readiness.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -127,11 +127,17 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add scheduled shared startup, cutover, and
+- Next for challenge deployment: add replica controls, autoscaling, and
   provider resource usage. The cross-route responsive and accessibility audit
   also remains open.
 
 ## Verified
+
+- A Docker rehearsal connected to the scheduled shared gateway through the
+  CLI after opening. The old gateway continued serving while the replacement
+  was ready but staged. The relay switched to the replacement after opening,
+  the agent removed the outgoing project, and stopping kept startup paused.
+  PostgreSQL tests also cover a failed replacement retaining the old route.
 
 - A pinned Git release started a shared Compose stack through the installed
   CLI and the organizer web view. Two registered players received distinct

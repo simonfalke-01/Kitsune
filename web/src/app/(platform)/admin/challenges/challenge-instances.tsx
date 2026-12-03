@@ -122,18 +122,20 @@ function StopInstance({
   id,
   owner,
   target,
-  onStopped
+  onStopped,
+  pauseOnly = false
 }: {
   id?: string;
   owner: string;
   target: Target;
   onStopped: () => void;
+  pauseOnly?: boolean;
 }) {
   const { session } = useSession();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = id ? 'Stop instance' : 'Stop shared stack';
+  const label = id ? 'Stop instance' : pauseOnly ? 'Pause shared startup' : 'Stop shared stack';
 
   async function stop() {
     if (!session?.csrf_token) {
@@ -158,7 +160,7 @@ function StopInstance({
         return;
       }
       setOpen(false);
-      showToast({ title: 'Stop requested', tone: 'success' });
+      showToast({ title: pauseOnly ? 'Shared startup paused' : 'Stop requested', tone: 'success' });
       onStopped();
     } catch {
       setError('Could not confirm the stop request. Check your connection and try again.');
@@ -187,7 +189,7 @@ function StopInstance({
         actions={
           <>
             <Button autoFocus isDisabled={pending} slot="close" tone="quiet">
-              {id ? 'Keep instance' : 'Keep stack'}
+              {pauseOnly ? 'Cancel' : id ? 'Keep instance' : 'Keep stack'}
             </Button>
             <Button isLoading={pending} onPress={() => void stop()} tone="danger">
               {label}
@@ -195,9 +197,11 @@ function StopInstance({
           </>
         }
         description={
-          id
-            ? 'The owner loses access immediately. The challenge host removes the workload and its data.'
-            : 'Players lose access immediately. The challenge host removes the shared workload and its data.'
+          pauseOnly
+            ? 'The shared stack stays off until an organizer starts it.'
+            : id
+              ? 'The owner loses access immediately. The challenge host removes the workload and its data.'
+              : 'Players lose access immediately. The challenge host removes the shared workload and its data.'
         }
         title={`${label}?`}
       >
@@ -227,7 +231,14 @@ function InstanceRow({
     <li className="grid min-w-0 gap-2 py-3 ps-4">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="m-0 min-w-0 text-sm font-semibold wrap-anywhere">{owner}</p>
-        <StatusIndicator label={status?.label ?? 'Unknown'} tone={status?.tone ?? 'neutral'} />
+        <StatusIndicator
+          label={
+            instance.shared_serving && instance.state === 'ready'
+              ? 'Serving'
+              : (status?.label ?? 'Unknown')
+          }
+          tone={status?.tone ?? 'neutral'}
+        />
       </div>
       <dl className="m-0 grid min-w-0 gap-1 text-xs text-text-muted">
         <div className="flex min-w-0 flex-wrap gap-x-2">
@@ -378,6 +389,8 @@ export function ChallengeInstances({
   if (!showUnreleased && !statistics?.release_id && !page?.instances.length && !statisticsFailed)
     return null;
   const sharedState = statistics?.shared_state;
+  const isShared = statistics?.delivery === 'shared';
+  const replacementFailed = sharedState === 'ready' && statistics?.shared_release_failed;
 
   return (
     <section aria-labelledby="challenge-instances-heading" className="grid min-w-0 gap-3">
@@ -386,18 +399,21 @@ export function ChallengeInstances({
           Instances
         </h3>
         <div className="flex flex-wrap gap-1">
-          {statistics?.delivery === 'shared' && !sharedState ? (
+          {isShared && (!sharedState || replacementFailed) ? (
             <Button
               isPending={starting || loading}
               onPress={() => void startShared()}
               size="small"
               tone="secondary"
             >
-              Start shared stack
+              {replacementFailed ? 'Retry replacement' : 'Start shared stack'}
             </Button>
           ) : null}
           {sharedState && states[sharedState]?.canStop ? (
             <StopInstance onStopped={afterStop} owner="Shared stack" target={target} />
+          ) : null}
+          {isShared && !sharedState && !statistics.shared_paused ? (
+            <StopInstance onStopped={afterStop} owner="Shared stack" pauseOnly target={target} />
           ) : null}
           <Button
             aria-label="Refresh instances"
@@ -411,6 +427,9 @@ export function ChallengeInstances({
           </Button>
         </div>
       </div>
+      {isShared && statistics.shared_paused ? (
+        <p className="m-0 text-sm text-text-muted">Automatic startup paused</p>
+      ) : null}
       {startError ? (
         <Alert title="Shared stack is unavailable" description={startError} tone="warning" />
       ) : null}

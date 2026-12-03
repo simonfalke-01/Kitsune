@@ -2141,6 +2141,10 @@
           "shared": {
             "type": "boolean"
           },
+          "shared_serving": {
+            "description": "This release owns the player route once the event is open.",
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           },
@@ -2165,6 +2169,7 @@
           "pool_id",
           "provider",
           "shared",
+          "shared_serving",
           "state"
         ],
         "type": "object"
@@ -2365,6 +2370,12 @@
               "null"
             ]
           },
+          "shared_paused": {
+            "type": "boolean"
+          },
+          "shared_release_failed": {
+            "type": "boolean"
+          },
           "shared_state": {
             "type": [
               "string",
@@ -2374,6 +2385,8 @@
         },
         "required": [
           "observed_at",
+          "shared_paused",
+          "shared_release_failed",
           "instances",
           "pools"
         ],

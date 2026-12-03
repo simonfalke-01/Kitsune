@@ -459,10 +459,19 @@ for on-demand challenges. Use a protected exact answer or manual
 verification. The agent starts the shared stack without injecting an
 instance flag.
 
-In **Admin → Challenges → Instances**, use **Start shared stack** and
-**Stop shared stack**. Use **Refresh** to see when the agent has finished.
-The same controls work from the platform VPS and the challenge VPS with
-an event-scoped token granting `instance_manage`.
+The agent requests a shared stack up to five minutes before its opening when
+the event and challenge are scheduled or live. Publish the challenge in the
+catalogue and start the agent before that window. The opening time is the latest
+of the event start, the challenge visibility start, and the release's
+`opens_at`. The gateway becomes available when the event is live and the
+agent has checked readiness.
+
+In **Admin → Challenges → Instances**, use **Start shared stack** to queue
+the current release immediately or resume automatic startup. **Pause shared
+startup** and **Stop shared stack** keep it off until an organizer starts it.
+Use **Refresh** to see which release is serving players. The same controls
+work from the platform VPS and challenge VPS with an event-scoped token
+granting `instance_manage`.
 
 ```sh
 kit orchestrate challenge start --directory "$runtime_directory" \
@@ -472,13 +481,21 @@ kit orchestrate challenge stop --directory "$runtime_directory" \
 ```
 
 Start requests reserve space in the release's pool. Repeating a request
-while the stack is active returns the same instance. Players who have
-registered for the event and can see the live challenge can use
-`kit orchestrate instance connect` with their own participant tokens to
-reach the same ready gateway. A manually started stack can be ready
-before the opening time. Player connections begin when the challenge
-opens. The agent removes the stack and its volumes after an organizer
-stops it, the release retires, or the event ends.
+while that release's stack is active returns the same instance. To replace
+a serving stack, publish a new shared release. Allow a second active slot
+in a compatible pool during the cutover. The old release continues to serve
+until the latest published stack is ready and its opening time arrives.
+A failed replacement leaves the old gateway available. Select **Retry
+replacement** or run `kit orchestrate challenge start` to retry once
+cleanup is complete.
+
+Registered players who can see the live challenge can use
+`kit orchestrate instance connect` with their participant tokens. At
+cutover, new connections use the replacement and tickets for the outgoing
+stack are revoked. The outgoing stack still holds its pool slot until
+the agent removes its containers, networks, and volumes. The agent also
+cleans up when an organizer stops the challenge, the stack's release
+retires, or the event ends.
 
 ## Run release validation
 

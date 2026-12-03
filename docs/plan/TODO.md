@@ -340,6 +340,9 @@ or scaffolding alone.
         using the web log viewer or `kit orchestrate challenge logs` on either VPS.
   - [x] Start and stop one shared Compose stack from the organizer web view
         or `kit orchestrate challenge`. Reuse the pool admission and relay.
+  - [x] Prewarm scheduled stacks, keep the current gateway through a failed
+        replacement, and switch routes only after the latest release passes
+        readiness and opens. Persist organizer pauses across agent polls.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.

@@ -2474,6 +2474,8 @@ export interface components {
             /** Format: uuid */
             release_id: string;
             shared: boolean;
+            /** @description This release owns the player route once the event is open. */
+            shared_serving: boolean;
             state: string;
             /** Format: uuid */
             team_id?: string | null;
@@ -2556,6 +2558,8 @@ export interface components {
             pools: components["schemas"]["ManagedPoolStatistics"][];
             /** Format: uuid */
             release_id?: string | null;
+            shared_paused: boolean;
+            shared_release_failed: boolean;
             shared_state?: string | null;
         };
         /** @description Safe organizer account document. */

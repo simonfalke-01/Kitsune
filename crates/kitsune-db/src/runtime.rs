@@ -70,6 +70,7 @@ pub struct RuntimeInventoryEntry {
     pub team_id: Option<Uuid>,
     pub owner_name: Option<String>,
     pub shared: bool,
+    pub shared_serving: bool,
     pub state: String,
     pub failure: Option<String>,
     pub expires_at: DateTime<Utc>,
@@ -118,6 +119,8 @@ pub struct RuntimeStatistics {
     pub release_id: Option<Uuid>,
     pub delivery: Option<String>,
     pub shared_state: Option<String>,
+    pub shared_paused: bool,
+    pub shared_release_failed: bool,
     pub instances: RuntimeCounts,
     pub pools: Vec<RuntimePoolStatistics>,
 }
@@ -222,7 +225,7 @@ impl<'a> RuntimeRepository<'a> {
              JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
              WHERE i.event_id = $1 AND i.challenge_id = $2
                 AND ((NOT i.shared AND i.user_id IS NOT DISTINCT FROM $3 AND i.team_id IS NOT DISTINCT FROM $4)
-                    OR (i.shared AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $7)
+                    OR (i.shared_serving AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $7)
                         AND EXISTS (SELECT 1 FROM event_participants ep WHERE ep.event_id = i.event_id
                             AND ep.user_id IS NOT DISTINCT FROM $3 AND ep.team_id IS NOT DISTINCT FROM $4)))
                 AND i.state = 'ready' AND i.runtime_agent_id IS NOT NULL
@@ -343,7 +346,7 @@ impl<'a> RuntimeRepository<'a> {
                 event: None,
             }));
         }
-        let instance = stop_instances(&mut tx, player.event, Some(current.id), now)
+        let instance = stop_instances(&mut tx, player.event, Some(&[current.id]), now)
             .await?
             .pop()
             .ok_or(DomainError::NotFound)?;
@@ -376,7 +379,8 @@ impl<'a> RuntimeRepository<'a> {
         catalogue_source(&mut tx, organization, event, challenge).await?;
         let mut instances = sqlx::query_as::<_, RuntimeInventoryEntry>(
             "SELECT i.id,i.release_id,i.pool_id,i.orchestrator AS provider,i.user_id,i.team_id,
-                    COALESCE(t.name,u.display_name) AS owner_name,i.shared,i.state,i.runtime_failure AS failure,i.expires_at
+                    COALESCE(t.name,u.display_name) AS owner_name,i.shared,i.shared_serving,
+                    i.state,i.runtime_failure AS failure,i.expires_at
              FROM instances i
              LEFT JOIN teams t ON t.id = i.team_id AND t.organization_id = $5
              LEFT JOIN users u ON u.id = i.user_id AND u.organization_id = $5
@@ -459,11 +463,24 @@ impl<'a> RuntimeRepository<'a> {
         };
         let shared_state = sqlx::query_scalar(
             "SELECT state FROM instances WHERE event_id = $1 AND challenge_id = $2 AND shared
-              AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
+              AND state IN ('requested','provisioning','ready','unhealthy','stopping')
+             ORDER BY shared_serving DESC, (state = 'stopping'), created_at DESC, id DESC LIMIT 1",
         )
         .bind(event.0)
         .bind(challenge.0)
         .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let (shared_paused, shared_release_failed) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM shared_runtime_pauses WHERE challenge_id = $2),
+                    COALESCE((SELECT state = 'failed' FROM instances WHERE event_id = $1
+                        AND challenge_id = $2 AND release_id = $3 AND shared
+                        ORDER BY created_at DESC, id DESC LIMIT 1),false)",
+        )
+        .bind(event.0)
+        .bind(challenge.0)
+        .bind(release_id)
+        .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
@@ -472,6 +489,8 @@ impl<'a> RuntimeRepository<'a> {
             release_id,
             delivery,
             shared_state,
+            shared_paused,
+            shared_release_failed,
             instances,
             pools,
         })
@@ -500,7 +519,10 @@ impl<'a> RuntimeRepository<'a> {
         .map_err(unavailable)?
         .ok_or(DomainError::NotFound)?;
         let now = Utc::now();
-        let audit = match stop_instances(&mut tx, event, Some(id), now).await?.pop() {
+        let audit = match stop_instances(&mut tx, event, Some(&[id]), now)
+            .await?
+            .pop()
+        {
             Some(instance) => {
                 Some(record_change(&mut tx, organization, event, operator, &instance, now).await?)
             }
@@ -531,6 +553,7 @@ impl<'a> RuntimeRepository<'a> {
             )
             .await?;
         }
+        shared::reconcile(&mut tx, agent, providers, now).await?;
         let work = sqlx::query_as::<_, RuntimeWork>(
             "WITH candidate AS (
                 SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
@@ -641,6 +664,9 @@ impl<'a> RuntimeRepository<'a> {
             now,
         )
         .await?;
+        if instance.state == "ready" {
+            shared::cutover(&mut tx, agent, now).await?;
+        }
         tx.commit().await.map_err(unavailable)?;
         Ok(RuntimeMutation {
             instance,
@@ -757,18 +783,19 @@ async fn pool_usage(
 async fn stop_instances(
     tx: &mut Transaction<'_, Postgres>,
     event: EventId,
-    instance: Option<Uuid>,
+    instances: Option<&[Uuid]>,
     now: DateTime<Utc>,
 ) -> DomainResult<Vec<RuntimeInstance>> {
     sqlx::query_as::<_, RuntimeInstance>(
         "UPDATE instances SET state = CASE WHEN runtime_agent_id IS NULL THEN 'deleted' ELSE 'stopping' END,
-            connection = NULL, flag_digest = NULL, runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $3
+            connection = NULL, flag_digest = NULL, shared_serving = false,
+            runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $3
          WHERE event_id = $1 AND release_id IS NOT NULL AND state IN ('requested','provisioning','ready','unhealthy')
-           AND (($2::uuid IS NULL AND (expires_at <= $3 OR EXISTS (
+           AND (($2::uuid[] IS NULL AND (expires_at <= $3 OR EXISTS (
                 SELECT 1 FROM events e WHERE e.id = $1 AND (e.state IN ('ended','archived') OR e.ends_at <= $3)
-           ))) OR id = $2)
+           ))) OR id = ANY($2))
          RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
-    ).bind(event.0).bind(instance).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)
+    ).bind(event.0).bind(instances).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)
 }
 
 async fn record_change(
