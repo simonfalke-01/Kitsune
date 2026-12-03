@@ -67,7 +67,8 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate challenge instances`              | List a challenge's managed instances through the platform API from either VPS. Reads an event token with `instance_manage` from standard input       |
 | `kit orchestrate challenge stats`                  | Show lifecycle counts and event-wide occupancy for the pools in the challenge's current release                                                       |
 | `kit orchestrate challenge logs`                   | Capture recent logs for a managed instance on its assigned challenge host. Reads an event token with `instance_manage` from standard input            |
-| `kit orchestrate challenge stop`                   | Revoke a specific instance and request cleanup from either VPS. Reads an event token with `instance_manage` from standard input                      |
+| `kit orchestrate challenge start`                  | Start a shared stack from the challenge's current release. Reads an event token with `instance_manage` from standard input                           |
+| `kit orchestrate challenge stop`                   | Stop the shared stack, or pass `--instance` to stop a single private lease. Reads an event token with `instance_manage` from standard input           |
 | `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |
 
 The `kit orchestrate instance` and `kit orchestrate challenge` commands read

@@ -272,6 +272,8 @@ pub struct ReadinessResponse {
         runtime::inventory,
         runtime::statistics,
         runtime::stop_managed,
+        runtime::start_shared,
+        runtime::stop_shared,
         runtime::logs::capture,
         runtime::logs::claim,
         runtime::logs::complete,
@@ -837,6 +839,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}/logs",
             post(runtime::logs::capture),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance",
+            post(runtime::start_shared).delete(runtime::stop_shared),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/logs/claim",

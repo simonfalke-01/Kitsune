@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse as _, Response},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Datelike as _, Duration, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use kitsune_core::{
     DomainError, EventEnvelope,
@@ -36,7 +36,8 @@ pub struct ManagedInstanceResponse {
     state: String,
     failure: Option<String>,
     connection: Option<Value>,
-    expires_at: DateTime<Utc>,
+    /// Null for shared workloads without a scheduled retirement.
+    expires_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -48,9 +49,10 @@ pub struct ManagedInventoryEntry {
     user_id: Option<Uuid>,
     team_id: Option<Uuid>,
     owner_name: Option<String>,
+    shared: bool,
     state: String,
     failure: Option<String>,
-    expires_at: DateTime<Utc>,
+    expires_at: Option<DateTime<Utc>>,
 }
 
 impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
@@ -63,9 +65,10 @@ impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
             user_id: entry.user_id,
             team_id: entry.team_id,
             owner_name: entry.owner_name,
+            shared: entry.shared,
             state: entry.state,
             failure: entry.failure,
-            expires_at: entry.expires_at,
+            expires_at: scheduled_expiry(entry.expires_at),
         }
     }
 }
@@ -110,6 +113,8 @@ pub struct ManagedPoolStatistics {
 pub struct ManagedStatisticsResponse {
     observed_at: DateTime<Utc>,
     release_id: Option<Uuid>,
+    delivery: Option<String>,
+    shared_state: Option<String>,
     instances: ManagedRuntimeCounts,
     pools: Vec<ManagedPoolStatistics>,
 }
@@ -120,6 +125,8 @@ impl From<RuntimeStatistics> for ManagedStatisticsResponse {
         Self {
             observed_at: stats.observed_at,
             release_id: stats.release_id,
+            delivery: stats.delivery,
+            shared_state: stats.shared_state,
             instances: ManagedRuntimeCounts {
                 queued: counts.queued,
                 starting: counts.starting,
@@ -160,9 +167,13 @@ impl From<RuntimeInstance> for ManagedInstanceResponse {
             state: instance.state,
             failure: instance.failure,
             connection: instance.connection,
-            expires_at: instance.expires_at,
+            expires_at: scheduled_expiry(instance.expires_at),
         }
     }
+}
+
+fn scheduled_expiry(expires_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    (expires_at.year() != 9999).then_some(expires_at)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -187,6 +198,7 @@ pub struct RuntimeClaimResponse {
     state: String,
     artifact: Value,
     expires_at: DateTime<Utc>,
+    shared: bool,
     /// Secret delivered only to the leased agent during provisioning.
     flag: Option<String>,
 }
@@ -373,6 +385,60 @@ pub(crate) async fn stop_managed(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Start the shared stack pinned to the current published release.
+#[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = ManagedInstanceResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody), (status = 429, body = ErrorBody))
+)]
+pub(crate) async fn start_shared(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<Json<ManagedInstanceResponse>> {
+    actor.require("instance_manage")?;
+    actor.require_csrf(&headers)?;
+    let mutation = RuntimeRepository::new(state.db.pool())
+        .start_shared(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+            actor.session.account.user_id,
+        )
+        .await?;
+    Ok(Json(deliver(&state, mutation).await))
+}
+
+/// Stop the shared stack and revoke its relay access.
+#[utoipa::path(
+    delete, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 204), (status = 401, body = ErrorBody), (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody))
+)]
+pub(crate) async fn stop_shared(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
+    actor.require("instance_manage")?;
+    actor.require_csrf(&headers)?;
+    let change = RuntimeRepository::new(state.db.pool())
+        .stop_shared(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+            actor.session.account.user_id,
+        )
+        .await?;
+    publish_change(&state, change).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[utoipa::path(
     post, path = "/api/v1/events/{event_id}/runtime/claim", tag = "challenges",
     params(("event_id" = Uuid, Path)), request_body = RuntimeClaimRequest,
@@ -400,7 +466,7 @@ pub(crate) async fn claim(
         .await?;
     Ok(match work {
         Some(work) => {
-            let flag = (work.state == "provisioning").then(|| {
+            let flag = (work.state == "provisioning" && !work.shared).then(|| {
                 runtime_flag(&state, event, work.id)
                     .expose_secret()
                     .to_owned()
@@ -414,6 +480,7 @@ pub(crate) async fn claim(
                     state: work.state,
                     artifact: work.artifact,
                     expires_at: work.expires_at,
+                    shared: work.shared,
                     flag,
                 }),
             )
@@ -522,12 +589,15 @@ pub(crate) async fn relay_authorize(
     let repository = RuntimeRepository::new(state.db.pool());
     let challenge = repository.relay_challenge(agent, id).await?;
     let target = repository
-        .relay_target(PlayerRuntime {
-            organization: agent.organization,
-            event: agent.event,
-            challenge: ChallengeId(challenge),
-            user: UserId(ticket.user),
-        })
+        .relay_target_for(
+            PlayerRuntime {
+                organization: agent.organization,
+                event: agent.event,
+                challenge: ChallengeId(challenge),
+                user: UserId(ticket.user),
+            },
+            Some(id),
+        )
         .await?;
     if target.instance != id || target.agent != agent.id {
         return Err(DomainError::NotFound.into());

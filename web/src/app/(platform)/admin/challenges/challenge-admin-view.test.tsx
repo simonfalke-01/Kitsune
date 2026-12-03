@@ -89,7 +89,11 @@ describe('ChallengeAdminView', () => {
     mocks.get.mockReset();
     mocks.post.mockReset();
     mocks.refreshChallenges.mockReset();
-    mocks.get.mockResolvedValue({ data: [] });
+    mocks.get.mockImplementation((path: string) => {
+      if (path.endsWith('/instances')) return Promise.resolve({ data: { instances: [] } });
+      if (path.endsWith('/runtime-stats')) return Promise.resolve({ data: { release_id: null } });
+      return Promise.resolve({ data: [] });
+    });
     mocks.state.challenges = [];
     mocks.state.error = null;
     mocks.state.isLoading = false;

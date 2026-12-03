@@ -1052,6 +1052,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the shared stack pinned to the current published release. */
+        post: operations["start_shared"];
+        /** Stop the shared stack and revoke its relay access. */
+        delete: operations["stop_shared"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/submissions": {
         parameters: {
             query?: never;
@@ -2432,8 +2450,11 @@ export interface components {
             /** Format: uuid */
             challenge_id: string;
             connection?: unknown;
-            /** Format: date-time */
-            expires_at: string;
+            /**
+             * Format: date-time
+             * @description Null for shared workloads without a scheduled retirement.
+             */
+            expires_at?: string | null;
             failure?: string | null;
             /** Format: uuid */
             id: string;
@@ -2443,7 +2464,7 @@ export interface components {
         };
         ManagedInventoryEntry: {
             /** Format: date-time */
-            expires_at: string;
+            expires_at?: string | null;
             failure?: string | null;
             /** Format: uuid */
             id: string;
@@ -2452,6 +2473,7 @@ export interface components {
             provider: string;
             /** Format: uuid */
             release_id: string;
+            shared: boolean;
             state: string;
             /** Format: uuid */
             team_id?: string | null;
@@ -2527,12 +2549,14 @@ export interface components {
             unhealthy: number;
         };
         ManagedStatisticsResponse: {
+            delivery?: string | null;
             instances: components["schemas"]["ManagedRuntimeCounts"];
             /** Format: date-time */
             observed_at: string;
             pools: components["schemas"]["ManagedPoolStatistics"][];
             /** Format: uuid */
             release_id?: string | null;
+            shared_state?: string | null;
         };
         /** @description Safe organizer account document. */
         ManagedUserResponse: {
@@ -3073,6 +3097,7 @@ export interface components {
             /** Format: uuid */
             lease: string;
             pool_id: string;
+            shared: boolean;
             state: string;
         };
         RuntimeLogsClaimRequest: {
@@ -7703,6 +7728,112 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ManagedStatisticsResponse"];
                 };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_shared: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedInstanceResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stop_shared: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {

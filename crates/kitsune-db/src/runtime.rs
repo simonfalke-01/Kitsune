@@ -1,6 +1,7 @@
 //! Durable admission and provider work for managed challenge instances.
 
 mod logs;
+mod shared;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
 
 use std::collections::HashMap;
@@ -68,6 +69,7 @@ pub struct RuntimeInventoryEntry {
     pub user_id: Option<Uuid>,
     pub team_id: Option<Uuid>,
     pub owner_name: Option<String>,
+    pub shared: bool,
     pub state: String,
     pub failure: Option<String>,
     pub expires_at: DateTime<Utc>,
@@ -114,6 +116,8 @@ pub struct RuntimePoolStatistics {
 pub struct RuntimeStatistics {
     pub observed_at: DateTime<Utc>,
     pub release_id: Option<Uuid>,
+    pub delivery: Option<String>,
+    pub shared_state: Option<String>,
     pub instances: RuntimeCounts,
     pub pools: Vec<RuntimePoolStatistics>,
 }
@@ -135,6 +139,7 @@ pub struct RuntimeWork {
     pub state: String,
     pub artifact: Value,
     pub expires_at: DateTime<Utc>,
+    pub shared: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -196,19 +201,36 @@ impl<'a> RuntimeRepository<'a> {
 
     /// Resolve the declared service for the current scoring identity. Clients never choose an upstream.
     pub async fn relay_target(&self, player: PlayerRuntime) -> DomainResult<RelayTarget> {
+        self.relay_target_for(player, None).await
+    }
+
+    /// Revalidate the exact instance named by an existing ticket.
+    pub async fn relay_target_for(
+        &self,
+        player: PlayerRuntime,
+        instance: Option<Uuid>,
+    ) -> DomainResult<RelayTarget> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
+        let now = Utc::now();
         let (user, team) =
-            competitor_columns(read_instance_competitor(&mut tx, player.scope(Utc::now())).await?);
+            competitor_columns(read_instance_competitor(&mut tx, player.scope(now)).await?);
         let target = sqlx::query_as::<_, RelayTarget>(
             "SELECT i.id AS instance,i.runtime_agent_id AS agent,i.orchestrator AS provider,
                 r.artifact->>'service' AS service,(r.artifact->>'port')::integer AS port,i.expires_at,
                 i.connection->>'relay_origin' AS origin
              FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
              JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
-             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.user_id IS NOT DISTINCT FROM $3
-                AND i.team_id IS NOT DISTINCT FROM $4 AND i.state = 'ready' AND i.runtime_agent_id IS NOT NULL
-                AND i.expires_at > clock_timestamp() AND i.connection->>'relay_origin' IS NOT NULL",
+             WHERE i.event_id = $1 AND i.challenge_id = $2
+                AND ((NOT i.shared AND i.user_id IS NOT DISTINCT FROM $3 AND i.team_id IS NOT DISTINCT FROM $4)
+                    OR (i.shared AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $7)
+                        AND EXISTS (SELECT 1 FROM event_participants ep WHERE ep.event_id = i.event_id
+                            AND ep.user_id IS NOT DISTINCT FROM $3 AND ep.team_id IS NOT DISTINCT FROM $4)))
+                AND i.state = 'ready' AND i.runtime_agent_id IS NOT NULL
+                AND i.expires_at > $7 AND i.connection->>'relay_origin' IS NOT NULL
+                AND ($8::uuid IS NULL OR i.id = $8)
+             ORDER BY i.shared, i.id DESC LIMIT 1",
         ).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team).bind(player.user.0).bind(player.organization.0)
+            .bind(now).bind(instance)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or(DomainError::NotFound)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(target)
@@ -287,11 +309,20 @@ impl<'a> RuntimeRepository<'a> {
     pub async fn current(&self, player: PlayerRuntime) -> DomainResult<Option<RuntimeInstance>> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, player.organization, player.event).await?;
+        let now = Utc::now();
         let (user, team) =
-            competitor_columns(instance_competitor(&mut tx, player.scope(Utc::now())).await?);
-        let result = player_instance(&mut tx, player, user, team, true)
-            .await?
-            .filter(|instance| instance.state != "deleted");
+            competitor_columns(instance_competitor(&mut tx, player.scope(now)).await?);
+        let private = player_instance(&mut tx, player, user, team, true).await?;
+        let result = match private {
+            Some(instance) if !matches!(instance.state.as_str(), "deleted" | "failed") => {
+                Some(instance)
+            }
+            private => {
+                shared::visible_shared(&mut tx, player.event, player.challenge, now, user, team)
+                    .await?
+                    .or(private.filter(|instance| instance.state != "deleted"))
+            }
+        };
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }
@@ -345,7 +376,7 @@ impl<'a> RuntimeRepository<'a> {
         catalogue_source(&mut tx, organization, event, challenge).await?;
         let mut instances = sqlx::query_as::<_, RuntimeInventoryEntry>(
             "SELECT i.id,i.release_id,i.pool_id,i.orchestrator AS provider,i.user_id,i.team_id,
-                    COALESCE(t.name,u.display_name) AS owner_name,i.state,i.runtime_failure AS failure,i.expires_at
+                    COALESCE(t.name,u.display_name) AS owner_name,i.shared,i.state,i.runtime_failure AS failure,i.expires_at
              FROM instances i
              LEFT JOIN teams t ON t.id = i.team_id AND t.organization_id = $5
              LEFT JOIN users u ON u.id = i.user_id AND u.organization_id = $5
@@ -398,7 +429,7 @@ impl<'a> RuntimeRepository<'a> {
                    AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
             ).bind(event.0).bind(challenge.0).bind(observed_at)
                 .fetch_one(&mut *tx).await.map_err(unavailable)?;
-        let (release_id, pools) = if let Some(release) = release {
+        let (release_id, delivery, pools) = if let Some(release) = release {
             let policy: ReleasePolicy =
                 serde_json::from_value(release.artifact.0).map_err(unavailable)?;
             let compatible = policy
@@ -422,14 +453,25 @@ impl<'a> RuntimeRepository<'a> {
                     }
                 })
                 .collect();
-            (Some(release.id), pools)
+            (Some(release.id), Some(policy.delivery), pools)
         } else {
-            (None, Vec::new())
+            (None, None, Vec::new())
         };
+        let shared_state = sqlx::query_scalar(
+            "SELECT state FROM instances WHERE event_id = $1 AND challenge_id = $2 AND shared
+              AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
+        )
+        .bind(event.0)
+        .bind(challenge.0)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(RuntimeStatistics {
             observed_at,
             release_id,
+            delivery,
+            shared_state,
             instances,
             pools,
         })
@@ -447,7 +489,8 @@ impl<'a> RuntimeRepository<'a> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, organization, event).await?;
         sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM instances WHERE id = $1 AND event_id = $2 AND challenge_id = $3 AND release_id IS NOT NULL",
+            "SELECT id FROM instances WHERE id = $1 AND event_id = $2 AND challenge_id = $3
+             AND release_id IS NOT NULL AND NOT shared",
         )
         .bind(id)
         .bind(event.0)
@@ -505,7 +548,7 @@ impl<'a> RuntimeRepository<'a> {
                  runtime_claim_until = $4 + interval '10 minutes', updated_at = $4,
                  state = CASE WHEN i.state = 'requested' THEN 'provisioning' ELSE i.state END
                FROM candidate WHERE i.id = candidate.id
-               RETURNING i.id,i.pool_id,i.state,candidate.artifact,i.expires_at",
+               RETURNING i.id,i.pool_id,i.state,candidate.artifact,i.expires_at,i.shared",
         ).bind(agent.event.0).bind(providers).bind(agent.id).bind(now).bind(token)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
@@ -563,9 +606,9 @@ impl<'a> RuntimeRepository<'a> {
         };
         let instance = sqlx::query_as::<_, RuntimeInstance>(
             "UPDATE instances SET state = CASE WHEN $7 = 'deleted' AND runtime_failure IS NOT NULL THEN 'failed' ELSE $7 END,
-                 connection = $8, flag_digest = $9,
-                 flag_generation = CASE WHEN $9::bytea IS NULL THEN flag_generation ELSE 1 END,
-                 flag_rotated_at = CASE WHEN $9::bytea IS NULL THEN flag_rotated_at ELSE $5 END,
+                 connection = $8, flag_digest = CASE WHEN shared THEN NULL ELSE $9 END,
+                 flag_generation = CASE WHEN shared OR $9::bytea IS NULL THEN flag_generation ELSE 1 END,
+                 flag_rotated_at = CASE WHEN shared OR $9::bytea IS NULL THEN flag_rotated_at ELSE $5 END,
                  provider_id = CASE WHEN $7 = 'ready' THEN 'kitsune-instance-' || replace(id::text, '-', '') ELSE provider_id END,
                  runtime_failure = COALESCE($10, runtime_failure),
                  runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5

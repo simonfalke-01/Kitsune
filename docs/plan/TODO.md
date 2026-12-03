@@ -338,6 +338,8 @@ or scaffolding alone.
         the challenge admin view and `kit orchestrate challenge stats`.
   - [x] Collect a bounded recent snapshot from an assigned Compose instance
         using the web log viewer or `kit orchestrate challenge logs` on either VPS.
+  - [x] Start and stop one shared Compose stack from the organizer web view
+        or `kit orchestrate challenge`. Reuse the pool admission and relay.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.

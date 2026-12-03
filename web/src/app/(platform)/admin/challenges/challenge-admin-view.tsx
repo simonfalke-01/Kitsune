@@ -96,8 +96,13 @@ function ChallengeDetails({
           </div>
         ) : null}
       </dl>
-      {challenge.kind.type === 'dynamic_instance' && can('instance_manage') ? (
-        <ChallengeInstances challengeId={challenge.id} eventId={eventId} key={challenge.id} />
+      {can('instance_manage') ? (
+        <ChallengeInstances
+          challengeId={challenge.id}
+          eventId={eventId}
+          key={challenge.id}
+          showUnreleased={challenge.kind.type === 'dynamic_instance'}
+        />
       ) : null}
     </section>
   );

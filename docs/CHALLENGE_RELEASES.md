@@ -449,6 +449,35 @@ requests expire after 25 seconds. If capture times out, run
 `kit orchestrate doctor` on the challenge VPS and verify that the workload
 is still present before retrying.
 
+## Start and stop a shared stack
+
+Use `delivery.mode: shared` for a workload everyone in the event connects
+to. Publish and import its managed release using the same Git workflow as
+for on-demand challenges. Use a protected exact answer or manual
+verification. The agent starts the shared stack without injecting an
+instance flag.
+
+In **Admin → Challenges → Instances**, use **Start shared stack** and
+**Stop shared stack**. Use **Refresh** to see when the agent has finished.
+The same controls work from the platform VPS and the challenge VPS with
+an event-scoped token granting `instance_manage`.
+
+```sh
+kit orchestrate challenge start --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
+kit orchestrate challenge stop --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
+```
+
+Start requests reserve space in the release's pool. Repeating a request
+while the stack is active returns the same instance. Players who have
+registered for the event and can see the live challenge can use
+`kit orchestrate instance connect` with their own participant tokens to
+reach the same ready gateway. A manually started stack can be ready
+before the opening time. Player connections begin when the challenge
+opens. The agent removes the stack and its volumes after an organizer
+stops it, the release retires, or the event ends.
+
 ## Run release validation
 
 Authors can run `kit challenge validate` against a local Git checkout or bare

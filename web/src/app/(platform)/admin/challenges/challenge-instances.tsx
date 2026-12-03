@@ -48,6 +48,7 @@ const expiry = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeSty
 const listPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/instances';
 const logStates = new Set(['provisioning', 'ready', 'unhealthy', 'stopping']);
 const statisticsPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats';
+const sharedPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance';
 const counts = [
   { key: 'ready', label: 'Ready' },
   { key: 'queued', label: 'Queued' },
@@ -123,7 +124,7 @@ function StopInstance({
   target,
   onStopped
 }: {
-  id: string;
+  id?: string;
   owner: string;
   target: Target;
   onStopped: () => void;
@@ -132,6 +133,7 @@ function StopInstance({
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const label = id ? 'Stop instance' : 'Stop shared stack';
 
   async function stop() {
     if (!session?.csrf_token) {
@@ -141,11 +143,16 @@ function StopInstance({
     setPending(true);
     setError(null);
     try {
-      const { response, error } = await api.DELETE(`${listPath}/{instance_id}`, {
-        params: { path: { ...target, instance_id: id } },
+      const options = {
         headers: { 'x-csrf-token': session.csrf_token },
         signal: AbortSignal.timeout(10000)
-      });
+      };
+      const { response, error } = id
+        ? await api.DELETE(`${listPath}/{instance_id}`, {
+            ...options,
+            params: { path: { ...target, instance_id: id } }
+          })
+        : await api.DELETE(sharedPath, { ...options, params: { path: target } });
       if (!response.ok) {
         setError(errorMessage(error, 'Could not stop the instance. Try again.'));
         return;
@@ -169,22 +176,30 @@ function StopInstance({
         if (!next) setError(null);
       }}
     >
-      <Button aria-label={`Stop instance for ${owner}`} size="small" tone="quiet-danger">
-        Stop instance
+      <Button
+        aria-label={id ? `Stop instance for ${owner}` : label}
+        size="small"
+        tone="quiet-danger"
+      >
+        {label}
       </Button>
       <AlertDialog
         actions={
           <>
             <Button autoFocus isDisabled={pending} slot="close" tone="quiet">
-              Keep instance
+              {id ? 'Keep instance' : 'Keep stack'}
             </Button>
             <Button isLoading={pending} onPress={() => void stop()} tone="danger">
-              Stop instance
+              {label}
             </Button>
           </>
         }
-        description="The owner loses access immediately. The challenge host removes the workload and its data."
-        title="Stop instance?"
+        description={
+          id
+            ? 'The owner loses access immediately. The challenge host removes the workload and its data.'
+            : 'Players lose access immediately. The challenge host removes the shared workload and its data.'
+        }
+        title={`${label}?`}
       >
         {error ? <Alert title={error} tone="danger" /> : null}
       </AlertDialog>
@@ -202,8 +217,11 @@ function InstanceRow({
   onStopped: () => void;
 }) {
   const status = states[instance.state];
-  const owner = instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player');
+  const owner = instance.shared
+    ? 'Shared stack'
+    : (instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player'));
   const canReadLogs = logStates.has(instance.state);
+  const canStop = !instance.shared && status?.canStop;
 
   return (
     <li className="grid min-w-0 gap-2 py-3 ps-4">
@@ -232,17 +250,23 @@ function InstanceRow({
       ) : null}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="text-xs text-text-muted">
-          Expiry{' '}
-          <time className="tabular-nums" dateTime={instance.expires_at}>
-            {expiry.format(new Date(instance.expires_at))}
-          </time>
+          {!instance.expires_at ? (
+            'No scheduled expiry'
+          ) : (
+            <>
+              Expiry{' '}
+              <time className="tabular-nums" dateTime={instance.expires_at}>
+                {expiry.format(new Date(instance.expires_at))}
+              </time>
+            </>
+          )}
         </span>
-        {canReadLogs || status?.canStop ? (
+        {canReadLogs || canStop ? (
           <div className="flex flex-wrap gap-1">
             {canReadLogs ? (
               <InstanceLogs owner={owner} target={{ ...target, instance_id: instance.id }} />
             ) : null}
-            {status?.canStop ? (
+            {canStop ? (
               <StopInstance id={instance.id} onStopped={onStopped} owner={owner} target={target} />
             ) : null}
           </div>
@@ -254,11 +278,14 @@ function InstanceRow({
 
 export function ChallengeInstances({
   challengeId,
-  eventId
+  eventId,
+  showUnreleased
 }: {
   challengeId: string;
   eventId: string;
+  showUnreleased: boolean;
 }) {
+  const { session } = useSession();
   const [page, setPage] = useState<Inventory | null>(null);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -266,6 +293,8 @@ export function ChallengeInstances({
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [statisticsFailed, setStatisticsFailed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const refreshId = useId();
   const restoreFocus = useRef(false);
   const before = cursors.at(-1);
@@ -320,23 +349,71 @@ export function ChallengeInstances({
     setCursors(next);
   }
 
+  async function startShared() {
+    if (!session?.csrf_token) {
+      setStartError('Your session has expired. Sign in again to start this stack.');
+      return;
+    }
+    setStarting(true);
+    setStartError(null);
+    try {
+      const { response, error } = await api.POST(sharedPath, {
+        headers: { 'x-csrf-token': session.csrf_token },
+        params: { path: target },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) {
+        setStartError(errorMessage(error, 'Could not start the shared stack. Try again.'));
+        return;
+      }
+      showToast({ title: 'Start requested', tone: 'success' });
+      afterStop();
+    } catch {
+      setStartError('Could not confirm the start request. Check your connection and refresh.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  if (!showUnreleased && !statistics?.release_id && !page?.instances.length && !statisticsFailed)
+    return null;
+  const sharedState = statistics?.shared_state;
+
   return (
     <section aria-labelledby="challenge-instances-heading" className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 font-display text-lg font-semibold" id="challenge-instances-heading">
           Instances
         </h3>
-        <Button
-          aria-label="Refresh instances"
-          id={refreshId}
-          isLoading={loading}
-          onPress={refresh}
-          size="small"
-          tone="quiet"
-        >
-          Refresh
-        </Button>
+        <div className="flex flex-wrap gap-1">
+          {statistics?.delivery === 'shared' && !sharedState ? (
+            <Button
+              isPending={starting || loading}
+              onPress={() => void startShared()}
+              size="small"
+              tone="secondary"
+            >
+              Start shared stack
+            </Button>
+          ) : null}
+          {sharedState && states[sharedState]?.canStop ? (
+            <StopInstance onStopped={afterStop} owner="Shared stack" target={target} />
+          ) : null}
+          <Button
+            aria-label="Refresh instances"
+            id={refreshId}
+            isLoading={loading}
+            onPress={refresh}
+            size="small"
+            tone="quiet"
+          >
+            Refresh
+          </Button>
+        </div>
       </div>
+      {startError ? (
+        <Alert title="Shared stack is unavailable" description={startError} tone="warning" />
+      ) : null}
       {statisticsFailed ? (
         <Alert
           title={

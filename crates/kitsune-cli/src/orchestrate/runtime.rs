@@ -60,13 +60,15 @@ pub(crate) enum ChallengeCommand {
         #[arg(long)]
         instance: Uuid,
     },
-    /// Revoke an instance and request cleanup. Pipe an event token with instance_manage on stdin.
+    /// Start a shared challenge. Pipe an event token with instance_manage on stdin.
+    Start(InstanceTarget),
+    /// Stop a shared challenge or a specific private instance. Pipe an organizer token on stdin.
     Stop {
         #[command(flatten)]
         target: InstanceTarget,
-        /// Managed instance UUID.
+        /// Private instance UUID. Omit to stop the challenge's shared stack.
         #[arg(long)]
-        instance: Uuid,
+        instance: Option<Uuid>,
     },
 }
 
@@ -144,7 +146,14 @@ pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
             }
         }
         ChallengeCommand::Stop { target, instance } => {
-            client.delete(format!("{}/instances/{instance}", target.challenge_url()?))
+            let base = target.challenge_url()?;
+            match instance {
+                Some(instance) => client.delete(format!("{base}/instances/{instance}")),
+                None => client.delete(format!("{base}/shared-instance")),
+            }
+        }
+        ChallengeCommand::Start(target) => {
+            client.post(format!("{}/shared-instance", target.challenge_url()?))
         }
         ChallengeCommand::Stats(target) => {
             client.get(format!("{}/runtime-stats", target.challenge_url()?))
@@ -192,6 +201,7 @@ struct Work {
     state: WorkState,
     artifact: ComposePreview,
     flag: Option<String>,
+    shared: bool,
 }
 
 #[derive(Deserialize)]
@@ -322,19 +332,21 @@ async fn operate(
         stack.clean().await?;
         return Ok(Outcome::Cleaned);
     }
-    let flag = work
-        .flag
-        .take()
-        .context("the runtime instruction lacks its flag")?;
-    let service = work.artifact.workload["services"][&work.artifact.service]
-        .as_object_mut()
-        .context("the pinned workload has no gateway service")?;
-    let environment = service
-        .entry("environment")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .context("the pinned environment is not an explicit mapping")?;
-    environment.insert("KITSUNE_INSTANCE_FLAG".into(), Value::String(flag));
+    if !work.shared {
+        let flag = work
+            .flag
+            .take()
+            .context("the runtime instruction lacks its flag")?;
+        let service = work.artifact.workload["services"][&work.artifact.service]
+            .as_object_mut()
+            .context("the pinned workload has no gateway service")?;
+        let environment = service
+            .entry("environment")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("the pinned environment is not an explicit mapping")?;
+        environment.insert("KITSUNE_INSTANCE_FLAG".into(), Value::String(flag));
+    }
     let stack = PreviewStack::prepare_project(
         workspace,
         project,

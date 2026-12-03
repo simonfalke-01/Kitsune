@@ -378,6 +378,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         let logs = format!(
             "POST /api/v1/events/{event}/challenges/{challenge}/instances/{managed}/logs HTTP/1.1"
         );
+        let shared = format!("/api/v1/events/{event}/challenges/{challenge}/shared-instance");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -398,12 +399,32 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "200 OK",
                 r#"{"output":"ready","truncated":false}"#.into(),
             ),
+            (
+                format!("POST {shared} HTTP/1.1"),
+                "200 OK",
+                r#"{"state":"requested"}"#.into(),
+            ),
+            (
+                format!("DELETE {shared} HTTP/1.1"),
+                "204 No Content",
+                String::new(),
+            ),
             (inventory, "200 OK", r#"{"instances":[]}"#.into()),
             (statistics, "200 OK", r#"{"pools":[]}"#.into()),
             (
                 logs,
                 "200 OK",
                 r#"{"output":"ready","truncated":false}"#.into(),
+            ),
+            (
+                format!("POST {shared} HTTP/1.1"),
+                "200 OK",
+                r#"{"state":"requested"}"#.into(),
+            ),
+            (
+                format!("DELETE {shared} HTTP/1.1"),
+                "204 No Content",
+                String::new(),
             ),
         ];
         for (request, status, body) in expected {
@@ -495,6 +516,27 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             response,
             serde_json::json!({"output":"ready","truncated":false})
         );
+        for (action, expected) in [
+            ("start", "{\n  \"state\": \"requested\"\n}"),
+            ("stop", "Stop requested"),
+        ] {
+            let mut entry = command();
+            entry
+                .current_dir(directory)
+                .args([
+                    "orchestrate",
+                    "challenge",
+                    action,
+                    "--event",
+                    &event,
+                    "--challenge",
+                ])
+                .arg(challenge.to_string());
+            assert_eq!(
+                String::from_utf8(with_token(entry)).unwrap().trim(),
+                expected
+            );
+        }
     }
     api.join().unwrap();
 

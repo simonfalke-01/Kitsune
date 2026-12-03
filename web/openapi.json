@@ -2070,8 +2070,12 @@
           },
           "connection": {},
           "expires_at": {
+            "description": "Null for shared workloads without a scheduled retirement.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "failure": {
             "type": [
@@ -2095,8 +2099,7 @@
           "id",
           "challenge_id",
           "release_id",
-          "state",
-          "expires_at"
+          "state"
         ],
         "type": "object"
       },
@@ -2104,7 +2107,10 @@
         "properties": {
           "expires_at": {
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "failure": {
             "type": [
@@ -2132,6 +2138,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "shared": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           },
@@ -2155,8 +2164,8 @@
           "release_id",
           "pool_id",
           "provider",
-          "state",
-          "expires_at"
+          "shared",
+          "state"
         ],
         "type": "object"
       },
@@ -2330,6 +2339,12 @@
       },
       "ManagedStatisticsResponse": {
         "properties": {
+          "delivery": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "instances": {
             "$ref": "#/components/schemas/ManagedRuntimeCounts"
           },
@@ -2345,6 +2360,12 @@
           },
           "release_id": {
             "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_state": {
             "type": [
               "string",
               "null"
@@ -3670,6 +3691,9 @@
           "pool_id": {
             "type": "string"
           },
+          "shared": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           }
@@ -3680,7 +3704,8 @@
           "pool_id",
           "state",
           "artifact",
-          "expires_at"
+          "expires_at",
+          "shared"
         ],
         "type": "object"
       },
@@ -10228,6 +10253,148 @@
           }
         },
         "summary": "Read stored challenge lifecycle counts and event pool occupancy. Requires instance_manage.",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance": {
+      "delete": {
+        "operationId": "stop_shared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stop the shared stack and revoke its relay access.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "post": {
+        "operationId": "start_shared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedInstanceResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start the shared stack pinned to the current published release.",
         "tags": [
           "challenges"
         ]

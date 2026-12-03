@@ -13,9 +13,10 @@ Updated: 2026-12-03 (Asia/Singapore)
   owning competitors through `kit`. Organizers can list and stop instances in
   the challenge admin view or from either VPS using its saved platform URL.
   Both show challenge lifecycle counts and event-wide release pool occupancy
-  and can request recent logs from the assigned Compose agent.
-  Direct browser routing, shared workloads, and native provider connections
-  remain open.
+  and can request recent logs from the assigned Compose agent. Both can start
+  and stop a shared Compose stack from its pinned release. Direct browser
+  routing, scheduled shared startup and cutover, and native provider
+  connections remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -126,11 +127,17 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add shared workload controls and provider
-  resource usage. The cross-route responsive and accessibility audit
+- Next for challenge deployment: add scheduled shared startup, cutover, and
+  provider resource usage. The cross-route responsive and accessibility audit
   also remains open.
 
 ## Verified
+
+- A pinned Git release started a shared Compose stack through the installed
+  CLI and the organizer web view. Two registered players received distinct
+  tickets to the same gateway. The relay denied access before registration
+  and after stopping. PostgreSQL coverage verifies idempotent starts,
+  event-close cleanup, and that shared stacks carry no instance flag.
 
 - The private Prometheus listener exposes queued, reserved, and stopping
   workloads with fixed provider labels. When PostgreSQL is unreachable,
