@@ -385,7 +385,7 @@ mod tests {
         releases::{PublishRelease, ReleaseRepository},
         runtime::{PlayerRuntime, RuntimeAgent, RuntimeOutcome},
     };
-    use chrono::Duration;
+    use chrono::{Duration, SubsecRound as _};
     use secrecy::SecretString;
     use serde_json::json;
     use sqlx::PgPool;
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(repo.current(player).await.unwrap().unwrap().id, first.id);
         assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
         // Prepare a replacement ahead of its opening, without revoking the current route.
-        let opens = Utc::now() + Duration::minutes(3);
+        let opens = Utc::now().trunc_subsecs(6) + Duration::minutes(3);
         let replacement = json!({"provider":"docker", "delivery":"shared","service":"gateway","port":8080,
             "opens_at":opens, "pools":[{"id":"shared", "provider":"docker","enabled":true,"max_active":2,"max_queued":0}]});
         let publish = |revision: &'static str, previous: Uuid| {
