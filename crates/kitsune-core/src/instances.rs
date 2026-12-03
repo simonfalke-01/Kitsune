@@ -6,6 +6,8 @@ use crate::{DomainError, DomainResult};
 
 /// Maximum UTF-8 bytes returned in one runtime log snapshot.
 pub const RUNTIME_LOG_BYTES: usize = 32 * 1024;
+/// Maximum number of gateway checks leased to a runtime agent at once.
+pub const RUNTIME_HEALTH_BATCH: usize = 16;
 
 /// Limit independently scheduled copies of one shared challenge.
 pub const MAX_SHARED_REPLICAS: i16 = 16;

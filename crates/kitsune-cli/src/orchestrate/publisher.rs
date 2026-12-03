@@ -362,6 +362,14 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
                     &token,
                     &workspace,
                     engine,
+                    runtime_shutdown.clone()
+                )),
+                Box::pin(runtime::health::run(
+                    &client,
+                    &connection,
+                    &token,
+                    &workspace,
+                    engine,
                     runtime_shutdown
                 )),
             )

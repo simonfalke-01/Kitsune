@@ -128,11 +128,19 @@ Updated: 2026-12-03 (Asia/Singapore)
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
 - Next for challenge deployment: verify the capacity signal against native
-  autoscalers and add runtime health, resource measurements, and native
-  provider connections. The cross-route
-  responsive and accessibility audit also remains open.
+  autoscalers and add host availability, resource measurements, and native
+  provider connections. The cross-route responsive and accessibility audit
+  also remains open.
 
 ## Verified
+
+- The assigned Compose agent detected a failing HTTP route and a stopped
+  Docker gateway. In both cases the platform withheld relay access, retained
+  the reservation, and restored access on the same lease after recovery.
+  CLI statistics and the organizer instance view showed the unhealthy
+  workload. Keyboard refresh and light and dark layouts were checked at
+  360 px and desktop. The PostgreSQL API test covers scoping, duplicate
+  reports, and stale results after stop.
 
 - The checksummed `kit` binary configured a platform and a separate
   challenge-host directory using the saved platform URL. From both directories,

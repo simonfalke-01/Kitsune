@@ -3930,6 +3930,113 @@
         ],
         "type": "object"
       },
+      "RuntimeHealthClaimRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ComposeProvider"
+          }
+        },
+        "required": [
+          "agent",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "RuntimeHealthClaimResponse": {
+        "properties": {
+          "lease": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "probes": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeHealthProbe"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lease",
+          "probes"
+        ],
+        "type": "object"
+      },
+      "RuntimeHealthProbe": {
+        "properties": {
+          "instance_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "port": {
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "readiness": {
+            "description": "The pinned TCP or HTTP readiness rule."
+          },
+          "service": {
+            "description": "Gateway service from the pinned release.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance_id",
+          "service",
+          "port",
+          "readiness"
+        ],
+        "type": "object"
+      },
+      "RuntimeHealthReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lease": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "results": {
+            "description": "One result per instance in the leased batch. Results for stale leases are ignored.",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeHealthResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent",
+          "lease",
+          "results"
+        ],
+        "type": "object"
+      },
+      "RuntimeHealthResult": {
+        "additionalProperties": false,
+        "properties": {
+          "healthy": {
+            "type": "boolean"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance_id",
+          "healthy"
+        ],
+        "type": "object"
+      },
       "RuntimeLogsClaimRequest": {
         "additionalProperties": false,
         "properties": {
@@ -12017,6 +12124,142 @@
             }
           }
         },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/health": {
+      "post": {
+        "operationId": "claim_runtime_health",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeHealthClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeHealthClaimResponse"
+                }
+              }
+            }
+          },
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Claim checks for due gateways assigned to this agent. Requires an event-scoped runtime token.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "put": {
+        "operationId": "report_runtime_health",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeHealthReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Report live gateway checks. A stopped or reassigned workload cannot be made ready by a stale result.",
         "tags": [
           "challenges"
         ]

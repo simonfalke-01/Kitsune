@@ -307,6 +307,9 @@ or scaffolding alone.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.
+  - [x] Recheck running Compose gateways from the assigned challenge agent.
+        Verify that relay access pauses on degraded health and returns on the
+        same instance after recovery while preserving its capacity reservation.
 - [ ] Expose demand and capacity signals for Kubernetes HPA/KEDA and Nomad
       Autoscaler. Keep ownership, admission, and lifecycle decisions in Kitsune.
   - [x] Publish bounded per-pool recommendations through the private
@@ -349,6 +352,8 @@ or scaffolding alone.
         view or `kit orchestrate challenge` on either VPS.
   - [x] Show per-challenge lifecycle counts and event-wide pool occupancy in
         the challenge admin view and `kit orchestrate challenge stats`.
+  - [x] Show failed and recovered gateway readiness through those same counts
+        and the instance inventory. Audit both transitions.
   - [x] Collect a bounded recent snapshot from an assigned Compose instance
         using the web log viewer or `kit orchestrate challenge logs` on either VPS.
   - [x] Start and stop one shared Compose stack from the organizer web view

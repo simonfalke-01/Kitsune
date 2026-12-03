@@ -1263,6 +1263,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/runtime/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Report live gateway checks. A stopped or reassigned workload cannot be made ready by a stale result. */
+        put: operations["report_runtime_health"];
+        /** Claim checks for due gateways assigned to this agent. Requires an event-scoped runtime token. */
+        post: operations["claim_runtime_health"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/runtime/logs/claim": {
         parameters: {
             query?: never;
@@ -3250,6 +3268,39 @@ export interface components {
             pool_id: string;
             shared: boolean;
             state: string;
+        };
+        RuntimeHealthClaimRequest: {
+            /** Format: uuid */
+            agent: string;
+            provider: components["schemas"]["ComposeProvider"];
+        };
+        RuntimeHealthClaimResponse: {
+            /** Format: uuid */
+            lease: string;
+            probes: components["schemas"]["RuntimeHealthProbe"][];
+        };
+        RuntimeHealthProbe: {
+            /** Format: uuid */
+            instance_id: string;
+            /** Format: int32 */
+            port: number;
+            /** @description The pinned TCP or HTTP readiness rule. */
+            readiness: unknown;
+            /** @description Gateway service from the pinned release. */
+            service: string;
+        };
+        RuntimeHealthReportRequest: {
+            /** Format: uuid */
+            agent: string;
+            /** Format: uuid */
+            lease: string;
+            /** @description One result per instance in the leased batch. Results for stale leases are ignored. */
+            results: components["schemas"]["RuntimeHealthResult"][];
+        };
+        RuntimeHealthResult: {
+            healthy: boolean;
+            /** Format: uuid */
+            instance_id: string;
         };
         RuntimeLogsClaimRequest: {
             /** Format: uuid */
@@ -9012,6 +9063,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeClaimResponse"];
+                };
+            };
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    report_runtime_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeHealthReportRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    claim_runtime_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeHealthClaimRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeHealthClaimResponse"];
                 };
             };
             204: {

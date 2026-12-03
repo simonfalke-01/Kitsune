@@ -1,5 +1,6 @@
 //! Execute durable Compose operations on an assigned challenge host.
 
+pub(super) mod health;
 pub(super) mod logs;
 
 use std::{path::Path, time::Duration};

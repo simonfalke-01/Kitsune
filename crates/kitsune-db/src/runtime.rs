@@ -1,10 +1,12 @@
 //! Durable admission and provider work for managed challenge instances.
 
+mod health;
 mod logs;
 mod pools;
 mod scaling;
 mod shared;
 mod warm;
+pub use health::RuntimeHealthProbe;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
 pub use scaling::{PoolScalingSnapshot, PoolScalingState};
 
@@ -814,6 +816,7 @@ async fn record_change(
         "requested" => "instance.requested",
         "provisioning" => "instance.provisioning",
         "ready" => "instance.ready",
+        "unhealthy" => "instance.unhealthy",
         "deleted" => "instance.deleted",
         "failed" => "instance.failed",
         _ => "instance.stopping",

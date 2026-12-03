@@ -432,6 +432,20 @@ release. It can be true while the challenge host is offline. Use
 `kit orchestrate doctor` from the agent directory to check the provider
 connection. The [API reference](API_ENDPOINTS.md) covers these operations.
 
+### Check gateway health
+
+The running Docker or Podman agent rechecks each workload's pinned HTTP or TCP
+gateway. Two failed checks mark the instance **Unhealthy** and suspend access
+through the relay. A successful check restores the same instance. Assigned
+instances retain their data and pool reservation during a gateway outage.
+Checks normally run about 15 seconds apart. A disconnected agent or an engine
+that cannot be inspected leaves the last reported state visible.
+
+Read the current counts with `kit orchestrate challenge stats` or refresh
+**Admin → Challenges → Instances**. If the instance stays unhealthy, use
+**Logs** or `kit orchestrate challenge logs` to inspect it. For a shared
+challenge with replicas, the relay continues to use its ready replicas.
+
 ## Set live pool limits
 
 Publish a managed release with a named pool in `event.yml`. Use a token scoped

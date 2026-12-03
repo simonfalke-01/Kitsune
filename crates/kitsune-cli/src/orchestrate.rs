@@ -264,17 +264,29 @@ impl PreviewStack {
     }
 
     async fn endpoint(&self, service: &str, port: u16) -> Result<SocketAddr> {
+        self.gateway(service, port)
+            .await?
+            .context("the declared gateway has no project network address")
+    }
+
+    async fn gateway(&self, service: &str, port: u16) -> Result<Option<SocketAddr>> {
         let output = self
             .command()
-            .args(["ps", "--quiet", service])
+            .args(["ps", "--quiet", "--", service])
             .output()
             .await?;
-        let container = std::str::from_utf8(&output.stdout)?.trim();
         ensure!(
-            output.status.success()
-                && (12..=64).contains(&container.len())
+            output.status.success(),
+            "Compose could not list the gateway"
+        );
+        let container = std::str::from_utf8(&output.stdout)?.trim();
+        if container.is_empty() {
+            return Ok(None);
+        }
+        ensure!(
+            (12..=64).contains(&container.len())
                 && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "Compose did not identify the declared preview service"
+            "Compose did not identify the declared gateway"
         );
         let output = Command::new(self.program)
             .kill_on_drop(true)
@@ -293,16 +305,18 @@ impl PreviewStack {
         );
         let networks: serde_json::Value = serde_json::from_slice(&output.stdout)?;
         let network = format!("{}_default", self.project);
-        let address: Ipv4Addr = networks[network]["IPAddress"]
+        let Some(address) = networks[network]["IPAddress"]
             .as_str()
-            .context("preview service is missing its project network address")?
-            .parse()
-            .context("parse the preview service address")?;
+            .filter(|address| !address.is_empty())
+        else {
+            return Ok(None);
+        };
+        let address: Ipv4Addr = address.parse().context("parse the gateway address")?;
         ensure!(
             address.is_private(),
-            "preview service did not receive a private address"
+            "the gateway did not receive a private address"
         );
-        Ok(SocketAddr::from((address, port)))
+        Ok(Some(SocketAddr::from((address, port))))
     }
 
     async fn down(&self) -> Result<()> {
@@ -337,23 +351,35 @@ impl PreviewStack {
 }
 
 async fn wait_for_route(endpoint: SocketAddr, readiness: &Readiness) -> Result<()> {
+    let client = readiness_client()?;
+    while !route_ready(&client, endpoint, readiness).await {
+        time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+fn readiness_client() -> Result<reqwest::Client> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    loop {
-        let ready = match readiness {
-            Readiness::Tcp {} => TcpStream::connect(endpoint).await.is_ok(),
-            Readiness::Http { path } => client
-                .get(format!("http://{endpoint}{path}"))
-                .send()
-                .await
-                .is_ok_and(|response| response.status().is_success()),
-        };
-        if ready {
-            return Ok(());
-        }
-        time::sleep(Duration::from_millis(250)).await;
+    Ok(client)
+}
+
+async fn route_ready(
+    client: &reqwest::Client,
+    endpoint: SocketAddr,
+    readiness: &Readiness,
+) -> bool {
+    match readiness {
+        Readiness::Tcp {} => time::timeout(Duration::from_secs(2), TcpStream::connect(endpoint))
+            .await
+            .is_ok_and(|result| result.is_ok()),
+        Readiness::Http { path } => client
+            .get(format!("http://{endpoint}{path}"))
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success()),
     }
 }

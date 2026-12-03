@@ -67,7 +67,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate instance start`, `status`, `stop` | Request, inspect, or stop your own on-demand lease through the platform API. Reads your event token from standard input                               |
 | `kit orchestrate instance connect`                 | Open a local TCP port to your ready instance through its configured relay. Reads your event token from standard input                                 |
 | `kit orchestrate challenge instances`              | List a challenge's managed instances through the platform API from either VPS. Reads an event token with `instance_manage` from standard input       |
-| `kit orchestrate challenge stats`                  | Show lifecycle counts and event-wide occupancy for the pools in the challenge's current release                                                       |
+| `kit orchestrate challenge stats`                  | Show lifecycle counts, including unhealthy gateways, and event-wide occupancy for the pools in the challenge's current release                       |
 | `kit orchestrate challenge logs`                   | Capture recent logs for a managed instance on its assigned challenge host. Reads an event token with `instance_manage` from standard input            |
 | `kit orchestrate challenge start`                  | Start a shared stack from the challenge's current release. Reads an event token with `instance_manage` from standard input                           |
 | `kit orchestrate challenge replicas --count <n>`  | Set the desired size of a shared challenge. Reads an event token with `instance_manage` from standard input                                           |

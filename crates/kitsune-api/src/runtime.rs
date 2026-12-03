@@ -1,5 +1,6 @@
 //! Participant and organizer instance operations and authenticated agent work.
 
+pub(crate) mod health;
 pub(crate) mod logs;
 pub(crate) mod pools;
 pub(crate) mod scaling;
@@ -241,6 +242,15 @@ fn scheduled_expiry(expires_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
 enum ComposeProvider {
     Docker,
     Podman,
+}
+
+impl ComposeProvider {
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+        }
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -549,11 +559,8 @@ pub(crate) async fn claim(
     let agent = agent(&actor, event, request.agent)?;
     let providers = request
         .providers
-        .into_iter()
-        .map(|provider| match provider {
-            ComposeProvider::Docker => "docker",
-            ComposeProvider::Podman => "podman",
-        })
+        .iter()
+        .map(ComposeProvider::as_str)
         .collect::<Vec<_>>();
     let lease = Uuid::new_v4();
     let work = RuntimeRepository::new(state.db.pool())

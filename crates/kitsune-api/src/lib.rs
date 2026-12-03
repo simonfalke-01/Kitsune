@@ -284,6 +284,8 @@ pub struct ReadinessResponse {
         runtime::logs::capture,
         runtime::logs::claim,
         runtime::logs::complete,
+        runtime::health::claim,
+        runtime::health::report,
         runtime::claim,
         runtime::complete,
         runtime::access,
@@ -477,6 +479,9 @@ pub struct ReadinessResponse {
         runtime::RuntimeClaimRequest,
         runtime::RuntimeClaimResponse,
         runtime::RuntimeReportRequest,
+        runtime::health::RuntimeHealthClaimRequest,
+        runtime::health::RuntimeHealthClaimResponse,
+        runtime::health::RuntimeHealthReportRequest,
         runtime::RuntimeAccessResponse,
         runtime::RelayAuthorizeRequest,
         runtime::RelayAuthorizeResponse,
@@ -886,6 +891,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/runtime/claim",
             post(runtime::claim).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/health",
+            post(runtime::health::claim)
+                .put(runtime::health::report)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/{instance_id}",
@@ -1332,6 +1343,193 @@ mod tests {
         assert_eq!(saved["operator_limits"], limits);
         let reset = authorized_json_request(&app, "DELETE", &path, &admin, None).await;
         assert!(reset["operator_limits"].is_null());
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn leased_gateway_checks_degrade_and_recover_only_the_assigned_workload(pool: PgPool) {
+        let app = router(test_state(pool.clone()));
+        let admin = setup_test_admin(
+            &app,
+            "Runtime health",
+            "runtime-health",
+            "Owner",
+            "owner@runtime.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Gateways", "gateways").await;
+        let event = event["id"].as_str().unwrap();
+        let event_id = event.parse::<Uuid>().unwrap();
+        let owner = admin.user_id.parse::<Uuid>().unwrap();
+        let agent = Uuid::new_v4();
+        let instance = Uuid::new_v4();
+        let challenge = Uuid::new_v4();
+        let release = Uuid::new_v4();
+        let origin = serde_json::json!({"protocol":"tcp","transport":"websocket","relay_origin":"https://challenge.example.test"});
+        sqlx::query("INSERT INTO challenges(id,event_id,name,category,description,kind,state,scoring,visibility,created_at,updated_at)
+            VALUES($1,$2,'Gateway','Operations','','{\"type\":\"dynamic_instance\",\"template\":\"gateway\"}',
+            'published','{\"kind\":\"static\",\"points\":100}','{\"division_ids\":[],\"prerequisites\":[]}',now(),now())")
+            .bind(challenge).bind(event_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO managed_challenge_releases(id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact)
+            VALUES($1,$2,'gateway',repeat('a',40),repeat('b',64),$3)")
+            .bind(release).bind(event_id).bind(serde_json::json!({"service":"gateway","port":8080,"readiness":{"type":"http","path":"/ready"}}))
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO instances(id,event_id,challenge_id,user_id,orchestrator,template,state,connection,
+            idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,runtime_agent_id)
+            VALUES($1,$2,$3,$4,'docker','gateway','ready',$5,$1,now() + interval '1 hour',now(),now(),$6,'runner',$7)")
+            .bind(instance).bind(event_id).bind(challenge).bind(owner).bind(&origin).bind(release).bind(agent)
+            .execute(&pool).await.unwrap();
+
+        let issue = |scope: &str| {
+            let body = serde_json::json!({"name":"Health test","scopes":[scope],"event_ids":[event],"expires_in_days":1});
+            authorized_json_request(&app, "POST", "/api/v1/auth/tokens", &admin, Some(body))
+        };
+        let token = issue("instance_manage").await;
+        let read_only = issue("challenge_read").await;
+        let path = format!("/api/v1/events/{event}/runtime/health");
+        let call = |method: &str, token: Option<&serde_json::Value>, body: serde_json::Value| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(&path)
+                .header(header::CONTENT_TYPE, "application/json");
+            request = match token {
+                Some(token) => request.header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", token["token"].as_str().unwrap()),
+                ),
+                None => request
+                    .header(header::COOKIE, &admin.cookies)
+                    .header("x-csrf-token", &admin.csrf),
+            };
+            app.clone()
+                .oneshot(request.body(Body::from(body.to_string())).unwrap())
+        };
+        let claim = serde_json::json!({"agent":agent,"provider":"docker"});
+        assert_eq!(
+            call("POST", None, claim.clone()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            call("POST", Some(&read_only), claim.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let wrong_host = Uuid::new_v4();
+        assert_eq!(
+            call(
+                "POST",
+                Some(&token),
+                serde_json::json!({"agent":wrong_host,"provider":"docker"})
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            call(
+                "POST",
+                Some(&token),
+                serde_json::json!({"agent":agent,"provider":"podman"})
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+
+        let stats_path = format!("/api/v1/events/{event}/challenges/{challenge}/runtime-stats");
+        let state = || {
+            sqlx::query_as::<_, (String, Option<serde_json::Value>)>(
+                "SELECT state,connection FROM instances WHERE id=$1",
+            )
+            .bind(instance)
+            .fetch_one(&pool)
+        };
+        let due = || {
+            sqlx::query("UPDATE instances SET runtime_health_due_at = now() WHERE id=$1")
+                .bind(instance)
+                .execute(&pool)
+        };
+        for (healthy, expected) in [(false, "ready"), (false, "unhealthy"), (true, "ready")] {
+            due().await.unwrap();
+            let response = call("POST", Some(&token), claim.clone()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let work = response_json(response).await;
+            assert_eq!(
+                work["probes"],
+                serde_json::json!([{"instance_id":instance,"service":"gateway","port":8080,"readiness":{"type":"http","path":"/ready"}}])
+            );
+            assert_eq!(
+                call("POST", Some(&token), claim.clone())
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::NO_CONTENT
+            );
+            let result = serde_json::json!({"instance_id":instance,"healthy":healthy});
+            let report = |reported_agent, results| serde_json::json!({"agent":reported_agent,"lease":work["lease"],"results":results});
+            let duplicates = report(agent, vec![result.clone(), result.clone()]);
+            assert_eq!(
+                call("PUT", Some(&token), duplicates)
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+            let other_report = report(wrong_host, vec![result.clone()]);
+            assert_eq!(
+                call("PUT", Some(&token), other_report)
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::NO_CONTENT
+            );
+            let body = report(agent, vec![result]);
+            for _ in 0..2 {
+                assert_eq!(
+                    call("PUT", Some(&token), body.clone())
+                        .await
+                        .unwrap()
+                        .status(),
+                    StatusCode::NO_CONTENT
+                );
+            }
+            assert_eq!(
+                state().await.unwrap(),
+                (expected.into(), Some(origin.clone()))
+            );
+            let stats = authorized_json_request(&app, "GET", &stats_path, &admin, None).await;
+            assert_eq!(stats["instances"][expected], 1);
+        }
+        due().await.unwrap();
+        let work = response_json(call("POST", Some(&token), claim).await.unwrap()).await;
+        let stop_path =
+            format!("/api/v1/events/{event}/challenges/{challenge}/instances/{instance}");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(stop_path)
+                    .header(header::COOKIE, &admin.cookies)
+                    .header("x-csrf-token", &admin.csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let stale = serde_json::json!({"agent":agent,"lease":work["lease"],"results":[{"instance_id":instance,"healthy":true}]});
+        assert_eq!(
+            call("PUT", Some(&token), stale).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(state().await.unwrap(), ("stopping".into(), None));
+        let actions = sqlx::query_scalar::<_, String>("SELECT action FROM audit_log WHERE resource_id = $1 AND action IN ('instance.unhealthy','instance.ready') ORDER BY occurred_at,id")
+            .bind(instance.to_string()).fetch_all(&pool).await.unwrap();
+        assert_eq!(actions, ["instance.unhealthy", "instance.ready"]);
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]
