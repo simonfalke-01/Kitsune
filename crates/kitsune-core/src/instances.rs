@@ -55,6 +55,14 @@ pub struct RuntimePoolLimits {
     pub warm_capacity: Option<u32>,
 }
 
+/// Bounds on the capacity signal sent to a pool's infrastructure scaler.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeAutoscaleBounds {
+    pub min_slots: u32,
+    pub max_slots: u32,
+}
+
 /// Provider-independent lifecycle for a challenge instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

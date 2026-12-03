@@ -376,6 +376,16 @@
         ],
         "type": "object"
       },
+      "AutoscaleState": {
+        "enum": [
+          "disabled",
+          "missing_provider",
+          "mixed_providers",
+          "above_ceiling",
+          "available"
+        ],
+        "type": "string"
+      },
       "BracketMutationRequest": {
         "description": "Organizer bracket create/update document.",
         "properties": {
@@ -2971,6 +2981,99 @@
         },
         "required": [
           "key"
+        ],
+        "type": "object"
+      },
+      "PoolAutoscaleBounds": {
+        "additionalProperties": false,
+        "properties": {
+          "max_slots": {
+            "description": "Maximum slots to recommend within the pool's admission limits.",
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "min_slots": {
+            "description": "Minimum number of slots to recommend until the event ends.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_slots",
+          "max_slots"
+        ],
+        "type": "object"
+      },
+      "PoolAutoscaleResponse": {
+        "properties": {
+          "bounds": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PoolAutoscaleBounds",
+                "description": "Null when the pool has no autoscaling signal configured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_max_slots": {
+            "description": "Tighter of the scaling maximum and effective release ceilings.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pool_id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "queued": {
+            "description": "Unexpired requests that still need a provider claim.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recommended_slots": {
+            "description": "Omitted from Prometheus and null here when the pool cannot safely recommend a size.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reserved": {
+            "description": "Slots occupied, including resources awaiting cleanup.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AutoscaleState"
+          },
+          "warm_target": {
+            "description": "Standbys eligible for the current opening window.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "observed_at",
+          "pool_id",
+          "reserved",
+          "queued",
+          "warm_target",
+          "state"
         ],
         "type": "object"
       },
@@ -12263,6 +12366,219 @@
           }
         },
         "summary": "Set live ceilings within the pool limits declared by each release. Requires event_manage.",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/pools/{pool_id}/autoscale": {
+      "delete": {
+        "operationId": "disable_runtime_pool_autoscale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolAutoscaleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disable a pool's scaling signal. Requires event_manage.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "get": {
+        "operationId": "get_runtime_pool_autoscale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolAutoscaleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect a pool's infrastructure scaling signal. Requires event_manage.",
+        "tags": [
+          "challenges"
+        ]
+      },
+      "put": {
+        "operationId": "set_runtime_pool_autoscale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolAutoscaleBounds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolAutoscaleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Publish a bounded infrastructure scaling signal for a pool. Requires event_manage.",
         "tags": [
           "challenges"
         ]

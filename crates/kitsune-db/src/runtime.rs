@@ -2,9 +2,11 @@
 
 mod logs;
 mod pools;
+mod scaling;
 mod shared;
 mod warm;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
+pub use scaling::{PoolScalingSnapshot, PoolScalingState};
 
 use chrono::{DateTime, Duration, Utc};
 use kitsune_core::{

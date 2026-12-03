@@ -1314,6 +1314,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/runtime/pools/{pool_id}/autoscale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a pool's infrastructure scaling signal. Requires event_manage. */
+        get: operations["get_runtime_pool_autoscale"];
+        /** Publish a bounded infrastructure scaling signal for a pool. Requires event_manage. */
+        put: operations["set_runtime_pool_autoscale"];
+        post?: never;
+        /** Disable a pool's scaling signal. Requires event_manage. */
+        delete: operations["disable_runtime_pool_autoscale"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/runtime/{instance_id}": {
         parameters: {
             query?: never;
@@ -1827,6 +1846,8 @@ export interface components {
             /** @description Opaque cursor for the next page, when one exists. */
             next_cursor?: string | null;
         };
+        /** @enum {string} */
+        AutoscaleState: "disabled" | "missing_provider" | "mixed_providers" | "above_ceiling" | "available";
         /** @description Organizer bracket create/update document. */
         BracketMutationRequest: {
             /**
@@ -2860,6 +2881,51 @@ export interface components {
         /** @description Permission available to custom roles. */
         PermissionResponse: {
             key: string;
+        };
+        PoolAutoscaleBounds: {
+            /**
+             * Format: int32
+             * @description Maximum slots to recommend within the pool's admission limits.
+             */
+            max_slots: number;
+            /**
+             * Format: int32
+             * @description Minimum number of slots to recommend until the event ends.
+             */
+            min_slots: number;
+        };
+        PoolAutoscaleResponse: {
+            bounds?: components["schemas"]["PoolAutoscaleBounds"] | null;
+            /**
+             * Format: int64
+             * @description Tighter of the scaling maximum and effective release ceilings.
+             */
+            effective_max_slots?: number | null;
+            /** Format: date-time */
+            observed_at: string;
+            pool_id: string;
+            provider?: string | null;
+            /**
+             * Format: int64
+             * @description Unexpired requests that still need a provider claim.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Omitted from Prometheus and null here when the pool cannot safely recommend a size.
+             */
+            recommended_slots?: number | null;
+            /**
+             * Format: int64
+             * @description Slots occupied, including resources awaiting cleanup.
+             */
+            reserved: number;
+            state: components["schemas"]["AutoscaleState"];
+            /**
+             * Format: int64
+             * @description Standbys eligible for the current opening window.
+             */
+            warm_target: number;
         };
         PoolLimits: {
             /**
@@ -9205,6 +9271,156 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PoolLimitsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_runtime_pool_autoscale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolAutoscaleResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_runtime_pool_autoscale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoolAutoscaleBounds"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolAutoscaleResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disable_runtime_pool_autoscale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                pool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolAutoscaleResponse"];
                 };
             };
             401: {

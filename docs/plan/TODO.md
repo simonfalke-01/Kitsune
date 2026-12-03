@@ -309,6 +309,10 @@ or scaffolding alone.
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.
 - [ ] Expose demand and capacity signals for Kubernetes HPA/KEDA and Nomad
       Autoscaler. Keep ownership, admission, and lifecycle decisions in Kitsune.
+  - [x] Publish bounded per-pool recommendations through the private
+        Prometheus listener. Verify queue demand, occupied slots, cleanup,
+        and signal withdrawal after a cap reduction with live Prometheus.
+  - [ ] Verify the signal against native Kubernetes and Nomad controllers.
 - [ ] Reap expired or abandoned instances, rotate flags without cross-team
       exposure, and report lifecycle/capacity state in realtime to players and
       organizers.
@@ -336,6 +340,8 @@ or scaffolding alone.
   - [x] Maintain a configurable pool of one-use Compose standbys under the live
         slot cap. Reclaim idle standbys for queued demand and expose occupancy
         through the CLI, organizer web interface, and private metrics endpoint.
+  - [x] Set, inspect, and disable audited pool autoscaling recommendations
+        through `kit orchestrate pool autoscale` from either VPS.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.

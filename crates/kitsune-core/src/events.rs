@@ -9,7 +9,7 @@ use crate::{
         ChallengeId, EventId, FlowId, InstanceId, NotificationId, OrganizationId, SubmissionId,
         SurveyResponseId, TeamId, UserId, WriteupId,
     },
-    instances::RuntimePoolLimits,
+    instances::{RuntimeAutoscaleBounds, RuntimePoolLimits},
     scoring::CompetitorId,
 };
 
@@ -205,6 +205,11 @@ pub enum DomainEvent {
         pool_id: String,
         limits: Option<RuntimePoolLimits>,
     },
+    /// An event operator changed or disabled a pool's capacity signal.
+    RuntimePoolAutoscaleChanged {
+        pool_id: String,
+        bounds: Option<RuntimeAutoscaleBounds>,
+    },
     /// An organizer changed the desired size of a shared challenge.
     SharedReplicasChanged {
         challenge_id: ChallengeId,
@@ -272,6 +277,7 @@ impl DomainEvent {
             Self::InstanceChanged { .. } => "instance.changed",
             Self::FlagRotated { .. } => "instance.flag_rotated",
             Self::RuntimePoolLimitsChanged { .. } => "runtime.pool.limits.changed",
+            Self::RuntimePoolAutoscaleChanged { .. } => "runtime.pool.autoscale.changed",
             Self::SharedReplicasChanged { .. } => "challenge.shared.replicas.changed",
             Self::AutomationActivated { .. } => "automation.activated",
             Self::AutomationExecuted { .. } => "automation.executed",

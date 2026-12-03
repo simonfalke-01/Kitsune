@@ -5,7 +5,7 @@ use axum::{Router, extract::State, http::header, routing::get};
 use kitsune_core::instances::Provider;
 use kitsune_db::{
     PostgresStore,
-    runtime::{RuntimePressure, RuntimeRepository},
+    runtime::{PoolScalingSnapshot, RuntimePressure, RuntimeRepository},
 };
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle, PrometheusRecorder};
 use tokio::{net::TcpListener, task::JoinHandle};
@@ -54,7 +54,11 @@ pub(crate) async fn start(
 async fn scrape(State(metrics): State<Metrics>) -> impl axum::response::IntoResponse {
     let mut output = metrics.handle.render();
     let runtime = RuntimeRepository::new(metrics.store.pool());
-    let pressure = tokio::time::timeout(Duration::from_secs(2), runtime.pressure()).await;
+    let timeout = Duration::from_secs(2);
+    let (pressure, scaling) = tokio::join!(
+        tokio::time::timeout(timeout, runtime.pressure()),
+        tokio::time::timeout(timeout, runtime.scaling_signals())
+    );
     let available = if let Ok(Ok(pressure)) = pressure {
         append_runtime_pressure(&mut output, &pressure);
         1
@@ -65,6 +69,19 @@ async fn scrape(State(metrics): State<Metrics>) -> impl axum::response::IntoResp
     output.push_str("# TYPE kitsune_runtime_metrics_available gauge\n");
     writeln!(output, "kitsune_runtime_metrics_available {available}")
         .expect("write runtime metrics");
+    let scaling_available = if let Ok(Ok(scaling)) = scaling {
+        append_pool_signals(&mut output, &scaling);
+        1
+    } else {
+        0
+    };
+    output.push_str("# HELP kitsune_runtime_pool_metrics_available Whether PostgreSQL returned a pool scaling snapshot.\n");
+    output.push_str("# TYPE kitsune_runtime_pool_metrics_available gauge\n");
+    writeln!(
+        output,
+        "kitsune_runtime_pool_metrics_available {scaling_available}"
+    )
+    .expect("write pool metrics");
     (
         [
             (
@@ -75,6 +92,72 @@ async fn scrape(State(metrics): State<Metrics>) -> impl axum::response::IntoResp
         ],
         output,
     )
+}
+
+fn append_pool_signals(output: &mut String, pools: &[PoolScalingSnapshot]) {
+    type Gauge = (
+        &'static str,
+        &'static str,
+        fn(&PoolScalingSnapshot) -> Option<i64>,
+    );
+    let gauges: [Gauge; 6] = [
+        (
+            "reserved_slots",
+            "Slots still occupied including pending cleanup.",
+            |pool| Some(pool.reserved),
+        ),
+        (
+            "queued_requests",
+            "Unexpired demand waiting to be allocated.",
+            |pool| Some(pool.queued),
+        ),
+        (
+            "warm_target_slots",
+            "Standby slots eligible for the current opening window.",
+            |pool| Some(pool.warm_target),
+        ),
+        (
+            "effective_max_slots",
+            "Tighter of configured and release capacity ceilings.",
+            |pool| pool.effective_max_slots,
+        ),
+        (
+            "recommended_slots",
+            "Bounded demand signal. Missing when a safe size cannot be recommended.",
+            |pool| pool.recommended_slots,
+        ),
+        (
+            "observed_timestamp_seconds",
+            "Epoch time of the most recent database observation.",
+            |pool| Some(pool.observed_at.timestamp()),
+        ),
+    ];
+    output.push_str("# HELP kitsune_runtime_pool_signal_available Whether the selected pool can safely recommend a size.\n");
+    output.push_str("# TYPE kitsune_runtime_pool_signal_available gauge\n");
+    for pool in pools {
+        writeln!(
+            output,
+            "kitsune_runtime_pool_signal_available{{event_id=\"{}\",pool_id=\"{}\"}} {}",
+            pool.event,
+            pool.pool,
+            u8::from(pool.recommended_slots.is_some())
+        )
+        .expect("write pool metrics");
+    }
+    for (metric, help, value) in gauges {
+        let name = format!("kitsune_runtime_pool_{metric}");
+        writeln!(output, "# HELP {name} {help}\n# TYPE {name} gauge").expect("write pool metrics");
+        for pool in pools {
+            if let (Some(provider), Some(value)) = (&pool.provider, value(pool)) {
+                writeln!(
+                    output,
+                    "{name}{{event_id=\"{}\",pool_id=\"{}\",provider=\"{provider}\"}} {value}",
+                    pool.event, pool.pool
+                )
+                .expect("write pool metrics");
+            }
+        }
+    }
 }
 
 fn append_runtime_pressure(output: &mut String, pressure: &[RuntimePressure]) {

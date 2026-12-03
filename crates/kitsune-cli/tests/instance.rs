@@ -432,6 +432,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         let shared = format!("/api/v1/events/{event}/challenges/{challenge}/shared-instance");
         let replicas = format!("/api/v1/events/{event}/challenges/{challenge}/shared-replicas");
         let pool = format!("/api/v1/events/{event}/runtime/pools/runner");
+        let scaling = format!("{pool}/autoscale");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -505,6 +506,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 r#"{"desired":2,"maximum":2,"ready":1,"serving":1,"serving_release_id":null}"#
                     .into(),
             ),
+            (format!("PUT {scaling} HTTP/1.1"), "200 OK", r#"{"state":"available","recommended_slots":2}"#.into()),
+            (format!("GET {scaling} HTTP/1.1"), "200 OK", r#"{"state":"available","recommended_slots":2}"#.into()),
+            (format!("DELETE {scaling} HTTP/1.1"), "200 OK", r#"{"state":"disabled","recommended_slots":null}"#.into()),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -537,6 +541,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
                 let expected = if request.contains("/shared-replicas ") {
                     serde_json::json!({"replicas":2})
+                } else if request.contains("/autoscale ") {
+                    serde_json::json!({"min_slots":1,"max_slots":4})
                 } else {
                     serde_json::json!({"max_active":2, "max_queued":1, "warm_capacity":1})
                 };
@@ -692,6 +698,35 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         .args(["--count", "2"]);
     let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
     assert_eq!(response["desired"], 2);
+    for (directory, action) in [
+        (&instance.0, "set"),
+        (&publisher.0, "status"),
+        (&commands.0, "disable"),
+    ] {
+        let mut entry = command();
+        entry.current_dir(directory).args([
+            "orchestrate",
+            "pool",
+            "autoscale",
+            action,
+            "--event",
+            &event,
+            "--pool",
+            "runner",
+        ]);
+        if action == "set" {
+            entry.args(["--min-slots", "1", "--max-slots", "4"]);
+        }
+        let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+        assert_eq!(
+            response["state"],
+            if action == "disable" {
+                "disabled"
+            } else {
+                "available"
+            }
+        );
+    }
     api.join().unwrap();
 
     let systemctl = commands.0.join("systemctl");

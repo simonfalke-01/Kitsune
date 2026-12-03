@@ -272,6 +272,7 @@ impl RealtimeAudience {
             DomainEvent::InstanceChanged { .. }
             | DomainEvent::FlagRotated { .. }
             | DomainEvent::RuntimePoolLimitsChanged { .. }
+            | DomainEvent::RuntimePoolAutoscaleChanged { .. }
             | DomainEvent::SharedReplicasChanged { .. } => "instance_manage",
             DomainEvent::AutomationActivated { .. } | DomainEvent::AutomationExecuted { .. } => {
                 "automation_manage"

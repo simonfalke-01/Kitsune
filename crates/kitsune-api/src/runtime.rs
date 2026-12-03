@@ -2,6 +2,7 @@
 
 pub(crate) mod logs;
 pub(crate) mod pools;
+pub(crate) mod scaling;
 
 use axum::{
     Json,

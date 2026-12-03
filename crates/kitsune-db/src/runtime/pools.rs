@@ -105,13 +105,14 @@ impl RuntimeRepository<'_> {
     }
 }
 
-async fn require_pool(
+pub(super) async fn require_pool(
     connection: &mut PgConnection,
     event: EventId,
     pool: &str,
 ) -> DomainResult<()> {
     let exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM runtime_pool_limits WHERE event_id = $1 AND pool_id = $2)
+            OR EXISTS (SELECT 1 FROM runtime_pool_autoscale WHERE event_id = $1 AND pool_id = $2)
             OR EXISTS (SELECT 1 FROM instances WHERE event_id = $1 AND pool_id = $2 AND release_id IS NOT NULL
                 AND state IN ('requested','provisioning','ready','unhealthy','stopping'))
             OR EXISTS (SELECT 1 FROM managed_challenge_releases r

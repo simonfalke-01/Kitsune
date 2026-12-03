@@ -34,7 +34,8 @@ GitHub push delivery.
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
 before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance)
 and [run shared stacks](#start-and-stop-a-shared-stack).
-Direct browser routing and autoscaling provider infrastructure are pending.
+Kitsune publishes pool capacity recommendations through Prometheus. Direct
+browser routing and native provider autoscalers are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -481,6 +482,66 @@ limit when an unassigned standby can give up its slot.
 web view show the target and the ready and starting counts. Use
 `--warm-capacity 0` to retire standbys. Omit the flag when setting limits to
 use the release's target. Changing the target preserves assigned workloads.
+
+### Publish an autoscaling signal
+
+Enable [the private Prometheus listener](DEPLOYMENT.md#health-logging-and-capacity) on
+the platform host. From either VPS, choose a published pool and supply an
+event token with `event_manage`.
+
+```sh
+kit orchestrate pool autoscale set --event "$event_id" --pool compose-east \
+  --min-slots 1 --max-slots 8 < "$event_token_file"
+kit orchestrate pool autoscale status --event "$event_id" --pool compose-east \
+  < "$event_token_file"
+kit orchestrate pool autoscale disable --event "$event_id" --pool compose-east \
+  < "$event_token_file"
+```
+
+The recommendation uses unexpired queued demand, slots still occupied, and
+standbys eligible for the current opening window. Its ceiling is the lowest
+applicable limit across the configured scaling maximum, current or occupied
+release pools, and live pool settings. When the event ends, the recommendation
+falls with cleanup and reaches zero when no resources are reserved.
+
+Use `state` and `recommended_slots` to check the result. If a lower cap is
+already below occupancy, or releases use the same pool ID with different
+providers, Kitsune withholds the recommendation. Wait for cleanup or restore
+the prior limit. Use a distinct pool ID for each provider when migrating
+workloads. Admission, ownership, and teardown still run through Kitsune.
+
+An external controller can consume the recommendation using the event UUID,
+pool ID, and provider labels. This query deduplicates API replicas and discards
+samples whose database observation is older than 60 seconds. Replace the
+sample labels with those of the target pool.
+
+```promql
+max(
+  kitsune_runtime_pool_recommended_slots{event_id="EVENT_UUID",pool_id="compose-east",provider="docker"}
+  and on (job,instance,event_id,pool_id,provider)
+  (time() - kitsune_runtime_pool_observed_timestamp_seconds{event_id="EVENT_UUID",pool_id="compose-east",provider="docker"} < 60)
+)
+```
+
+Set the Prometheus scrape interval below the freshness window. Use the signal
+for infrastructure that can drain occupied workers before scale-down. The
+configured bounds are in workload slots. Divide by the number of usable slots
+per worker and round up if the controller expects a worker count. Apply limits
+and downscale stabilization on the controller too.
+
+- For Kubernetes HPA, expose the query through an external metrics adapter
+  and use an `AverageValue` target equal to the number of slots per worker.
+  With KEDA, use the Prometheus trigger with `metricType: AverageValue` and
+  the same threshold. Set `ignoreNullValues: "false"` so a missing
+  recommendation reports an error. [Kubernetes HPA](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) [KEDA Prometheus trigger](https://keda.sh/docs/2.18/scalers/prometheus/) [KEDA metric types](https://keda.sh/docs/2.18/reference/scaledobject-spec/#triggers)
+- For Nomad Autoscaler, pass a worker-count query to the `pass-through`
+  strategy. Use an instant query and `on_check_error = "fail"` to preserve
+  capacity when the check fails. Configure the infrastructure target and
+  cooldown in Nomad. [Nomad pass-through strategy](https://developer.hashicorp.com/nomad/tools/autoscaling/plugins/strategy/pass-through) [Nomad scaling policy](https://developer.hashicorp.com/nomad/tools/autoscaling/policy)
+
+The Compose rehearsal verifies this signal through Prometheus. Native
+Kubernetes and Nomad workload execution and controller integration remain
+pending.
 
 ## Read instance logs
 

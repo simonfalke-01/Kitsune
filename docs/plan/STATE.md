@@ -127,11 +127,19 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add provider autoscaling, runtime health and
-  resource measurements, and native provider connections. The cross-route
+- Next for challenge deployment: verify the capacity signal against native
+  autoscalers and add runtime health, resource measurements, and native
+  provider connections. The cross-route
   responsive and accessibility audit also remains open.
 
 ## Verified
+
+- The checksummed `kit` binary configured a platform and a separate
+  challenge-host directory using the saved platform URL. From both directories,
+  the CLI configured and read the event pool recommendation. A real Prometheus
+  scrape tracked unexpired demand, withdrew the recommendation below occupied
+  capacity, and returned to zero after cleanup. The Compose listener bound to
+  loopback and could move ports or be disabled through `kit`.
 
 - A Docker rehearsal connected to the scheduled shared gateway through the
   CLI after opening. The old gateway continued serving while the replacement

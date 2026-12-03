@@ -274,6 +274,9 @@ pub struct ReadinessResponse {
         runtime::pools::get,
         runtime::pools::set,
         runtime::pools::reset,
+        runtime::scaling::get,
+        runtime::scaling::set,
+        runtime::scaling::disable,
         runtime::stop_managed,
         runtime::start_shared,
         runtime::stop_shared,
@@ -465,6 +468,8 @@ pub struct ReadinessResponse {
         runtime::SharedReplicaStatus,
         runtime::pools::PoolLimits,
         runtime::pools::PoolLimitsResponse,
+        runtime::scaling::PoolAutoscaleBounds,
+        runtime::scaling::PoolAutoscaleResponse,
         runtime::logs::RuntimeLogsResponse,
         runtime::logs::RuntimeLogsClaimRequest,
         runtime::logs::RuntimeLogsClaimResponse,
@@ -845,6 +850,13 @@ pub fn router(state: AppState) -> Router {
             get(runtime::pools::get)
                 .put(runtime::pools::set)
                 .delete(runtime::pools::reset)
+                .layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/pools/{pool_id}/autoscale",
+            get(runtime::scaling::get)
+                .put(runtime::scaling::set)
+                .delete(runtime::scaling::disable)
                 .layer(DefaultBodyLimit::max(1024)),
         )
         .route(

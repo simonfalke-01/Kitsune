@@ -186,7 +186,7 @@ mod tests {
     use kitsune_core::{
         DomainError,
         identity::{ChallengeId, EventId, OrganizationId, UserId},
-        instances::RuntimePoolLimits,
+        instances::{RuntimeAutoscaleBounds, RuntimePoolLimits},
     };
     use secrecy::SecretString;
     use serde_json::json;
@@ -272,6 +272,32 @@ mod tests {
             user,
         };
         let repo = super::super::RuntimeRepository::new(&pool);
+        assert!(repo.scaling_signals().await.unwrap().is_empty());
+        let scale = RuntimeAutoscaleBounds {
+            min_slots: 0,
+            max_slots: 3,
+        };
+        let (signal, change) = repo
+            .set_pool_scaling(organization, event, user, "runner", Some(scale))
+            .await
+            .unwrap();
+        assert!(change.is_some());
+        assert_eq!(signal.effective_max_slots, Some(1));
+        assert_eq!(signal.recommended_slots, Some(1));
+        assert_eq!(signal.warm_target, 1);
+        assert_eq!(signal.provider.as_deref(), Some("docker"));
+        assert!(
+            repo.set_pool_scaling(organization, event, user, "runner", Some(scale))
+                .await
+                .unwrap()
+                .1
+                .is_none()
+        );
+        assert!(matches!(
+            repo.pool_scaling(OrganizationId(Uuid::now_v7()), event, "runner")
+                .await,
+            Err(DomainError::NotFound)
+        ));
         let lease = Uuid::new_v4();
         assert!(
             repo.claim(agent, &["docker"], lease, false)
@@ -382,6 +408,33 @@ mod tests {
         let demand = repo.request(player(second)).await.unwrap().instance;
         assert_eq!(demand.release_id, releases[1]);
         assert_eq!(demand.state, "requested");
+        let points = repo.scaling_signals().await.unwrap();
+        assert_eq!(points.len(), 1);
+        assert_eq!(
+            (
+                points[0].reserved,
+                points[0].queued,
+                points[0].recommended_slots
+            ),
+            (1, 1, Some(1))
+        );
+        let pause = RuntimePoolLimits {
+            max_active: 0,
+            max_queued: 0,
+            warm_capacity: Some(0),
+        };
+        repo.set_pool_limits(organization, event, user, "runner", Some(pause))
+            .await
+            .unwrap();
+        let signal = repo
+            .pool_scaling(organization, event, "runner")
+            .await
+            .unwrap();
+        assert_eq!(signal.state, super::super::PoolScalingState::AboveCeiling);
+        assert_eq!(signal.recommended_slots, None);
+        repo.set_pool_limits(organization, event, user, "runner", None)
+            .await
+            .unwrap();
         assert!(matches!(
             repo.request(player(first)).await,
             Err(DomainError::LimitExceeded(_))
@@ -483,5 +536,33 @@ mod tests {
                 .await,
             Err(DomainError::Validation(_))
         ));
+        let podman_artifact = json!({"provider":"podman", "delivery":"on_demand",
+          "pools":[{"id":"runner","provider":"podman","enabled":true,"max_active":1,"max_queued":0}]});
+        ReleaseRepository::new(&pool)
+            .publish(PublishRelease {
+                organization,
+                event,
+                actor: user,
+                challenge: "workbench",
+                source_commit: &"c".repeat(40),
+                artifact_sha256: &"d".repeat(64),
+                artifact: &podman_artifact,
+                expected_previous: Some(releases[1]),
+            })
+            .await
+            .unwrap();
+        let mixed = repo
+            .pool_scaling(organization, event, "runner")
+            .await
+            .unwrap();
+        assert_eq!(mixed.state, super::super::PoolScalingState::MixedProviders);
+        assert_eq!(mixed.recommended_slots, None);
+        let (signal, change) = repo
+            .set_pool_scaling(organization, event, user, "runner", None)
+            .await
+            .unwrap();
+        assert!(change.is_some());
+        assert_eq!(signal.state, super::super::PoolScalingState::Disabled);
+        assert!(repo.scaling_signals().await.unwrap().is_empty());
     }
 }
