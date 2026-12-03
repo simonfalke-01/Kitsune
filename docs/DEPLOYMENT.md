@@ -257,9 +257,20 @@ kit logs --directory ./my-event --tail 100 --service api
 kit doctor --directory ./my-event
 ```
 
-The API writes structured JSON logs to stdout. It can also expose Prometheus
-metrics on a separate listener. Collector setup requires private network
-access to that listener. [Metrics settings](CONFIGURATION.md#api-server-settings)
+The API writes structured JSON logs to stdout. To expose Prometheus metrics
+on the platform host, select a metrics port in `kit init` or use `--metrics-port`
+in scripts. For an existing instance, set or change the port with `kit`.
+
+```sh
+kit metrics set --directory ./my-event --port 9091
+kit up --directory ./my-event
+```
+
+Scrape `http://127.0.0.1:9091/metrics` locally, or forward the listener through
+your private collector infrastructure. Keep the metrics port out of the public
+Caddy configuration. To remove the listener, run `kit metrics disable` and
+`kit up` for the same directory. When restoring to a different host, choose a
+free port with `kit restore --metrics-port`.
 
 Start with these queries. The API histogram measures time to response headers.
 Realtime dispatch measures from event creation to the server's stream write

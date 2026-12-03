@@ -35,6 +35,9 @@ pub(crate) struct RestoreOptions {
     /// Local web port for the restored instance.
     #[arg(long, default_value_t = DEFAULT_PORT)]
     port: std::num::NonZeroU16,
+    /// Optional loopback port for the private Prometheus listener on this host.
+    #[arg(long)]
+    metrics_port: Option<std::num::NonZeroU16>,
     /// Public HTTPS origin when returning the restored instance to service.
     #[arg(long)]
     public_origin: Option<String>,
@@ -169,6 +172,7 @@ pub(crate) fn restore(options: RestoreOptions) -> Result<()> {
             web_image: &manifest.web_image,
             profile: manifest.profile,
             port: options.port,
+            metrics_port: options.metrics_port,
             public_origin: options.public_origin.as_deref(),
             skip_pull: options.skip_pull,
             restoring: true,

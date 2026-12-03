@@ -105,9 +105,11 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          ./kit init release-smoke --yes --profile lean --port 53000
+          ./kit init release-smoke --yes --profile lean --port 53000 --metrics-port 53002
           ./kit up --directory release-smoke
           ./kit doctor --directory release-smoke
+          curl --fail --silent --show-error http://127.0.0.1:53002/metrics --output metrics.txt
+          grep -Fxq 'kitsune_runtime_metrics_available 1' metrics.txt
           curl --fail --silent --show-error --location http://localhost:53000/docs --output book.html
           grep -Fq 'The Kitsune Book' book.html
           curl --fail --silent --show-error http://localhost:53000/docs/API_ENDPOINTS.html --output endpoints.html
@@ -119,9 +121,11 @@ jobs:
             --display-name 'Release Owner' --email release-owner@example.invalid
           ./kit doctor --directory release-smoke
           ./kit backup --directory release-smoke --output release-smoke-backup
-          ./kit restore release-smoke-backup --directory release-smoke-restored --port 53001 --skip-pull
+          ./kit restore release-smoke-backup --directory release-smoke-restored --port 53001 --metrics-port 53003 --skip-pull
           ./kit up --directory release-smoke-restored
           ./kit doctor --directory release-smoke-restored | grep -F 'First-run setup is complete.'
+          curl --fail --silent --show-error http://127.0.0.1:53003/metrics --output restored-metrics.txt
+          grep -Fxq 'kitsune_runtime_metrics_available 1' restored-metrics.txt
       - uses: actions/upload-artifact@v4
         with:
           name: kit-linux-x86_64

@@ -1,5 +1,6 @@
 //! Local instance scaffolding and Compose lifecycle.
 
+pub(crate) mod metrics;
 pub(crate) mod recovery;
 
 use std::{
@@ -53,6 +54,9 @@ pub(crate) struct InitOptions {
     /// Local HTTP port for the web app.
     #[arg(long)]
     port: Option<NonZeroU16>,
+    /// Optional loopback port for the private Prometheus listener.
+    #[arg(long)]
+    metrics_port: Option<NonZeroU16>,
     /// Public HTTPS origin when the host manages its own reverse proxy.
     #[arg(long)]
     public_origin: Option<String>,
@@ -95,6 +99,7 @@ struct InstanceSettings<'a> {
     api_image: &'a str,
     web_image: &'a str,
     port: NonZeroU16,
+    metrics_port: Option<NonZeroU16>,
     public_origin: Option<&'a str>,
     skip_pull: bool,
     profile: PerformanceProfile,
@@ -127,6 +132,7 @@ pub(crate) fn init(mut options: InitOptions) -> Result<()> {
             api_image,
             web_image,
             port: options.port.unwrap_or(DEFAULT_PORT),
+            metrics_port: options.metrics_port,
             public_origin: options.public_origin.as_deref(),
             skip_pull: options.skip_pull,
             profile: options.profile.unwrap_or_default(),
@@ -166,6 +172,24 @@ fn setup_prompts(
         match port.parse() {
             Ok(port) => options.port = Some(port),
             Err(_) => writeln!(output, "Enter a port from 1 to 65535.")?,
+        }
+    }
+    if options.metrics_port.is_none() {
+        loop {
+            let port = prompt(input, output, "Local Prometheus port [disabled]", "")?;
+            if port.is_empty() {
+                break;
+            }
+            match port.parse::<NonZeroU16>() {
+                Ok(port) if Some(port) != options.port => {
+                    options.metrics_port = Some(port);
+                    break;
+                }
+                _ => writeln!(
+                    output,
+                    "Enter a port from 1 to 65535 other than the web port."
+                )?,
+            }
         }
     }
     if options.public_origin.is_none() {
@@ -212,6 +236,7 @@ fn scaffold(
         api_image,
         web_image,
         port,
+        metrics_port,
         public_origin,
         skip_pull,
         profile,
@@ -220,6 +245,9 @@ fn scaffold(
 ) -> Result<()> {
     validate_image(api_image)?;
     validate_image(web_image)?;
+    if let Some(metrics_port) = metrics_port {
+        metrics::validate_ports(port, metrics_port)?;
+    }
     let secure_cookies = public_origin.is_some();
     let origin = match public_origin {
         Some(origin) => https_origin(origin)?,
@@ -274,6 +302,10 @@ fn scaffold(
     if matches!(profile, PerformanceProfile::Scale) {
         files.push(("compose.scale.yaml", SCALE_COMPOSE, 0o644));
     }
+    let metrics_overlay = metrics_port.map(metrics::overlay);
+    if let Some(overlay) = metrics_overlay.as_deref() {
+        files.push((metrics::OVERLAY, overlay, 0o644));
+    }
     if restoring {
         files.insert(0, (RESTORING, "", 0o600));
     }
@@ -326,6 +358,9 @@ fn scaffold(
     }
     if secure_cookies {
         println!("Host reverse proxy upstream is http://127.0.0.1:{port}");
+    }
+    if let Some(port) = metrics_port {
+        println!("Metrics endpoint is http://127.0.0.1:{port}/metrics");
     }
     if matches!(profile, PerformanceProfile::Scale) {
         println!("Scale profile enables Redis and NATS JetStream");
@@ -450,6 +485,9 @@ fn compose(directory: &Path) -> Command {
         .args(["--file", "compose.yaml", "--env-file", ".env"]);
     if directory.join("compose.scale.yaml").is_file() {
         command.args(["--file", "compose.scale.yaml"]);
+    }
+    if directory.join(metrics::OVERLAY).is_file() {
+        command.args(["--file", metrics::OVERLAY]);
     }
     command
 }

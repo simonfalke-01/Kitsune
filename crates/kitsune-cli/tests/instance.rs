@@ -98,6 +98,8 @@ fn scripted_init_can_select_scale_without_prompting() {
             "--yes",
             "--profile",
             "scale",
+            "--metrics-port",
+            "53101",
             "--skip-pull",
             "--api-image",
             "example.test/kitsune-api:0.1.0",
@@ -116,6 +118,36 @@ fn scripted_init_can_select_scale_without_prompting() {
     assert!(overlay.contains("KITSUNE__REDIS_URL: redis://redis:6379"));
     assert!(overlay.contains("KITSUNE__NATS_URL: nats://nats:4222"));
     assert!(overlay.contains("--jetstream"));
+    let metrics = fs::read_to_string(instance.0.join("compose.metrics.yaml")).unwrap();
+    assert!(metrics.contains("127.0.0.1:53101:9090"));
+    assert!(metrics.contains("KITSUNE__METRICS_LISTEN: 0.0.0.0:9090"));
+
+    let metrics_command = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kit"))
+            .args(["metrics", args[0], "--directory"])
+            .arg(&instance.0)
+            .args(&args[1..])
+            .output()
+            .unwrap()
+    };
+    assert!(!metrics_command(&["set", "--port", "3000"]).status.success());
+    assert_eq!(
+        fs::read_to_string(instance.0.join("compose.metrics.yaml")).unwrap(),
+        metrics
+    );
+    assert!(
+        metrics_command(&["set", "--port", "53102"])
+            .status
+            .success()
+    );
+    assert!(
+        fs::read_to_string(instance.0.join("compose.metrics.yaml"))
+            .unwrap()
+            .contains("127.0.0.1:53102:9090")
+    );
+    assert!(metrics_command(&["disable"]).status.success());
+    assert!(metrics_command(&["disable"]).status.success());
+    assert!(!instance.0.join("compose.metrics.yaml").exists());
 }
 
 #[test]
