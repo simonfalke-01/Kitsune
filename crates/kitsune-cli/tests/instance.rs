@@ -398,6 +398,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             "POST /api/v1/events/{event}/challenges/{challenge}/instances/{managed}/logs HTTP/1.1"
         );
         let shared = format!("/api/v1/events/{event}/challenges/{challenge}/shared-instance");
+        let replicas = format!("/api/v1/events/{event}/challenges/{challenge}/shared-replicas");
         let pool = format!("/api/v1/events/{event}/runtime/pools/runner");
         let expected = [
             (
@@ -466,6 +467,12 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "200 OK",
                 r#"{"pool_id":"runner","operator_limits":null}"#.into(),
             ),
+            (
+                format!("PUT {replicas} HTTP/1.1"),
+                "200 OK",
+                r#"{"desired":2,"maximum":2,"ready":1,"serving":1,"serving_release_id":null}"#
+                    .into(),
+            ),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -496,7 +503,12 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 let mut data = vec![0; length];
                 reader.read_exact(&mut data).unwrap();
                 let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
-                assert_eq!(json, serde_json::json!({"max_active":2, "max_queued":1}));
+                let expected = if request.contains("/shared-replicas ") {
+                    serde_json::json!({"replicas":2})
+                } else {
+                    serde_json::json!({"max_active":2, "max_queued":1})
+                };
+                assert_eq!(json, expected);
             }
             write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
@@ -623,6 +635,21 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         assert_eq!(response["pool_id"], "runner");
         assert_eq!(response["operator_limits"].is_null(), action == "reset");
     }
+    let mut entry = command();
+    entry
+        .current_dir(&publisher.0)
+        .args([
+            "orchestrate",
+            "challenge",
+            "replicas",
+            "--event",
+            &event,
+            "--challenge",
+        ])
+        .arg(challenge.to_string())
+        .args(["--count", "2"]);
+    let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(response["desired"], 2);
     api.join().unwrap();
 
     let systemctl = commands.0.join("systemctl");

@@ -2141,6 +2141,14 @@
           "shared": {
             "type": "boolean"
           },
+          "shared_replica": {
+            "description": "Replica number in the shared release. Null for participant instances.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "shared_serving": {
             "description": "This release owns the player route once the event is open.",
             "type": "boolean"
@@ -2386,6 +2394,16 @@
           },
           "shared_release_failed": {
             "type": "boolean"
+          },
+          "shared_replicas": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharedReplicaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "shared_state": {
             "type": [
@@ -4363,6 +4381,22 @@
         ],
         "type": "object"
       },
+      "SetSharedReplicasRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "replicas": {
+            "description": "Desired size of the shared deployment. Use the stop operation to pause it.",
+            "format": "int32",
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "replicas"
+        ],
+        "type": "object"
+      },
       "SetupRequest": {
         "description": "First organization and administrator input.",
         "properties": {
@@ -4407,6 +4441,45 @@
         },
         "required": [
           "required"
+        ],
+        "type": "object"
+      },
+      "SharedReplicaStatus": {
+        "properties": {
+          "desired": {
+            "description": "Saved target for the shared challenge.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maximum": {
+            "description": "Maximum target declared in the current release, up to the platform limit.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ready": {
+            "description": "Ready replicas of the latest release, including a staged replacement.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "serving": {
+            "description": "Replicas accepting new player connections from the serving release.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "serving_release_id": {
+            "description": "Release currently assigned to the player route.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "desired",
+          "maximum",
+          "ready",
+          "serving"
         ],
         "type": "object"
       },
@@ -10463,6 +10536,101 @@
           }
         },
         "summary": "Start the shared stack pinned to the current published release.",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-replicas": {
+      "put": {
+        "operationId": "set_shared_replicas",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSharedReplicasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedReplicaStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set the desired size of a shared challenge. Requires instance_manage.",
         "tags": [
           "challenges"
         ]

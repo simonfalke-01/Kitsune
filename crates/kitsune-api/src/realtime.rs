@@ -271,7 +271,8 @@ impl RealtimeAudience {
             | DomainEvent::AttackDefenseTickCompleted { .. } => "scoreboard_read",
             DomainEvent::InstanceChanged { .. }
             | DomainEvent::FlagRotated { .. }
-            | DomainEvent::RuntimePoolLimitsChanged { .. } => "instance_manage",
+            | DomainEvent::RuntimePoolLimitsChanged { .. }
+            | DomainEvent::SharedReplicasChanged { .. } => "instance_manage",
             DomainEvent::AutomationActivated { .. } | DomainEvent::AutomationExecuted { .. } => {
                 "automation_manage"
             }

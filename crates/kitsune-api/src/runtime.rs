@@ -18,7 +18,7 @@ use kitsune_core::{
 };
 use kitsune_db::runtime::{
     PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeInventoryEntry, RuntimeMutation,
-    RuntimeOutcome, RuntimeRepository, RuntimeStatistics,
+    RuntimeOutcome, RuntimeRepository, RuntimeStatistics, SharedReplicas,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,8 @@ pub struct ManagedInventoryEntry {
     team_id: Option<Uuid>,
     owner_name: Option<String>,
     shared: bool,
+    /// Replica number in the shared release. Null for participant instances.
+    shared_replica: Option<i16>,
     /// This release owns the player route once the event is open.
     shared_serving: bool,
     state: String,
@@ -69,6 +71,7 @@ impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
             team_id: entry.team_id,
             owner_name: entry.owner_name,
             shared: entry.shared,
+            shared_replica: entry.shared_replica,
             shared_serving: entry.shared_serving,
             state: entry.state,
             failure: entry.failure,
@@ -123,6 +126,7 @@ pub struct ManagedStatisticsResponse {
     shared_state: Option<String>,
     shared_paused: bool,
     shared_release_failed: bool,
+    shared_replicas: Option<SharedReplicaStatus>,
     instances: ManagedRuntimeCounts,
     pools: Vec<ManagedPoolStatistics>,
 }
@@ -137,6 +141,7 @@ impl From<RuntimeStatistics> for ManagedStatisticsResponse {
             shared_state: stats.shared_state,
             shared_paused: stats.shared_paused,
             shared_release_failed: stats.shared_release_failed,
+            shared_replicas: stats.shared_replicas.map(Into::into),
             instances: ManagedRuntimeCounts {
                 queued: counts.queued,
                 starting: counts.starting,
@@ -160,6 +165,40 @@ impl From<RuntimeStatistics> for ManagedStatisticsResponse {
                     accepts_requests: entry.accepts_requests,
                 })
                 .collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetSharedReplicasRequest {
+    /// Desired size of the shared deployment. Use the stop operation to pause it.
+    #[schema(minimum = 1, maximum = 16)]
+    replicas: i16,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SharedReplicaStatus {
+    /// Saved target for the shared challenge.
+    desired: i16,
+    /// Maximum target declared in the current release, up to the platform limit.
+    maximum: i16,
+    /// Ready replicas of the latest release, including a staged replacement.
+    ready: i64,
+    /// Replicas accepting new player connections from the serving release.
+    serving: i64,
+    /// Release currently assigned to the player route.
+    serving_release_id: Option<Uuid>,
+}
+
+impl From<SharedReplicas> for SharedReplicaStatus {
+    fn from(status: SharedReplicas) -> Self {
+        Self {
+            desired: status.desired,
+            maximum: status.maximum,
+            ready: status.ready,
+            serving: status.serving,
+            serving_release_id: status.serving_release_id,
         }
     }
 }
@@ -450,6 +489,36 @@ pub(crate) async fn stop_shared(
         publish_change(&state, Some(change)).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Set the desired size of a shared challenge. Requires instance_manage.
+#[utoipa::path(
+    put, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-replicas", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)), request_body = SetSharedReplicasRequest,
+    responses((status = 200, body = SharedReplicaStatus), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody))
+)]
+pub(crate) async fn set_shared_replicas(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(request): Json<SetSharedReplicasRequest>,
+) -> ApiResult<Json<SharedReplicaStatus>> {
+    actor.require("instance_manage")?;
+    actor.require_csrf(&headers)?;
+    let (status, event) = RuntimeRepository::new(state.db.pool())
+        .set_shared_replicas(
+            actor.session.account.organization_id,
+            EventId(event),
+            ChallengeId(challenge),
+            actor.session.account.user_id,
+            request.replicas,
+        )
+        .await?;
+    publish_change(&state, event).await;
+    Ok(Json(status.into()))
 }
 
 #[utoipa::path(

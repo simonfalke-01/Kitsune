@@ -5,6 +5,7 @@ pub(super) mod logs;
 use std::{path::Path, time::Duration};
 
 use anyhow::{Context, Result, ensure};
+use kitsune_core::instances::MAX_SHARED_REPLICAS;
 use kitsune_orchestrator::release::{ComposePreview, Provider};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,14 @@ pub(crate) enum ChallengeCommand {
     },
     /// Start a shared challenge. Pipe an event token with instance_manage on stdin.
     Start(InstanceTarget),
+    /// Set the desired size of a shared challenge. Pipe an event token with instance_manage on stdin.
+    Replicas {
+        #[command(flatten)]
+        target: InstanceTarget,
+        /// Number of independent shared stacks. Use stop to pause them all.
+        #[arg(long, value_parser = clap::value_parser!(i16).range(1..=i64::from(MAX_SHARED_REPLICAS)))]
+        count: i16,
+    },
     /// Stop a shared challenge or a specific private instance. Pipe an organizer token on stdin.
     Stop {
         #[command(flatten)]
@@ -138,6 +147,9 @@ pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
         ChallengeCommand::Start(target) => {
             client.post(format!("{}/shared-instance", target.challenge_url()?))
         }
+        ChallengeCommand::Replicas { target, count } => client
+            .put(format!("{}/shared-replicas", target.challenge_url()?))
+            .json(&json!({"replicas":count})),
         ChallengeCommand::Stats(target) => {
             client.get(format!("{}/runtime-stats", target.challenge_url()?))
         }

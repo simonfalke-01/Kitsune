@@ -69,6 +69,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate challenge stats`                  | Show lifecycle counts and event-wide occupancy for the pools in the challenge's current release                                                       |
 | `kit orchestrate challenge logs`                   | Capture recent logs for a managed instance on its assigned challenge host. Reads an event token with `instance_manage` from standard input            |
 | `kit orchestrate challenge start`                  | Start a shared stack from the challenge's current release. Reads an event token with `instance_manage` from standard input                           |
+| `kit orchestrate challenge replicas --count <n>`  | Set the desired size of a shared challenge. Reads an event token with `instance_manage` from standard input                                           |
 | `kit orchestrate challenge stop`                   | Stop the shared stack, or pass `--instance` to stop a single private lease. Reads an event token with `instance_manage` from standard input           |
 | `kit orchestrate pool limits`, `set`, `reset`      | Read, set, or clear live ceilings on occupied slots and queued requests. Reads an event token with `event_manage` from standard input                |
 | `kit orchestrate preview`                          | Start a disposable Compose project from a pinned revision, check the declared route, and clean up the project                                         |

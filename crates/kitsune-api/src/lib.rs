@@ -277,6 +277,7 @@ pub struct ReadinessResponse {
         runtime::stop_managed,
         runtime::start_shared,
         runtime::stop_shared,
+        runtime::set_shared_replicas,
         runtime::logs::capture,
         runtime::logs::claim,
         runtime::logs::complete,
@@ -460,6 +461,8 @@ pub struct ReadinessResponse {
         runtime::ManagedRuntimeCounts,
         runtime::ManagedPoolStatistics,
         runtime::ManagedStatisticsResponse,
+        runtime::SetSharedReplicasRequest,
+        runtime::SharedReplicaStatus,
         runtime::pools::PoolLimits,
         runtime::pools::PoolLimitsResponse,
         runtime::logs::RuntimeLogsResponse,
@@ -855,6 +858,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-instance",
             post(runtime::start_shared).delete(runtime::stop_shared),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-replicas",
+            axum::routing::put(runtime::set_shared_replicas).layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/logs/claim",

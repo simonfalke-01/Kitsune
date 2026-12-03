@@ -7,6 +7,9 @@ use crate::{DomainError, DomainResult};
 /// Maximum UTF-8 bytes returned in one runtime log snapshot.
 pub const RUNTIME_LOG_BYTES: usize = 32 * 1024;
 
+/// Limit independently scheduled copies of one shared challenge.
+pub const MAX_SHARED_REPLICAS: i16 = 16;
+
 /// Runtime selected by the challenge manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

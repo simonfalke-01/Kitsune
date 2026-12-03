@@ -2,19 +2,21 @@
 
 use super::{
     ReleasePolicy, RuntimeAgent, RuntimeInstance, RuntimeMutation, RuntimeRepository,
-    catalogue_source, current_release, pools::choose_pool, record_change, require_event,
-    stop_instances, unavailable,
+    SharedReplicas, catalogue_source, current_release, persist_audit_event, pools::choose_pool,
+    record_change, require_event, stop_instances, unavailable,
 };
 use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
+    events::DomainEvent,
     identity::{ChallengeId, EventId, OrganizationId, UserId},
+    instances::MAX_SHARED_REPLICAS,
 };
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 impl RuntimeRepository<'_> {
-    /// Bring up one shared stack from the current release. Concurrent starts reuse it.
+    /// Start or retry a replica of the latest shared release under the event lock.
     pub async fn start_shared(
         &self,
         organization: OrganizationId,
@@ -48,9 +50,23 @@ impl RuntimeRepository<'_> {
         let current = sqlx::query_as::<_, RuntimeInstance>(
             "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at
              FROM instances WHERE event_id = $1 AND challenge_id = $2 AND shared AND release_id = $3
-                 AND state IN ('requested','provisioning','ready','unhealthy','stopping')",
+                 AND state IN ('requested','provisioning','ready','unhealthy','stopping')
+             ORDER BY (state = 'stopping'), created_at, id LIMIT 1",
         ).bind(event.0).bind(challenge.0).bind(release.id).fetch_optional(&mut *tx).await.map_err(unavailable)?;
-        if let Some(instance) = current {
+        let target = sqlx::query_as::<_, ReplicaTarget>(
+            "SELECT $1 AS challenge_id, $2 AS source_id, $3 AS release_id, next.replica
+             FROM next_shared_replica($1, $3, true) next",
+        )
+        .bind(challenge.0)
+        .bind(&source)
+        .bind(release.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let Some(target) = target else {
+            let instance = current.ok_or_else(|| {
+                DomainError::Conflict("Wait for replica cleanup before restarting.".into())
+            })?;
             if instance.state == "stopping" {
                 return Err(DomainError::Conflict(
                     "The previous stack is still stopping.".into(),
@@ -62,9 +78,8 @@ impl RuntimeRepository<'_> {
                 instance,
                 event: None,
             });
-        }
-        let instance =
-            reserve(&mut tx, event, challenge, &source, release.id, &policy, now).await?;
+        };
+        let instance = reserve(&mut tx, event, &target, &policy, now).await?;
         resume(&mut tx, event, challenge, operator).await?;
         let audit = record_change(&mut tx, organization, event, operator, &instance, now).await?;
         tx.commit().await.map_err(unavailable)?;
@@ -85,6 +100,11 @@ impl RuntimeRepository<'_> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, organization, event).await?;
         catalogue_source(&mut tx, organization, event, challenge).await?;
+        sqlx::query("DELETE FROM shared_runtime_routes WHERE challenge_id = $1")
+            .bind(challenge.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         let paused = sqlx::query(
             "INSERT INTO shared_runtime_pauses (challenge_id)
              SELECT $1 WHERE EXISTS (
@@ -129,6 +149,109 @@ impl RuntimeRepository<'_> {
         tx.commit().await.map_err(unavailable)?;
         Ok(audit)
     }
+
+    /// Save the desired shared replica count for the current and future releases.
+    pub async fn set_shared_replicas(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        challenge: ChallengeId,
+        operator: UserId,
+        replicas: i16,
+    ) -> DomainResult<(SharedReplicas, Option<EventEnvelope>)> {
+        if !(1..=MAX_SHARED_REPLICAS).contains(&replicas) {
+            return Err(DomainError::Validation(format!(
+                "Choose between 1 and {MAX_SHARED_REPLICAS} replicas."
+            )));
+        }
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, organization, event).await?;
+        let source = catalogue_source(&mut tx, organization, event, challenge)
+            .await?
+            .ok_or_else(no_shared_release)?;
+        let release = current_release(&mut tx, event, &source)
+            .await?
+            .ok_or_else(no_shared_release)?;
+        let policy: ReleasePolicy =
+            serde_json::from_value(release.artifact.0).map_err(unavailable)?;
+        if policy.delivery != "shared" {
+            return Err(no_shared_release());
+        }
+        let now = Utc::now();
+        let current = replica_status(&mut tx, event, challenge, release.id, now, &policy).await?;
+        if replicas > current.maximum {
+            return Err(DomainError::Validation(format!(
+                "This release supports up to {} replicas. Choose a lower count.",
+                current.maximum
+            )));
+        }
+        if current.desired == replicas {
+            tx.commit().await.map_err(unavailable)?;
+            return Ok((current, None));
+        }
+        sqlx::query(
+            "INSERT INTO shared_runtime_targets (challenge_id, replicas) VALUES ($1, $2)
+             ON CONFLICT (challenge_id) DO UPDATE SET replicas = EXCLUDED.replicas",
+        )
+        .bind(challenge.0)
+        .bind(replicas)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let change = EventEnvelope::new(
+            organization,
+            Some(event),
+            Some(operator),
+            Uuid::now_v7(),
+            now,
+            DomainEvent::SharedReplicasChanged {
+                challenge_id: challenge,
+                replicas,
+            },
+        );
+        persist_audit_event(
+            &mut tx,
+            &change,
+            "challenge.shared.replicas.update",
+            "challenge",
+            &challenge.0.to_string(),
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok((
+            SharedReplicas {
+                desired: replicas,
+                ..current
+            },
+            Some(change),
+        ))
+    }
+}
+
+pub(super) async fn replica_status(
+    connection: &mut PgConnection,
+    event: EventId,
+    challenge: ChallengeId,
+    release: Uuid,
+    now: DateTime<Utc>,
+    policy: &ReleasePolicy,
+) -> DomainResult<SharedReplicas> {
+    let maximum = policy
+        .pools
+        .iter()
+        .filter(|pool| pool.enabled && pool.provider == policy.provider)
+        .map(|pool| i16::try_from(pool.max_active).unwrap_or(MAX_SHARED_REPLICAS))
+        .fold(0, i16::saturating_add)
+        .min(MAX_SHARED_REPLICAS);
+    sqlx::query_as(
+        "SELECT COALESCE((SELECT replicas FROM shared_runtime_targets WHERE challenge_id = $2), 1::smallint) AS desired,
+                $5::smallint AS maximum,
+                (SELECT release_id FROM shared_runtime_routes WHERE challenge_id = $2) AS serving_release_id,
+                COUNT(*) FILTER (WHERE i.release_id = $3) AS ready,
+                COUNT(*) FILTER (WHERE i.release_id = route.release_id AND i.connection->>'relay_origin' IS NOT NULL) AS serving
+         FROM instances i LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
+         WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.shared AND i.state = 'ready' AND i.expires_at > $4",
+    ).bind(event.0).bind(challenge.0).bind(release).bind(now).bind(maximum).fetch_one(connection).await.map_err(unavailable)
 }
 
 async fn resume(
@@ -168,31 +291,36 @@ async fn record_control(
 async fn reserve(
     tx: &mut Transaction<'_, Postgres>,
     event: EventId,
-    challenge: ChallengeId,
-    source: &str,
-    release: Uuid,
+    target: &ReplicaTarget,
     policy: &ReleasePolicy,
     now: DateTime<Utc>,
 ) -> DomainResult<RuntimeInstance> {
     let pool = choose_pool(tx, event, policy).await?;
     sqlx::query_as(
         "INSERT INTO instances (id,event_id,challenge_id,orchestrator,template,state,
-             idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,shared)
+             idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,shared,shared_replica)
          VALUES ($1,$2,$3,$4,$5,'requested',$1,
              LEAST(COALESCE($6,'9999-12-31 00:00 UTC'::timestamptz),(SELECT ends_at FROM events WHERE id = $2)),
-             $7,$7,$8,$9,true)
+             $7,$7,$8,$9,true,$10)
          RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
-    ).bind(Uuid::now_v7()).bind(event.0).bind(challenge.0).bind(policy.provider.as_str())
-        .bind(source).bind(policy.retires_at).bind(now).bind(release).bind(pool)
+    ).bind(Uuid::now_v7()).bind(event.0).bind(target.challenge_id).bind(policy.provider.as_str())
+        .bind(&target.source_id).bind(policy.retires_at).bind(now).bind(target.release_id).bind(pool).bind(target.replica)
         .fetch_one(&mut **tx).await.map_err(unavailable)
 }
 
 #[derive(sqlx::FromRow)]
 struct ScheduledStack {
+    #[sqlx(flatten)]
+    target: ReplicaTarget,
+    artifact: serde_json::Value,
+}
+
+#[derive(sqlx::FromRow)]
+struct ReplicaTarget {
     challenge_id: Uuid,
     source_id: String,
     release_id: Uuid,
-    artifact: serde_json::Value,
+    replica: i16,
 }
 
 /// Reconcile inside the event lock held by a runtime agent's claim transaction.
@@ -203,10 +331,19 @@ pub(super) async fn reconcile(
     now: DateTime<Utc>,
 ) -> DomainResult<()> {
     let obsolete = sqlx::query_scalar::<_, Uuid>(
-        "SELECT i.id FROM instances i JOIN managed_challenge_releases newer
-           ON newer.event_id = i.event_id AND newer.previous_id = i.release_id
-         WHERE i.event_id = $1 AND i.shared AND NOT i.shared_serving
-           AND i.state IN ('requested','provisioning','ready','unhealthy')",
+        "WITH ranked AS (
+             SELECT i.id, i.release_id, i.state, route.release_id AS serving_release, COALESCE(target.replicas, 1) AS desired,
+                    row_number() OVER (PARTITION BY i.challenge_id, i.release_id ORDER BY
+                        CASE i.state WHEN 'ready' THEN 0 WHEN 'unhealthy' THEN 1 WHEN 'provisioning' THEN 2 ELSE 3 END,
+                        (i.connection->>'relay_origin' IS NOT NULL) DESC, i.shared_replica) AS priority
+             FROM instances i
+             LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
+             LEFT JOIN shared_runtime_targets target ON target.challenge_id = i.challenge_id
+             WHERE i.event_id = $1 AND i.shared AND i.state IN ('requested','provisioning','ready','unhealthy')
+         )
+         SELECT i.id FROM ranked i WHERE i.priority > i.desired
+           OR ((i.serving_release IS DISTINCT FROM i.release_id OR i.state IN ('requested','provisioning')) AND EXISTS (
+               SELECT 1 FROM managed_challenge_releases newer WHERE newer.event_id = $1 AND newer.previous_id = i.release_id))",
     )
     .bind(agent.event.0)
     .fetch_all(&mut **tx)
@@ -215,10 +352,11 @@ pub(super) async fn reconcile(
     stop_for_agent(tx, agent, &obsolete, now).await?;
     cutover(tx, agent, now).await?;
     let due = sqlx::query_as::<_, ScheduledStack>(
-        "SELECT c.id AS challenge_id,g.source_id,r.id AS release_id,r.artifact
+        "SELECT c.id AS challenge_id,g.source_id,r.id AS release_id,next.replica,r.artifact
          FROM challenge_git_imports g JOIN challenges c ON c.id = g.challenge_id
          JOIN events e ON e.id = g.event_id
          JOIN managed_challenge_releases r ON r.event_id = e.id AND r.challenge_source_id = g.source_id
+         CROSS JOIN LATERAL next_shared_replica(c.id, r.id, false) next
          WHERE e.id = $1 AND e.state IN ('scheduled','live') AND (e.ends_at IS NULL OR e.ends_at > $2)
            AND c.state IN ('scheduled','published') AND r.artifact->>'delivery' = 'shared'
            AND r.artifact->>'provider' = ANY($3)
@@ -230,24 +368,12 @@ pub(super) async fn reconcile(
                           (c.visibility->>'visible_until')::timestamptz),'infinity'::timestamptz)
            AND NOT EXISTS (SELECT 1 FROM shared_runtime_pauses p WHERE p.challenge_id = c.id)
            AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer WHERE newer.previous_id = r.id)
-           AND NOT EXISTS (SELECT 1 FROM instances i WHERE i.event_id = e.id AND i.challenge_id = c.id
-              AND i.release_id = r.id AND i.shared AND i.state <> 'deleted')
          ORDER BY GREATEST(e.starts_at,(r.artifact->>'opens_at')::timestamptz,
                            (c.visibility->>'visible_from')::timestamptz), c.id",
     ).bind(agent.event.0).bind(now).bind(providers).fetch_all(&mut **tx).await.map_err(unavailable)?;
     for scheduled in due {
         let policy = serde_json::from_value(scheduled.artifact).map_err(unavailable)?;
-        match reserve(
-            tx,
-            agent.event,
-            ChallengeId(scheduled.challenge_id),
-            &scheduled.source_id,
-            scheduled.release_id,
-            &policy,
-            now,
-        )
-        .await
-        {
+        match reserve(tx, agent.event, &scheduled.target, &policy, now).await {
             Ok(instance) => {
                 record_change(
                     tx,
@@ -274,20 +400,22 @@ struct Cutover {
     outgoing: Option<Uuid>,
 }
 
-/// Promote the current release only when its gateway and opening window are ready.
+/// Open the first ready replica, or switch to a fully ready replacement release.
 pub(super) async fn cutover(
     tx: &mut Transaction<'_, Postgres>,
     agent: RuntimeAgent,
     now: DateTime<Utc>,
 ) -> DomainResult<()> {
     let changes = sqlx::query_as::<_, Cutover>(
-        "SELECT i.challenge_id,i.id AS incoming,serving.id AS outgoing
+        "SELECT i.challenge_id,i.release_id AS incoming,route.release_id AS outgoing
          FROM instances i
          JOIN events e ON e.id = i.event_id
          JOIN challenges c ON c.id = i.challenge_id
          JOIN managed_challenge_releases r ON r.id = i.release_id
-         LEFT JOIN instances serving ON serving.event_id = e.id AND serving.challenge_id = c.id AND serving.shared_serving
-         WHERE i.event_id = $1 AND i.shared AND NOT i.shared_serving AND i.state = 'ready'
+         LEFT JOIN shared_runtime_routes route ON route.challenge_id = c.id
+         LEFT JOIN shared_runtime_targets target ON target.challenge_id = c.id
+         WHERE i.event_id = $1 AND i.shared AND i.state = 'ready'
+           AND route.release_id IS DISTINCT FROM i.release_id
            AND i.connection->>'relay_origin' IS NOT NULL
            AND e.state = 'live' AND (e.ends_at IS NULL OR e.ends_at > $2) AND i.expires_at > $2
            AND c.state IN ('published','scheduled')
@@ -295,18 +423,28 @@ pub(super) async fn cutover(
                         (c.visibility->>'visible_from')::timestamptz,$2) = $2
            AND COALESCE((c.visibility->>'visible_until')::timestamptz > $2,true)
            AND NOT EXISTS (SELECT 1 FROM shared_runtime_pauses p WHERE p.challenge_id = c.id)
-           AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer WHERE newer.previous_id = r.id)",
+           AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer WHERE newer.previous_id = r.id)
+         GROUP BY i.challenge_id, i.release_id, route.release_id, target.replicas
+         HAVING route.release_id IS NULL OR count(*) >= COALESCE(target.replicas, 1)",
     ).bind(agent.event.0).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)?;
     for change in changes {
         if let Some(outgoing) = change.outgoing {
-            stop_for_agent(tx, agent, &[outgoing], now).await?;
+            let ids = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id = $3
+                 AND shared AND state IN ('requested','provisioning','ready','unhealthy')",
+            ).bind(agent.event.0).bind(change.challenge_id).bind(outgoing)
+                .fetch_all(&mut **tx).await.map_err(unavailable)?;
+            stop_for_agent(tx, agent, &ids, now).await?;
         }
-        sqlx::query("UPDATE instances SET shared_serving = true, updated_at = $2 WHERE id = $1")
-            .bind(change.incoming)
-            .bind(now)
-            .execute(&mut **tx)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO shared_runtime_routes (challenge_id, release_id) VALUES ($1, $2)
+                     ON CONFLICT (challenge_id) DO UPDATE SET release_id = EXCLUDED.release_id",
+        )
+        .bind(change.challenge_id)
+        .bind(change.incoming)
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
         record_control(
             tx,
             agent.event,
@@ -342,7 +480,7 @@ async fn stop_for_agent(
 }
 
 fn no_shared_release() -> DomainError {
-    DomainError::Conflict("Publish a shared release before starting this challenge.".into())
+    DomainError::Conflict("Publish a shared release before operating this challenge.".into())
 }
 
 pub(super) async fn visible_shared(
@@ -355,16 +493,18 @@ pub(super) async fn visible_shared(
 ) -> DomainResult<Option<RuntimeInstance>> {
     sqlx::query_as(
         "SELECT i.id,i.challenge_id,i.release_id,i.pool_id,
-                CASE WHEN i.state = 'ready' AND NOT i.shared_serving THEN 'provisioning' ELSE i.state END AS state,
+                CASE WHEN i.state = 'ready' AND route.release_id IS DISTINCT FROM i.release_id THEN 'provisioning' ELSE i.state END AS state,
                 i.runtime_failure AS failure,
-                CASE WHEN i.state = 'ready' AND i.shared_serving THEN i.connection END AS connection, i.expires_at
+                CASE WHEN i.state = 'ready' AND route.release_id = i.release_id THEN i.connection END AS connection, i.expires_at
          FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
+         LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
          WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.shared AND i.expires_at > $3
            AND i.state IN ('requested','provisioning','ready','unhealthy','stopping')
            AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $3)
            AND EXISTS (SELECT 1 FROM event_participants ep WHERE ep.event_id = i.event_id
                AND ep.user_id IS NOT DISTINCT FROM $4 AND ep.team_id IS NOT DISTINCT FROM $5)
-         ORDER BY i.shared_serving DESC, (i.state = 'stopping'), i.created_at DESC, i.id DESC LIMIT 1",
+         ORDER BY (route.release_id = i.release_id AND i.state = 'ready' AND i.connection->>'relay_origin' IS NOT NULL) DESC NULLS LAST,
+                  (i.state = 'stopping'), i.created_at DESC, i.id DESC LIMIT 1",
     )
     .bind(event.0)
     .bind(challenge.0)
@@ -421,7 +561,7 @@ mod tests {
                      VALUES ($1,'gateway',$2,$3,'challenge.yml')")
             .bind(event.0).bind(challenge.0).bind(&commit).execute(&pool).await.unwrap();
         let artifact = json!({"provider":"docker", "delivery":"shared", "service":"gateway", "port":8080,
-            "pools":[{"id":"shared", "provider":"docker","enabled":true,"max_active":1,"max_queued":0}]});
+            "pools":[{"id":"shared", "provider":"docker","enabled":true,"max_active":2,"max_queued":0}]});
         ReleaseRepository::new(&pool)
             .publish(PublishRelease {
                 organization: org,
@@ -436,6 +576,11 @@ mod tests {
             .await
             .unwrap();
         let repo = RuntimeRepository::new(&pool);
+        let set_target = |count| repo.set_shared_replicas(org, event, challenge, operator, count);
+        assert!(matches!(
+            set_target(3).await,
+            Err(DomainError::Validation(_))
+        ));
         let (first, repeated) = tokio::join!(
             repo.start_shared(org, event, challenge, operator),
             repo.start_shared(org, event, challenge, operator),
@@ -499,10 +644,53 @@ mod tests {
         .unwrap();
         assert_eq!(repo.current(player).await.unwrap().unwrap().id, first.id);
         assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        let (desired, change) = set_target(2).await.unwrap();
+        assert_eq!((desired.desired, desired.ready, desired.serving), (2, 1, 1));
+        assert!(change.is_some());
+        assert!(set_target(2).await.unwrap().1.is_none());
+        let scale_lease = Uuid::new_v4();
+        let second = repo
+            .claim(agent, &["docker"], scale_lease)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(first.id, second.id);
+        repo.complete(
+            agent,
+            second.id,
+            scale_lease,
+            RuntimeOutcome::Ready {
+                connection: Some(&json!({"relay_origin":"https://relay.example.test"})),
+                flag: &SecretString::from("unused-fixture-value"),
+            },
+        )
+        .await
+        .unwrap();
+        let stats = repo.statistics(org, event, challenge).await.unwrap();
+        assert_eq!(stats.shared_replicas.unwrap().serving, 2);
+        assert_eq!(stats.pools[0].reserved, 2);
+        assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
+        set_target(1).await.unwrap();
+        let scale_cleanup = Uuid::new_v4();
+        let excess = repo
+            .claim(agent, &["docker"], scale_cleanup)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((excess.id, excess.state.as_str()), (second.id, "stopping"));
+        assert!(
+            repo.relay_target_for(player, Some(second.id))
+                .await
+                .is_err()
+        );
+        assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        repo.complete(agent, excess.id, scale_cleanup, RuntimeOutcome::Cleaned)
+            .await
+            .unwrap();
         // Prepare a replacement ahead of its opening, without revoking the current route.
         let opens = Utc::now().trunc_subsecs(6) + Duration::minutes(3);
         let replacement = json!({"provider":"docker", "delivery":"shared","service":"gateway","port":8080,
-            "opens_at":opens, "pools":[{"id":"shared", "provider":"docker","enabled":true,"max_active":2,"max_queued":0}]});
+            "opens_at":opens, "pools":[{"id":"shared", "provider":"docker","enabled":true,"max_active":3,"max_queued":0}]});
         let publish = |revision: &'static str, previous: Uuid| {
             let pool = &pool;
             let replacement = &replacement;
@@ -556,6 +744,7 @@ mod tests {
         );
 
         let latest = publish("d", failed_release).await;
+        set_target(2).await.unwrap();
         let next_lease = Uuid::new_v4();
         let candidate = repo
             .claim(agent, &["docker"], next_lease)
@@ -584,15 +773,40 @@ mod tests {
         require_event(&mut tx, org, event).await.unwrap();
         cutover(&mut tx, agent, opens).await.unwrap();
         tx.commit().await.unwrap();
+        assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        let second_lease = Uuid::new_v4();
+        let second = repo
+            .claim(agent, &["docker"], second_lease)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(candidate.id, second.id);
+        repo.complete(
+            agent,
+            second.id,
+            second_lease,
+            RuntimeOutcome::Ready {
+                connection: Some(&json!({"relay_origin":"https://relay.example.test"})),
+                flag: &SecretString::from("unused-fixture-value"),
+            },
+        )
+        .await
+        .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        require_event(&mut tx, org, event).await.unwrap();
+        cutover(&mut tx, agent, opens).await.unwrap();
+        tx.commit().await.unwrap();
         let entries = repo
             .inventory(org, event, challenge, None)
             .await
             .unwrap()
             .instances;
-        assert!(
+        assert_eq!(
             entries
                 .iter()
-                .any(|row| row.release_id == latest && row.shared_serving)
+                .filter(|row| row.release_id == latest && row.shared_serving)
+                .count(),
+            2
         );
         assert!(
             entries
@@ -619,7 +833,7 @@ mod tests {
                 .await
                 .unwrap()
                 .len(),
-            1
+            2
         );
         assert!(
             repo.stop_shared(org, event, challenge, operator)
@@ -633,17 +847,20 @@ mod tests {
             Err(DomainError::Conflict(_))
         ));
         let cleanup = Uuid::new_v4();
-        assert_eq!(
-            repo.claim(agent, &["docker"], cleanup)
+        let mut deleted = Vec::new();
+        for lease in [cleanup, Uuid::new_v4()] {
+            let work = repo
+                .claim(agent, &["docker"], lease)
                 .await
                 .unwrap()
-                .unwrap()
-                .id,
-            first.id
-        );
-        repo.complete(agent, first.id, cleanup, RuntimeOutcome::Cleaned)
-            .await
-            .unwrap();
+                .unwrap();
+            assert_eq!(work.state, "stopping");
+            repo.complete(agent, work.id, lease, RuntimeOutcome::Cleaned)
+                .await
+                .unwrap();
+            deleted.push(work.id);
+        }
+        assert!(deleted.contains(&first.id) && deleted.contains(&second.id));
         assert!(
             repo.claim(agent, &["docker"], Uuid::new_v4())
                 .await

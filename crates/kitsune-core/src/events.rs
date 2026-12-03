@@ -205,6 +205,11 @@ pub enum DomainEvent {
         pool_id: String,
         limits: Option<RuntimePoolLimits>,
     },
+    /// An organizer changed the desired size of a shared challenge.
+    SharedReplicasChanged {
+        challenge_id: ChallengeId,
+        replicas: i16,
+    },
     /// Automation version activated.
     AutomationActivated { flow_id: FlowId, version: u32 },
     /// Automation execution completed.
@@ -267,6 +272,7 @@ impl DomainEvent {
             Self::InstanceChanged { .. } => "instance.changed",
             Self::FlagRotated { .. } => "instance.flag_rotated",
             Self::RuntimePoolLimitsChanged { .. } => "runtime.pool.limits.changed",
+            Self::SharedReplicasChanged { .. } => "challenge.shared.replicas.changed",
             Self::AutomationActivated { .. } => "automation.activated",
             Self::AutomationExecuted { .. } => "automation.executed",
             Self::ConfigurationChanged { .. } => "configuration.changed",

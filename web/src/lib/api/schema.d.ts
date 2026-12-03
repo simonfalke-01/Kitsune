@@ -1070,6 +1070,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/shared-replicas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the desired size of a shared challenge. Requires instance_manage. */
+        put: operations["set_shared_replicas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/submissions": {
         parameters: {
             query?: never;
@@ -2493,6 +2510,11 @@ export interface components {
             /** Format: uuid */
             release_id: string;
             shared: boolean;
+            /**
+             * Format: int32
+             * @description Replica number in the shared release. Null for participant instances.
+             */
+            shared_replica?: number | null;
             /** @description This release owns the player route once the event is open. */
             shared_serving: boolean;
             state: string;
@@ -2580,6 +2602,7 @@ export interface components {
             release_id?: string | null;
             shared_paused: boolean;
             shared_release_failed: boolean;
+            shared_replicas?: components["schemas"]["SharedReplicaStatus"] | null;
             shared_state?: string | null;
         };
         /** @description Safe organizer account document. */
@@ -3379,6 +3402,13 @@ export interface components {
              */
             last_seen_at: string;
         };
+        SetSharedReplicasRequest: {
+            /**
+             * Format: int32
+             * @description Desired size of the shared deployment. Use the stop operation to pause it.
+             */
+            replicas: number;
+        };
         /** @description First organization and administrator input. */
         SetupRequest: {
             /** @description Administrator display name. */
@@ -3399,6 +3429,33 @@ export interface components {
         SetupStatusResponse: {
             /** @description True when no user exists and setup can be completed. */
             required: boolean;
+        };
+        SharedReplicaStatus: {
+            /**
+             * Format: int32
+             * @description Saved target for the shared challenge.
+             */
+            desired: number;
+            /**
+             * Format: int32
+             * @description Maximum target declared in the current release, up to the platform limit.
+             */
+            maximum: number;
+            /**
+             * Format: int64
+             * @description Ready replicas of the latest release, including a staged replacement.
+             */
+            ready: number;
+            /**
+             * Format: int64
+             * @description Replicas accepting new player connections from the serving release.
+             */
+            serving: number;
+            /**
+             * Format: uuid
+             * @description Release currently assigned to the player route.
+             */
+            serving_release_id?: string | null;
         };
         /** @description Email-first, passwordless login input. */
         StartPasskeyLoginRequest: {
@@ -7892,6 +7949,72 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_shared_replicas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSharedReplicasRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedReplicaStatus"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

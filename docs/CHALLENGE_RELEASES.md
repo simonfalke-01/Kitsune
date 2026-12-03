@@ -510,22 +510,46 @@ kit orchestrate challenge stop --directory "$runtime_directory" \
   --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
 ```
 
-Start requests reserve space in the release's pool. Repeating a request
-while that release's stack is active returns the same instance. To replace
-a serving stack, publish a new shared release. Allow a second active slot
-in a compatible pool during the cutover. The old release continues to serve
-until the latest published stack is ready and its opening time arrives.
-A failed replacement leaves the old gateway available. Select **Retry
-replacement** or run `kit orchestrate challenge start` to retry once
-cleanup is complete.
+Start requests reserve space in the release's pool. A repeated start returns
+an existing instance when the desired size is already queued or running.
+A failed replica can be retried after the agent cleans it up. Select
+**Retry replica** or run `kit orchestrate challenge start`.
 
 Registered players who can see the live challenge can use
-`kit orchestrate instance connect` with their participant tokens. At
-cutover, new connections use the replacement and tickets for the outgoing
-stack are revoked. The outgoing stack still holds its pool slot until
-the agent removes its containers, networks, and volumes. The agent also
-cleans up when an organizer stops the challenge, the stack's release
-retires, or the event ends.
+`kit orchestrate instance connect` with their participant tokens. The agent
+cleans up when an organizer stops the challenge, the release retires, or
+the event ends.
+
+### Set the shared replica count
+
+From either VPS, set the desired replica count with an `instance_manage` token.
+In **Admin → Challenges → Instances**, the **Set replicas** control changes the
+same target. **Serving** counts gateways accepting new connections. **Staged**
+counts ready replicas of a release waiting to open or take over the route.
+
+```sh
+kit orchestrate challenge replicas --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" --count 2 < "$operator_token_file"
+kit orchestrate challenge stats --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" < "$operator_token_file"
+```
+
+The target starts at one and is bounded by the release's declared capacity and
+the platform maximum of 16. Each replica uses one active pool slot and has its
+own containers, network, and local volumes. Replicate workloads that can serve
+players independently. Local state stays with the replica that created it.
+New TCP connections go to a ready replica, and each established connection
+stays on the replica it selected. Lowering the target keeps ready replicas
+first and revokes access to the ones it removes. The agent deletes their local
+volumes and then releases their pool slots. **Stop shared stack** stops all
+replicas and pauses startup while retaining the target.
+
+Allow enough free pool slots to stage every replacement replica alongside the
+serving release. Kitsune keeps the current release serving until the new
+release opens and its full target is ready. Cutover revokes the old relay
+tickets and requests cleanup. If capacity is tight or a replacement replica
+fails, the current release keeps serving. Use **Retry replica** after cleanup
+to retry the failed startup.
 
 ## Run release validation
 

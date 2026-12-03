@@ -19,6 +19,7 @@ import type { components } from '@/lib/api/schema';
 
 import { useSession } from '../../../session-context';
 import { InstanceLogs } from './instance-logs';
+import { SharedReplicas } from './shared-replicas';
 
 type Target = { event_id: string; challenge_id: string };
 type Instance = components['schemas']['ManagedInventoryEntry'];
@@ -68,6 +69,7 @@ function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
       <dl aria-label="Challenge activity" className="m-0 flex flex-wrap gap-x-4 gap-y-2 text-sm">
         {counts.map(({ key, label }) => {
           const value = statistics.instances[key];
+          if (key === 'ready' && statistics.shared_replicas) return null;
           if (value === 0 && key !== 'ready' && key !== 'queued') return null;
           return (
             <div className="flex items-baseline gap-2" key={key}>
@@ -222,7 +224,7 @@ function InstanceRow({
 }) {
   const status = states[instance.state];
   const owner = instance.shared
-    ? 'Shared stack'
+    ? `Replica ${instance.shared_replica ?? 1}`
     : (instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player'));
   const canReadLogs = logStates.has(instance.state);
   const canStop = !instance.shared && status?.canStop;
@@ -390,7 +392,7 @@ export function ChallengeInstances({
     return null;
   const sharedState = statistics?.shared_state;
   const isShared = statistics?.delivery === 'shared';
-  const replacementFailed = sharedState === 'ready' && statistics?.shared_release_failed;
+  const replicaFailed = statistics?.shared_release_failed;
 
   return (
     <section aria-labelledby="challenge-instances-heading" className="grid min-w-0 gap-3">
@@ -399,14 +401,14 @@ export function ChallengeInstances({
           Instances
         </h3>
         <div className="flex flex-wrap gap-1">
-          {isShared && (!sharedState || replacementFailed) ? (
+          {isShared && (!sharedState || replicaFailed) ? (
             <Button
               isPending={starting || loading}
               onPress={() => void startShared()}
               size="small"
               tone="secondary"
             >
-              {replacementFailed ? 'Retry replacement' : 'Start shared stack'}
+              {replicaFailed ? 'Retry replica' : 'Start shared stack'}
             </Button>
           ) : null}
           {sharedState && states[sharedState]?.canStop ? (
@@ -442,6 +444,18 @@ export function ChallengeInstances({
           }
           description="Check your connection, then refresh."
           tone="warning"
+        />
+      ) : null}
+      {statistics?.shared_replicas ? (
+        <SharedReplicas
+          onSaved={(status) => {
+            setStatistics((current) => current && { ...current, shared_replicas: status });
+            refresh();
+          }}
+          releaseId={statistics.release_id}
+          stale={statisticsFailed}
+          status={statistics.shared_replicas}
+          target={target}
         />
       ) : null}
       {statistics ? <RuntimeStatistics statistics={statistics} /> : null}

@@ -163,6 +163,12 @@ Updated: 2026-12-03 (Asia/Singapore)
   directories. A zero cap blocks admission and claims while preserving a
   ready gateway and allowing cleanup. Resetting the cap resumes startup.
   PostgreSQL and API tests cover release ceilings, audit, event scope, and CSRF.
+- The organizer web interface and `kit orchestrate challenge replicas` set
+  the size of a shared Compose release. A Docker rehearsal reached both
+  replicas through separate relay connections, reduced the target from
+  the web with the keyboard, and preserved the old route while a live pool
+  cap prevented full replacement. Lowering the target and stopping the
+  challenge removed the corresponding Docker projects.
 
 - A checksummed CLI archive used the saved platform URL from both generated
   directories. A local split-host rehearsal with PostgreSQL, Docker, Caddy,

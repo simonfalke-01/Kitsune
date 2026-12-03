@@ -347,6 +347,9 @@ or scaffolding alone.
   - [x] Prewarm scheduled stacks, keep the current gateway through a failed
         replacement, and switch routes only after the latest release passes
         readiness and opens. Persist organizer pauses across agent polls.
+  - [x] Set a shared Compose challenge's replica target from both operator
+        surfaces. Account for each replica in its pool, serve only ready
+        replicas, and preserve the current release during staged cutover.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.
