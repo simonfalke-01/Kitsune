@@ -48,7 +48,7 @@ impl RuntimeRepository<'_> {
             ));
         }
         let current = sqlx::query_as::<_, RuntimeInstance>(
-            "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at
+            "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared
              FROM instances WHERE event_id = $1 AND challenge_id = $2 AND shared AND release_id = $3
                  AND state IN ('requested','provisioning','ready','unhealthy','stopping')
              ORDER BY (state = 'stopping'), created_at, id LIMIT 1",
@@ -302,7 +302,7 @@ async fn reserve(
          VALUES ($1,$2,$3,$4,$5,'requested',$1,
              LEAST(COALESCE($6,'9999-12-31 00:00 UTC'::timestamptz),(SELECT ends_at FROM events WHERE id = $2)),
              $7,$7,$8,$9,true,$10)
-         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
     ).bind(Uuid::now_v7()).bind(event.0).bind(target.challenge_id).bind(policy.provider.as_str())
         .bind(&target.source_id).bind(policy.retires_at).bind(now).bind(target.release_id).bind(pool).bind(target.replica)
         .fetch_one(&mut **tx).await.map_err(unavailable)
@@ -495,7 +495,7 @@ pub(super) async fn visible_shared(
         "SELECT i.id,i.challenge_id,i.release_id,i.pool_id,
                 CASE WHEN i.state = 'ready' AND route.release_id IS DISTINCT FROM i.release_id THEN 'provisioning' ELSE i.state END AS state,
                 i.runtime_failure AS failure,
-                CASE WHEN i.state = 'ready' AND route.release_id = i.release_id THEN i.connection END AS connection, i.expires_at
+                CASE WHEN i.state = 'ready' AND route.release_id = i.release_id THEN i.connection END AS connection, i.expires_at,i.shared
          FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
          LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
          WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.shared AND i.expires_at > $3
@@ -827,7 +827,7 @@ mod tests {
             .await
             .unwrap();
         let first = candidate;
-        assert!(repo.stop(player).await.unwrap().is_none());
+        assert!(repo.stop(player, None).await.unwrap().is_none());
         assert_eq!(
             repo.stop_shared(org, event, challenge, operator)
                 .await

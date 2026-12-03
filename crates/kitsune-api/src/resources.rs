@@ -375,6 +375,16 @@ pub struct ChallengeResponse {
     pub survey: Value,
     /// Whether the authenticated competitor has already solved it.
     pub solved: bool,
+    /// Delivery of the current managed release. Omitted for unmanaged challenges.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_delivery: Option<ManagedDelivery>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum ManagedDelivery {
+    OnDemand,
+    Shared,
 }
 
 #[utoipa::path(
@@ -1286,6 +1296,11 @@ impl ChallengeResponse {
             position: row.position,
             survey: row.survey,
             solved,
+            runtime_delivery: match row.runtime_delivery.as_deref() {
+                Some("on_demand") => Some(ManagedDelivery::OnDemand),
+                Some("shared") => Some(ManagedDelivery::Shared),
+                _ => None,
+            },
         }
     }
 }

@@ -158,7 +158,8 @@ const POOL_SIGNALS: &str = "
         SELECT p.event_id,p.id AS pool_id,array_agg(DISTINCT p.provider) AS providers,
             MIN(p.max_active) AS max_active,
             MAX(p.warm_capacity) FILTER (WHERE r.artifact->>'delivery' = 'on_demand'
-                AND successor.id IS NULL AND c.kind->>'type' = 'dynamic_instance' AND c.kind->>'template' = g.source_id
+                AND successor.id IS NULL
+                AND (c.kind->>'type' <> 'dynamic_instance' OR c.kind->>'template' = g.source_id)
                 AND c.state IN ('published','scheduled') AND e.state IN ('live','scheduled')
                 AND GREATEST(e.starts_at,(c.visibility->>'visible_from')::timestamptz,
                     (r.artifact->>'opens_at')::timestamptz,statement_timestamp()) <= statement_timestamp() + interval '5 minutes'

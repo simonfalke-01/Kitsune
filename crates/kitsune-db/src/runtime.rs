@@ -59,6 +59,7 @@ pub struct RuntimeInstance {
     pub failure: Option<String>,
     pub connection: Option<Value>,
     pub expires_at: DateTime<Utc>,
+    pub shared: bool,
 }
 
 pub struct RuntimeMutation {
@@ -279,8 +280,8 @@ impl<'a> RuntimeRepository<'a> {
         }
         let source = sqlx::query_scalar::<_, String>(
             "SELECT git.source_id FROM challenge_git_imports git JOIN challenges c ON c.id = git.challenge_id
-             WHERE git.event_id = $1 AND git.challenge_id = $2 AND c.kind->>'type' = 'dynamic_instance'
-               AND c.kind->>'template' = git.source_id",
+             WHERE git.event_id = $1 AND git.challenge_id = $2
+               AND (c.kind->>'type' <> 'dynamic_instance' OR c.kind->>'template' = git.source_id)",
         ).bind(player.event.0).bind(player.challenge.0).fetch_optional(&mut *tx).await.map_err(unavailable)?
             .ok_or(DomainError::NotFound)?;
         let release = current_release(&mut tx, player.event, &source)
@@ -322,7 +323,7 @@ impl<'a> RuntimeRepository<'a> {
             "INSERT INTO instances (id,event_id,challenge_id,user_id,team_id,orchestrator,template,state,
                  idempotency_key,expires_at,created_at,updated_at,release_id,pool_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'requested',$1,LEAST($8, (SELECT ends_at FROM events WHERE id = $2)),$9,$9,$10,$11)
-             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
         ).bind(Uuid::now_v7()).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team)
             .bind(policy.provider.as_str()).bind(source).bind(expires).bind(now).bind(release.id).bind(pool)
             .fetch_one(&mut *tx).await.map_err(unavailable)?;
@@ -344,10 +345,13 @@ impl<'a> RuntimeRepository<'a> {
 
     pub async fn current(&self, player: PlayerRuntime) -> DomainResult<Option<RuntimeInstance>> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
-        require_event(&mut tx, player.organization, player.event).await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         let now = Utc::now();
         let (user, team) =
-            competitor_columns(instance_competitor(&mut tx, player.scope(now)).await?);
+            competitor_columns(read_instance_competitor(&mut tx, player.scope(now)).await?);
         let private = player_instance(&mut tx, player, user, team, true).await?;
         let result = match private {
             Some(instance) if !matches!(instance.state.as_str(), "deleted" | "failed") => {
@@ -363,7 +367,11 @@ impl<'a> RuntimeRepository<'a> {
         Ok(result)
     }
 
-    pub async fn stop(&self, player: PlayerRuntime) -> DomainResult<Option<RuntimeMutation>> {
+    pub async fn stop(
+        &self,
+        player: PlayerRuntime,
+        expected: Option<Uuid>,
+    ) -> DomainResult<Option<RuntimeMutation>> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, player.organization, player.event).await?;
         let now = Utc::now();
@@ -372,6 +380,11 @@ impl<'a> RuntimeRepository<'a> {
         let Some(current) = player_instance(&mut tx, player, user, team, false).await? else {
             return Ok(None);
         };
+        if expected.is_some_and(|instance| instance != current.id) {
+            return Err(DomainError::Conflict(
+                "Your active instance changed. Refresh before trying again.".into(),
+            ));
+        }
         if current.state == "stopping" {
             tx.commit().await.map_err(unavailable)?;
             return Ok(Some(RuntimeMutation {
@@ -662,7 +675,7 @@ impl<'a> RuntimeRepository<'a> {
                 "UPDATE instances SET runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
                     WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
                       AND runtime_claim_until > $5 AND state IN ('provisioning','stopping')
-                    RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+                    RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
             ).bind(id).bind(agent.event.0).bind(agent.id).bind(token).bind(now)
                 .fetch_optional(&mut *tx).await.map_err(unavailable)?
                 .ok_or_else(|| DomainError::Conflict("The agent no longer owns this runtime operation.".into()))?;
@@ -706,7 +719,7 @@ impl<'a> RuntimeRepository<'a> {
                  runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
              WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
                AND runtime_claim_until > $5 AND state = $6 AND ($7 <> 'ready' OR expires_at > $5)
-             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+             RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
         )
         .bind(id)
         .bind(agent.event.0)
@@ -765,7 +778,7 @@ async fn player_instance(
 ) -> DomainResult<Option<RuntimeInstance>> {
     sqlx::query_as::<_, RuntimeInstance>(
         "SELECT id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,
-             CASE WHEN expires_at > clock_timestamp() AND state = 'ready' THEN connection END AS connection, expires_at
+             CASE WHEN expires_at > clock_timestamp() AND state = 'ready' THEN connection END AS connection, expires_at,shared
          FROM instances WHERE event_id = $1 AND challenge_id = $2 AND release_id IS NOT NULL AND NOT runtime_warm
             AND user_id IS NOT DISTINCT FROM $3 AND team_id IS NOT DISTINCT FROM $4
             AND ($5 OR state IN ('requested','provisioning','ready','unhealthy','stopping'))
@@ -808,7 +821,7 @@ async fn stop_instances(
            AND (($2::uuid[] IS NULL AND (expires_at <= $3 OR EXISTS (
                 SELECT 1 FROM events e WHERE e.id = $1 AND (e.state IN ('ended','archived') OR e.ends_at <= $3)
            ))) OR id = ANY($2))
-         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
     ).bind(event.0).bind(instances).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)
 }
 
@@ -935,8 +948,17 @@ mod tests {
         let one = one.unwrap().instance;
         assert_eq!(one.id, two.unwrap().instance.id);
         assert_eq!(one.state, "requested");
+        assert!(!one.shared);
         assert_eq!(one.release_id, first_release.id);
         assert!(repo.current(player(second)).await.unwrap().is_none());
+        assert!(matches!(
+            repo.stop(player(teammate), Some(Uuid::new_v4())).await,
+            Err(DomainError::Conflict(_))
+        ));
+        assert_eq!(
+            repo.current(player(user)).await.unwrap().unwrap().id,
+            one.id
+        );
         let new_release = releases
             .publish(PublishRelease {
                 organization,

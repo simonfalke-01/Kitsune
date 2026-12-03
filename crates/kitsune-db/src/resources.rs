@@ -165,6 +165,8 @@ pub struct ChallengeRecord {
     pub position: i32,
     /// Survey definition.
     pub survey: Value,
+    /// Managed delivery of the current published release, if any.
+    pub runtime_delivery: Option<String>,
 }
 
 /// Player context used to evaluate division and prerequisite visibility.
@@ -855,7 +857,8 @@ impl ResourceRepository {
                 updated_at,survey
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)
             RETURNING id,event_id,name,category,description,kind,state,scoring,
-                      visibility,tags,max_attempts,writeups_enabled,position,survey
+                      visibility,tags,max_attempts,writeups_enabled,position,survey,
+                      NULL::text AS runtime_delivery
             "#,
             challenge.id.0,
             challenge.event_id.0,
@@ -938,9 +941,18 @@ impl ResourceRepository {
             r#"
             SELECT c.id,c.event_id,c.name,c.category,c.description,c.kind,c.state,
                    c.scoring,c.visibility,c.tags,c.max_attempts,c.writeups_enabled,
-                   c.position,c.survey
+                   c.position,c.survey,
+                   CASE WHEN release.artifact->>'delivery' = 'on_demand' AND c.kind->>'type' = 'dynamic_instance'
+                             AND c.kind->>'template' IS DISTINCT FROM g.source_id THEN NULL
+                        ELSE release.artifact->>'delivery' END AS runtime_delivery
             FROM challenges c
             JOIN events e ON e.id = c.event_id
+            LEFT JOIN challenge_git_imports g ON g.challenge_id = c.id AND g.event_id = e.id
+            LEFT JOIN managed_challenge_releases release ON release.event_id = e.id
+               AND release.challenge_source_id = g.source_id
+               AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer
+                   WHERE newer.event_id = e.id AND newer.challenge_source_id = g.source_id
+                     AND newer.previous_id = release.id)
             WHERE c.event_id = $1 AND e.organization_id = $2
               AND ($3 OR (
                 c.state IN ('published','scheduled')

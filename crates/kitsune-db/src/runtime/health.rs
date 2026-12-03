@@ -93,8 +93,8 @@ impl RuntimeRepository<'_> {
                     updated_at = CASE WHEN r.state <> r.previous THEN $6 ELSE i.updated_at END
                 FROM reports r WHERE i.id = r.id
                 RETURNING i.id,i.challenge_id,i.release_id,i.pool_id,i.state,i.runtime_failure AS failure,
-                    i.connection,i.expires_at,r.previous
-            ) SELECT id,challenge_id,release_id,pool_id,state,failure,connection,expires_at
+                    i.connection,i.expires_at,i.shared,r.previous
+            ) SELECT id,challenge_id,release_id,pool_id,state,failure,connection,expires_at,shared
               FROM updated WHERE state <> previous",
         )
         .bind(agent.event.0)

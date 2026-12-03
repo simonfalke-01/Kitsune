@@ -42,6 +42,8 @@ pub struct ManagedInstanceResponse {
     connection: Option<Value>,
     /// Null for shared workloads without a scheduled retirement.
     expires_at: Option<DateTime<Utc>>,
+    /// Whether this workload is shared by all registered competitors.
+    shared: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -245,6 +247,7 @@ impl From<RuntimeInstance> for ManagedInstanceResponse {
             failure: instance.failure,
             connection: instance.connection,
             expires_at: scheduled_expiry(instance.expires_at),
+            shared: instance.shared,
         }
     }
 }
@@ -348,10 +351,15 @@ pub(crate) async fn current(
     let instance = RuntimeRepository::new(state.db.pool())
         .current(player)
         .await?;
-    Ok(instance.map_or_else(
+    let mut response = instance.map_or_else(
         || StatusCode::NO_CONTENT.into_response(),
         |instance| Json(ManagedInstanceResponse::from(instance)).into_response(),
-    ))
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "no-store".parse().expect("static cache control"),
+    );
+    Ok(response)
 }
 
 #[utoipa::path(
@@ -375,9 +383,15 @@ pub(crate) async fn request(
     Ok(Json(deliver(&state, mutation).await))
 }
 
+#[derive(Deserialize)]
+pub(crate) struct StopQuery {
+    expected_instance: Option<Uuid>,
+}
+
 #[utoipa::path(
     delete, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance", tag = "challenges",
-    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path),
+        ("expected_instance" = Option<Uuid>, Query, description = "Stop only this instance if it is still the active lease")),
     responses((status = 200, body = ManagedInstanceResponse), (status = 204), (status = 401, body = ErrorBody),
         (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
 )]
@@ -385,12 +399,15 @@ pub(crate) async fn stop(
     State(state): State<AppState>,
     actor: Actor,
     Path((event, challenge)): Path<(Uuid, Uuid)>,
+    Query(query): Query<StopQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     actor.require("submission_create")?;
     actor.require_csrf(&headers)?;
     let player = player(&actor, event, challenge)?;
-    let mutation = RuntimeRepository::new(state.db.pool()).stop(player).await?;
+    let mutation = RuntimeRepository::new(state.db.pool())
+        .stop(player, query.expected_instance)
+        .await?;
     Ok(match mutation {
         Some(mutation) => Json(deliver(&state, mutation).await).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),

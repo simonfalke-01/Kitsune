@@ -667,6 +667,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "runtime_delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManagedDelivery",
+                "description": "Delivery of the current managed release. Omitted for unmanaged challenges."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scoring": {
             "$ref": "#/components/schemas/ScoringInput",
             "description": "Scoring schema."
@@ -2024,6 +2035,13 @@
         ],
         "type": "object"
       },
+      "ManagedDelivery": {
+        "enum": [
+          "on_demand",
+          "shared"
+        ],
+        "type": "string"
+      },
       "ManagedGrantResponse": {
         "description": "Scoped role assignment.",
         "properties": {
@@ -2110,6 +2128,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "shared": {
+            "description": "Whether this workload is shared by all registered competitors.",
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           }
@@ -2118,7 +2140,8 @@
           "id",
           "challenge_id",
           "release_id",
-          "state"
+          "state",
+          "shared"
         ],
         "type": "object"
       },
@@ -10150,6 +10173,16 @@
             "in": "path",
             "name": "challenge_id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stop only this instance if it is still the active lease",
+            "in": "query",
+            "name": "expected_instance",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"

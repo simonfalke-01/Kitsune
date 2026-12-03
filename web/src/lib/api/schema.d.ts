@@ -2014,6 +2014,7 @@ export interface components {
              * @description Board position.
              */
             position: number;
+            runtime_delivery?: components["schemas"]["ManagedDelivery"] | null;
             /** @description Scoring schema. */
             scoring: components["schemas"]["ScoringInput"];
             /** @description Whether the authenticated competitor has already solved it. */
@@ -2538,6 +2539,8 @@ export interface components {
              */
             password: string;
         };
+        /** @enum {string} */
+        ManagedDelivery: "on_demand" | "shared";
         /** @description Scoped role assignment. */
         ManagedGrantResponse: {
             /** Format: uuid */
@@ -2571,6 +2574,8 @@ export interface components {
             id: string;
             /** Format: uuid */
             release_id: string;
+            /** @description Whether this workload is shared by all registered competitors. */
+            shared: boolean;
             state: string;
         };
         ManagedInventoryEntry: {
@@ -7738,7 +7743,10 @@ export interface operations {
     };
     stop: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Stop only this instance if it is still the active lease */
+                expected_instance?: string;
+            };
             header?: never;
             path: {
                 event_id: string;

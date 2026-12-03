@@ -27,7 +27,7 @@ pub(super) async fn assign(
         ) UPDATE instances i SET runtime_warm = false, user_id = $4, team_id = $5,
             created_at = $6, updated_at = $6, expires_at = LEAST($7, i.expires_at)
           FROM candidate WHERE i.id = candidate.id
-          RETURNING i.id,i.challenge_id,i.release_id,i.pool_id,i.state,i.runtime_failure AS failure,i.connection,i.expires_at",
+          RETURNING i.id,i.challenge_id,i.release_id,i.pool_id,i.state,i.runtime_failure AS failure,i.connection,i.expires_at,i.shared",
     )
     .bind(player.event.0).bind(player.challenge.0).bind(release).bind(user).bind(team).bind(now).bind(expires)
     .fetch_optional(&mut **tx).await.map_err(unavailable)
@@ -112,8 +112,8 @@ async fn standby_candidate(
          JOIN runtime_release_pools policy ON policy.release_id = r.id AND policy.provider = r.artifact->>'provider'
          LEFT JOIN runtime_pool_occupancy usage ON usage.event_id = e.id AND usage.pool_id = policy.id
          WHERE e.id = $1 AND e.state IN ('scheduled','live') AND c.state IN ('scheduled','published')
-           AND r.artifact->>'delivery' = 'on_demand' AND c.kind->>'type' = 'dynamic_instance'
-           AND c.kind->>'template' = g.source_id AND policy.provider = ANY($2) AND policy.enabled
+           AND r.artifact->>'delivery' = 'on_demand' AND policy.provider = ANY($2) AND policy.enabled
+           AND (c.kind->>'type' <> 'dynamic_instance' OR c.kind->>'template' = g.source_id)
            AND COALESCE(usage.queued, 0) = 0
            AND COALESCE(usage.reserved, 0) < policy.max_active
            AND COALESCE(usage.warm_ready + usage.warm_starting, 0) < policy.warm_capacity
@@ -151,7 +151,7 @@ pub(super) async fn claim_idle(
             idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,runtime_warm,
             runtime_agent_id,runtime_claim_token,runtime_claim_until)
          VALUES ($1,$2,$3,$4,$5,'provisioning',$1,$6,$7,$7,$8,$9,true,$10,$11,$7 + interval '10 minutes')
-         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at",
+         RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
     ).bind(id).bind(agent.event.0).bind(candidate.challenge_id).bind(candidate.provider).bind(candidate.source_id)
         .bind(candidate.expires_at).bind(now).bind(candidate.release_id).bind(&candidate.pool_id).bind(agent.id).bind(token)
         .fetch_one(&mut **tx).await.map_err(unavailable)?;
@@ -225,10 +225,15 @@ mod tests {
         .unwrap();
         let mut releases = Vec::new();
         for (challenge, source_id) in [(first, "relay"), (second, "workbench")] {
+            let kind = if challenge == first {
+                json!({"type":"dynamic_instance","template":source_id})
+            } else {
+                json!({"type":"static_flag"})
+            };
             sqlx::query("INSERT INTO challenges (id,event_id,name,category,description,kind,state,scoring,visibility,created_at,updated_at)
                 VALUES ($1,$2,$3,'Operations','',$4,'published','{\"kind\":\"static\",\"points\":100}',
                   '{\"division_ids\":[],\"prerequisites\":[]}',now(),now())")
-                .bind(challenge.0).bind(event.0).bind(source_id).bind(json!({"type":"dynamic_instance","template":source_id}))
+                .bind(challenge.0).bind(event.0).bind(source_id).bind(kind)
                 .execute(&pool).await.unwrap();
             let commit = "a".repeat(40);
             sqlx::query("INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path)
@@ -368,7 +373,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        repo.stop(player(first)).await.unwrap();
+        repo.stop(player(first), None).await.unwrap();
         let cleanup = Uuid::new_v4();
         assert_eq!(
             repo.claim(agent, &["docker"], cleanup, true)
@@ -469,7 +474,7 @@ mod tests {
             demand.id
         );
 
-        repo.stop(player(second)).await.unwrap();
+        repo.stop(player(second), None).await.unwrap();
         let cleanup = Uuid::new_v4();
         let work = repo
             .claim(another_agent, &["docker"], cleanup, true)
