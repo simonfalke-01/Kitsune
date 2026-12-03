@@ -1,5 +1,7 @@
 //! Execute durable Compose operations on an assigned challenge host.
 
+pub(super) mod logs;
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -50,6 +52,14 @@ pub(crate) enum ChallengeCommand {
     },
     /// Read challenge activity and event pool capacity. Pipe an event token with instance_manage on stdin.
     Stats(InstanceTarget),
+    /// Capture recent workload logs. Pipe an event token with instance_manage on stdin.
+    Logs {
+        #[command(flatten)]
+        target: InstanceTarget,
+        /// Managed instance UUID.
+        #[arg(long)]
+        instance: Uuid,
+    },
     /// Revoke an instance and request cleanup. Pipe an event token with instance_manage on stdin.
     Stop {
         #[command(flatten)]
@@ -139,6 +149,12 @@ pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
         ChallengeCommand::Stats(target) => {
             client.get(format!("{}/runtime-stats", target.challenge_url()?))
         }
+        ChallengeCommand::Logs { target, instance } => client
+            .post(format!(
+                "{}/instances/{instance}/logs",
+                target.challenge_url()?
+            ))
+            .timeout(Duration::from_secs(25)),
     };
     let token = source::secrets::read_secret()?;
     let response = request
@@ -286,7 +302,7 @@ async fn operate(
         work.artifact.provider == provider,
         "the instance was assigned to a different provider"
     );
-    let project = format!("kitsune-instance-{}", work.id.simple());
+    let project = instance_project(work.id);
     let directory = workspace.join(&project);
     if matches!(work.state, WorkState::Stopping) {
         let stack = if directory.exists() {
@@ -327,4 +343,8 @@ async fn operate(
     )?;
     stack.verify(&work.artifact, wait_seconds).await?;
     Ok(Outcome::Ready)
+}
+
+pub(super) fn instance_project(instance: Uuid) -> String {
+    format!("kitsune-instance-{}", instance.simple())
 }

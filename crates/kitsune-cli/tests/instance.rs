@@ -367,6 +367,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     )
     .unwrap();
     let challenge = Uuid::new_v4();
+    let managed = Uuid::new_v4();
     let api_event = event.clone();
     let api = std::thread::spawn(move || {
         let event = api_event;
@@ -374,6 +375,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             format!("GET /api/v1/events/{event}/challenges/{challenge}/instances HTTP/1.1");
         let statistics =
             format!("GET /api/v1/events/{event}/challenges/{challenge}/runtime-stats HTTP/1.1");
+        let logs = format!(
+            "POST /api/v1/events/{event}/challenges/{challenge}/instances/{managed}/logs HTTP/1.1"
+        );
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -389,8 +393,18 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             ),
             (inventory.clone(), "200 OK", r#"{"instances":[]}"#.into()),
             (statistics.clone(), "200 OK", r#"{"pools":[]}"#.into()),
+            (
+                logs.clone(),
+                "200 OK",
+                r#"{"output":"ready","truncated":false}"#.into(),
+            ),
             (inventory, "200 OK", r#"{"instances":[]}"#.into()),
             (statistics, "200 OK", r#"{"pools":[]}"#.into()),
+            (
+                logs,
+                "200 OK",
+                r#"{"output":"ready","truncated":false}"#.into(),
+            ),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -462,6 +476,25 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
             assert_eq!(response[field], serde_json::json!([]));
         }
+        let mut entry = command();
+        entry
+            .current_dir(directory)
+            .args([
+                "orchestrate",
+                "challenge",
+                "logs",
+                "--event",
+                &event,
+                "--challenge",
+            ])
+            .arg(challenge.to_string())
+            .arg("--instance")
+            .arg(managed.to_string());
+        let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+        assert_eq!(
+            response,
+            serde_json::json!({"output":"ready","truncated":false})
+        );
     }
     api.join().unwrap();
 

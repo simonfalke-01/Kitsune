@@ -334,6 +334,8 @@ or scaffolding alone.
         view or `kit orchestrate challenge` on either VPS.
   - [x] Show per-challenge lifecycle counts and event-wide pool occupancy in
         the challenge admin view and `kit orchestrate challenge stats`.
+  - [x] Collect a bounded recent snapshot from an assigned Compose instance
+        using the web log viewer or `kit orchestrate challenge logs` on either VPS.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.

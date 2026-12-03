@@ -1,5 +1,7 @@
 //! Participant and organizer instance operations and authenticated agent work.
 
+pub(crate) mod logs;
+
 use axum::{
     Json,
     extract::{Path, Query, State},

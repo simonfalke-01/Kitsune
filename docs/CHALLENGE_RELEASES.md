@@ -424,6 +424,31 @@ release. It can be true while the challenge host is offline. Use
 `kit orchestrate doctor` from the agent directory to check the provider
 connection. The [API reference](API_ENDPOINTS.md) covers these operations.
 
+## Read instance logs
+
+In **Admin → Challenges → Instances**, select **Logs** next to an assigned
+workload. The panel opens while the challenge agent collects output.
+Select **Refresh** for a new snapshot. From either VPS, use the same
+directory and organizer token as for inventory.
+
+```sh
+kit orchestrate challenge logs --directory "$runtime_directory" \
+  --event "$event_id" --challenge "$challenge_id" --instance "$instance_id" \
+  < "$operator_token_file"
+```
+
+The CLI returns JSON with `output` and `truncated`. The agent captures up to
+100 recent lines per Compose service and returns at most 32 KiB. The platform
+strips control characters and redacts direct occurrences of the Kitsune-generated
+instance flag. Keep other credentials out of challenge logs.
+
+The request goes to the assigned agent through its existing connection to the
+platform API. Audit history records who requested the logs and for which
+instance. A delivered result is removed from the capture queue. Abandoned
+requests expire after 25 seconds. If capture times out, run
+`kit orchestrate doctor` on the challenge VPS and verify that the workload
+is still present before retrying.
+
 ## Run release validation
 
 Authors can run `kit challenge validate` against a local Git checkout or bare

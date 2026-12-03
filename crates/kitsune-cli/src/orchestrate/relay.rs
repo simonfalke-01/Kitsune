@@ -196,7 +196,7 @@ impl Gateway {
                 && !target.service.starts_with('-'),
             "invalid assigned relay destination"
         );
-        let project = format!("kitsune-instance-{}", instance.simple());
+        let project = super::runtime::instance_project(instance);
         let stack = PreviewStack {
             directory: self.directory.join(&project),
             project,

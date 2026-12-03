@@ -18,6 +18,7 @@ import { api, errorMessage } from '@/lib/api/client';
 import type { components } from '@/lib/api/schema';
 
 import { useSession } from '../../../session-context';
+import { InstanceLogs } from './instance-logs';
 
 type Target = { event_id: string; challenge_id: string };
 type Instance = components['schemas']['ManagedInventoryEntry'];
@@ -45,6 +46,7 @@ const states: Partial<
 
 const expiry = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const listPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/instances';
+const logStates = new Set(['provisioning', 'ready', 'unhealthy', 'stopping']);
 const statisticsPath = '/api/v1/events/{event_id}/challenges/{challenge_id}/runtime-stats';
 const counts = [
   { key: 'ready', label: 'Ready' },
@@ -201,6 +203,7 @@ function InstanceRow({
 }) {
   const status = states[instance.state];
   const owner = instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player');
+  const canReadLogs = logStates.has(instance.state);
 
   return (
     <li className="grid min-w-0 gap-2 py-3 ps-4">
@@ -234,8 +237,15 @@ function InstanceRow({
             {expiry.format(new Date(instance.expires_at))}
           </time>
         </span>
-        {status?.canStop ? (
-          <StopInstance id={instance.id} onStopped={onStopped} owner={owner} target={target} />
+        {canReadLogs || status?.canStop ? (
+          <div className="flex flex-wrap gap-1">
+            {canReadLogs ? (
+              <InstanceLogs owner={owner} target={{ ...target, instance_id: instance.id }} />
+            ) : null}
+            {status?.canStop ? (
+              <StopInstance id={instance.id} onStopped={onStopped} owner={owner} target={target} />
+            ) : null}
+          </div>
         ) : null}
       </div>
     </li>

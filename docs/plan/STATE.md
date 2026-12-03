@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-02 (Asia/Singapore)
+Updated: 2026-12-03 (Asia/Singapore)
 
 ## Cursor
 
@@ -12,7 +12,8 @@ Updated: 2026-12-02 (Asia/Singapore)
   agent can run private on-demand instances and relay their TCP gateways to
   owning competitors through `kit`. Organizers can list and stop instances in
   the challenge admin view or from either VPS using its saved platform URL.
-  Both show challenge lifecycle counts and event-wide release pool occupancy.
+  Both show challenge lifecycle counts and event-wide release pool occupancy
+  and can request recent logs from the assigned Compose agent.
   Direct browser routing, shared workloads, and native provider connections
   remain open.
 - The current Rust workspace passes format and strict all-feature Clippy.
@@ -125,11 +126,17 @@ Updated: 2026-12-02 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: add shared workload controls, provider
-  resource usage, and logs. The cross-route responsive and accessibility audit
+- Next for challenge deployment: add shared workload controls and provider
+  resource usage. The cross-route responsive and accessibility audit
   also remains open.
 
 ## Verified
+
+- The Docker agent returned stdout and stderr through the checksummed CLI
+  from both setup directories and through the organizer log viewer. Tests
+  cover request scope, assignment, flag redaction, audit metadata, and
+  removal after delivery or timeout. The web viewer passed keyboard open, refresh,
+  retry, and dismissal at 360 px and desktop width.
 
 - PostgreSQL tests verify challenge stats across releases, event-wide pool
   counts, admission at the queue limit, and reservations held through expiry

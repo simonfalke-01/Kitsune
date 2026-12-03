@@ -1,5 +1,8 @@
 //! Durable admission and provider work for managed challenge instances.
 
+mod logs;
+pub use logs::{RuntimeLogClaim, RuntimeLogResult};
+
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
@@ -906,6 +909,64 @@ mod tests {
         assert_eq!(relay.agent, agent.id);
         assert_eq!(relay.service, "gateway");
         assert_eq!(relay.port, 8080);
+        assert!(matches!(
+            repo.request_logs(organization, event, challenge, owner, second_instance.id)
+                .await,
+            Err(DomainError::Conflict(_))
+        ));
+        let logs = repo
+            .request_logs(organization, event, challenge, owner, one.id)
+            .await
+            .unwrap();
+        assert!(repo.take_logs(logs).await.unwrap().is_none());
+        assert!(matches!(
+            repo.request_logs(organization, event, challenge, owner, one.id)
+                .await,
+            Err(DomainError::Conflict(_))
+        ));
+        let log_lease = Uuid::new_v4();
+        assert!(
+            repo.claim_logs(other_agent, "docker", log_lease)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            repo.claim_logs(agent, "podman", log_lease)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let capture = repo
+            .claim_logs(agent, "docker", log_lease)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(capture.id, logs);
+        assert_eq!(capture.instance_id, one.id);
+        assert!(matches!(
+            repo.complete_logs(
+                other_agent,
+                logs,
+                one.id,
+                log_lease,
+                Some("other agent"),
+                false
+            )
+            .await,
+            Err(DomainError::Conflict(_))
+        ));
+        repo.complete_logs(agent, logs, one.id, log_lease, Some("gateway ready"), false)
+            .await
+            .unwrap();
+        let output = repo.take_logs(logs).await.unwrap().unwrap();
+        assert_eq!(output.output.as_deref(), Some("gateway ready"));
+        assert!(!output.truncated);
+        assert!(repo.take_logs(logs).await.unwrap().is_none());
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log
+            WHERE action = 'instance.logs_requested' AND actor_id = $1 AND correlation_id = $2 AND metadata = '{}'::jsonb")
+            .bind(owner.0).bind(logs).fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 1);
         assert!(matches!(
             repo.relay_target(player(second)).await,
             Err(DomainError::NotFound)

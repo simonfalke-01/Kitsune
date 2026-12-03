@@ -367,15 +367,28 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
         Ok(())
     };
     let result = if let Some(engine) = connection.runtime_provider.filter(|_| !options.once) {
-        let runtime = runtime::run(
-            &client,
-            &connection,
-            &token,
-            &workspace,
-            engine,
-            &options,
-            runtime_shutdown,
-        );
+        let runtime = async {
+            tokio::try_join!(
+                runtime::run(
+                    &client,
+                    &connection,
+                    &token,
+                    &workspace,
+                    engine,
+                    &options,
+                    runtime_shutdown.clone()
+                ),
+                Box::pin(runtime::logs::run(
+                    &client,
+                    &connection,
+                    &token,
+                    &workspace,
+                    engine,
+                    runtime_shutdown
+                )),
+            )
+            .map(|_| ())
+        };
         if let Some(settings) = &connection.relay {
             let relay = relay::serve(
                 settings,

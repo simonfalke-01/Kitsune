@@ -272,6 +272,9 @@ pub struct ReadinessResponse {
         runtime::inventory,
         runtime::statistics,
         runtime::stop_managed,
+        runtime::logs::capture,
+        runtime::logs::claim,
+        runtime::logs::complete,
         runtime::claim,
         runtime::complete,
         runtime::access,
@@ -452,6 +455,10 @@ pub struct ReadinessResponse {
         runtime::ManagedRuntimeCounts,
         runtime::ManagedPoolStatistics,
         runtime::ManagedStatisticsResponse,
+        runtime::logs::RuntimeLogsResponse,
+        runtime::logs::RuntimeLogsClaimRequest,
+        runtime::logs::RuntimeLogsClaimResponse,
+        runtime::logs::RuntimeLogsResultRequest,
         runtime::RuntimeClaimRequest,
         runtime::RuntimeClaimResponse,
         runtime::RuntimeReportRequest,
@@ -826,6 +833,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}",
             axum::routing::delete(runtime::stop_managed),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}/logs",
+            post(runtime::logs::capture),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/logs/claim",
+            post(runtime::logs::claim).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/logs/{request_id}",
+            axum::routing::put(runtime::logs::complete).layer(DefaultBodyLimit::max(200 * 1024)),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/claim",

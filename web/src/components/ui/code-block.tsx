@@ -8,9 +8,10 @@ export interface CodeBlockProps {
   code: string;
   label: string;
   language?: string;
+  wrap?: boolean;
 }
 
-export function CodeBlock({ code, label, language = 'text' }: CodeBlockProps) {
+export function CodeBlock({ code, label, language = 'text', wrap = false }: CodeBlockProps) {
   return (
     <figure className="m-0 overflow-hidden rounded-lg border border-border-subtle bg-surface-sunken">
       <figcaption
@@ -37,6 +38,7 @@ export function CodeBlock({ code, label, language = 'text' }: CodeBlockProps) {
         aria-label={`${label} code`}
         className={cx(
           'm-0 overflow-x-auto p-4 font-mono text-sm text-text outline-none',
+          wrap ? 'whitespace-pre-wrap wrap-anywhere' : undefined,
           focusRing
         )}
         data-language={language}
