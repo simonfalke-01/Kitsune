@@ -65,6 +65,9 @@ pub(crate) struct InitOptions {
     /// Enable running allocated instances on the local Docker or Podman engine.
     #[arg(long, value_enum)]
     runtime_provider: Option<runtime::ComposeEngine>,
+    /// Optional label for this challenge host in agent diagnostics.
+    #[arg(long, requires = "runtime_provider", value_parser = runtime::agents::name)]
+    agent_name: Option<String>,
     /// Public HTTPS origin for the challenge host's TCP relay.
     #[arg(long, requires = "runtime_provider")]
     relay_origin: Option<String>,
@@ -83,6 +86,7 @@ pub(super) struct Connection {
     builds: Option<BuildSettings>,
     runtime_provider: Option<runtime::ComposeEngine>,
     pub(super) relay: Option<relay::Settings>,
+    pub(super) agent_name: Option<String>,
 }
 
 const CONFIG: &str = "publisher.json";
@@ -103,6 +107,7 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         branch: options.branch,
         builds,
         runtime_provider: options.runtime_provider,
+        agent_name: options.agent_name,
         relay: options
             .relay_origin
             .as_deref()
@@ -303,7 +308,7 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     let relay_shutdown = shutdown_requested.clone();
     let publish = async {
         while !*shutdown_requested.borrow() {
-            let claim = match source::fetch_mirror(&mirror, branch) {
+            let claim = match refresh_mirror(&mirror, branch).await {
                 Ok(()) if !*shutdown_requested.borrow() => {
                     claim_job(&client, &url, &token, options.once).await?
                 }
@@ -370,6 +375,13 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
                     &token,
                     &workspace,
                     engine,
+                    runtime_shutdown.clone()
+                )),
+                Box::pin(runtime::agents::heartbeat(
+                    &client,
+                    &connection,
+                    &token,
+                    engine,
                     runtime_shutdown
                 )),
             )
@@ -421,6 +433,14 @@ async fn await_with_lease(
             }
         }
     }
+}
+
+async fn refresh_mirror(mirror: &Path, branch: &str) -> Result<()> {
+    let mirror = mirror.to_path_buf();
+    let branch = branch.to_owned();
+    tokio::task::spawn_blocking(move || source::fetch_mirror(&mirror, &branch))
+        .await
+        .context("wait for the release mirror refresh")?
 }
 
 pub(super) fn lock(directory: &Path) -> Result<fs::File> {
@@ -568,7 +588,7 @@ async fn preview_claim(
     stack.clean().await?;
     match result {
         Some(Ok(())) => {
-            source::fetch_mirror(repository, branch)?;
+            refresh_mirror(repository, branch).await?;
             if ReleaseSource::branch_tip(repository, branch)? != claim.source_commit {
                 return Ok(Outcome::Stale { lease: claim.lease });
             }

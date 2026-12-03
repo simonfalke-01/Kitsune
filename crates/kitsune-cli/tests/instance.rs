@@ -433,6 +433,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         let replicas = format!("/api/v1/events/{event}/challenges/{challenge}/shared-replicas");
         let pool = format!("/api/v1/events/{event}/runtime/pools/runner");
         let scaling = format!("{pool}/autoscale");
+        let agents = format!("/api/v1/events/{event}/runtime/agents");
         let expected = [
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -509,6 +510,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             (format!("PUT {scaling} HTTP/1.1"), "200 OK", r#"{"state":"available","recommended_slots":2}"#.into()),
             (format!("GET {scaling} HTTP/1.1"), "200 OK", r#"{"state":"available","recommended_slots":2}"#.into()),
             (format!("DELETE {scaling} HTTP/1.1"), "200 OK", r#"{"state":"disabled","recommended_slots":null}"#.into()),
+            (format!("GET {agents} HTTP/1.1"), "200 OK", r#"{"agents":[{"name":"Challenge host","availability":"connected"}],"next_before":null}"#.into()),
         ];
         for (request, status, body) in expected {
             let (mut stream, _) = listener.accept().unwrap();
@@ -727,6 +729,12 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             }
         );
     }
+    let mut entry = command();
+    entry
+        .current_dir(&publisher.0)
+        .args(["orchestrate", "agents", "--event", &event]);
+    let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(response["agents"][0]["availability"], "connected");
     api.join().unwrap();
 
     let systemctl = commands.0.join("systemctl");

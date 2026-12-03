@@ -9,6 +9,12 @@ pub const RUNTIME_LOG_BYTES: usize = 32 * 1024;
 /// Maximum number of gateway checks leased to a runtime agent at once.
 pub const RUNTIME_HEALTH_BATCH: usize = 16;
 
+/// Agent names are optional operator labels carried in diagnostics.
+#[must_use]
+pub fn valid_runtime_agent_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control)
+}
+
 /// Limit independently scheduled copies of one shared challenge.
 pub const MAX_SHARED_REPLICAS: i16 = 16;
 

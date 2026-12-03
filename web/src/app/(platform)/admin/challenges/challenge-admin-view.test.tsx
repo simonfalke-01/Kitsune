@@ -159,6 +159,49 @@ describe('ChallengeAdminView', () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
+  it('keeps workload readiness visible when its challenge host stops checking in', async () => {
+    mocks.state.challenges = [headerMaze];
+    let availability = 'offline';
+    mocks.get.mockImplementation((path: string) => {
+      if (path.endsWith('/runtime-stats')) {
+        return Promise.resolve({
+          data: { release_id: 'release-a', instances: { ready: 1 }, pools: [] }
+        });
+      }
+      if (path.endsWith('/instances')) {
+        return Promise.resolve({
+          data: {
+            instances: [
+              {
+                id: 'instance-a',
+                release_id: 'release-a',
+                pool_id: 'compose',
+                provider: 'docker',
+                owner_name: 'Player one',
+                state: 'ready',
+                agent: { name: 'East challenge host', availability }
+              }
+            ]
+          }
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    render(<ChallengeAdminView />);
+    const row = await screen.findByText('Player one');
+    const instance = within(row.closest('li')!);
+    expect(instance.getByText('Last known ready')).toBeVisible();
+    expect(instance.getByText('East challenge host')).toBeVisible();
+    expect(instance.getByText('Challenge host offline')).toBeVisible();
+    availability = 'connected';
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh instances' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Challenge host offline')).not.toBeInTheDocument()
+    );
+    expect(await screen.findByText('East challenge host')).toBeVisible();
+    expect(screen.queryByText('Last known ready')).not.toBeInTheDocument();
+  });
+
   it('lists challenges in the table and shows the selected row detail beneath it', async () => {
     mocks.state.challenges = [headerMaze, uploadRiddle];
     render(<ChallengeAdminView />);

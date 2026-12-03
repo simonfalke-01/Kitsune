@@ -200,7 +200,7 @@ and independently checks the artifact against the mirrored commit. The
 publication receipt identifies the saved commit, release ID, and artifact
 digest. The saved workload includes provider, route, schedule, and pinned
 image references. Manage catalog visibility in **Admin → Challenges**.
-Managed instance startup is pending.
+Start and inspect published Compose workloads through the resident [challenge agent](#rehearse-an-on-demand-instance).
 
 A failed preview preserves the current release. A late publisher cannot
 replace a newer release. To restore an earlier workload, revert its changes
@@ -318,7 +318,8 @@ The API reference covers [job history, claims, and outcomes](API_ENDPOINTS.md).
 ## Rehearse an on-demand instance
 
 On the challenge host, add `--runtime-provider docker` to `kit orchestrate init`
-and start the agent with `kit orchestrate up`. Use the same event token scopes as
+and start the agent with `kit orchestrate up`. Set `--agent-name 'East challenge host'`
+during initialization to label this host in diagnostics. Use the same event token scopes as
 for publication. Keep the initialized directory across restarts so the agent
 can resume or clean up the Compose projects it claimed.
 
@@ -445,6 +446,22 @@ Read the current counts with `kit orchestrate challenge stats` or refresh
 **Admin → Challenges → Instances**. If the instance stays unhealthy, use
 **Logs** or `kit orchestrate challenge logs` to inspect it. For a shared
 challenge with replicas, the relay continues to use its ready replicas.
+
+### Check challenge host availability
+
+From either VPS, list challenge agents using an event token with `instance_manage`.
+
+```sh
+kit orchestrate agents --event "$event_id" < "$operator_token_file"
+```
+
+Each resident agent checks its container engine and reports about every 10 seconds.
+A report older than 45 seconds marks the host offline. An agent can still reach
+the API while its container engine is unreachable. On the organizer **Instances**
+view, refresh to see these warnings alongside the workload's last known state.
+Pass `--before` with `next_before` to read another page of agents. Check the
+user service and network connection on an offline host, then use
+`kit orchestrate doctor` to verify the local engine and event connection.
 
 ## Set live pool limits
 

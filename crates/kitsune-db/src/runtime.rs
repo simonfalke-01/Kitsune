@@ -1,11 +1,13 @@
 //! Durable admission and provider work for managed challenge instances.
 
+mod agents;
 mod health;
 mod logs;
 mod pools;
 mod scaling;
 mod shared;
 mod warm;
+pub use agents::{RuntimeAgentPage, RuntimeAgentStatus};
 pub use health::RuntimeHealthProbe;
 pub use logs::{RuntimeLogClaim, RuntimeLogResult};
 pub use scaling::{PoolScalingSnapshot, PoolScalingState};
@@ -79,11 +81,16 @@ pub struct RuntimeInventoryEntry {
     pub state: String,
     pub failure: Option<String>,
     pub expires_at: DateTime<Utc>,
+    pub agent_id: Option<Uuid>,
+    pub agent_name: Option<String>,
+    pub agent_last_seen_at: Option<DateTime<Utc>>,
+    pub agent_provider_reachable: Option<bool>,
 }
 
 pub struct RuntimeInventory {
     pub instances: Vec<RuntimeInventoryEntry>,
     pub next_before: Option<Uuid>,
+    pub observed_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, sqlx::FromRow)]
@@ -402,15 +409,26 @@ impl<'a> RuntimeRepository<'a> {
     ) -> DomainResult<RuntimeInventory> {
         const PAGE_SIZE: u16 = 25;
         let mut tx = self.0.begin().await.map_err(unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         catalogue_source(&mut tx, organization, event, challenge).await?;
+        let observed_at = sqlx::query_scalar("SELECT transaction_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         let mut instances = sqlx::query_as::<_, RuntimeInventoryEntry>(
             "SELECT i.id,i.release_id,i.pool_id,i.orchestrator AS provider,i.user_id,i.team_id,
                     COALESCE(t.name,u.display_name) AS owner_name,i.shared,i.shared_replica,
                     COALESCE(route.release_id = i.release_id AND i.state = 'ready'
                         AND i.connection->>'relay_origin' IS NOT NULL AND i.expires_at > statement_timestamp(), false) AS shared_serving,
-                    i.state,i.runtime_failure AS failure,i.expires_at
+                    i.state,i.runtime_failure AS failure,i.expires_at,i.runtime_agent_id AS agent_id,
+                    a.name AS agent_name,a.last_seen_at AS agent_last_seen_at,
+                    a.provider_reachable AS agent_provider_reachable
              FROM instances i
              LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id AND i.shared
+             LEFT JOIN runtime_agents a ON a.event_id = i.event_id AND a.id = i.runtime_agent_id AND a.provider = i.orchestrator
              LEFT JOIN teams t ON t.id = i.team_id AND t.organization_id = $5
              LEFT JOIN users u ON u.id = i.user_id AND u.organization_id = $5
              WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id IS NOT NULL AND NOT i.runtime_warm
@@ -428,6 +446,7 @@ impl<'a> RuntimeRepository<'a> {
         Ok(RuntimeInventory {
             instances,
             next_before,
+            observed_at,
         })
     }
 

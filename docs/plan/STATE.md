@@ -127,12 +127,18 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: verify the capacity signal against native
-  autoscalers and add host availability, resource measurements, and native
-  provider connections. The cross-route responsive and accessibility audit
-  also remains open.
+- Next for challenge deployment: connect the player's challenge detail to the
+  managed instance API. Resource measurements, native provider connections,
+  autoscaler verification, and the cross-route accessibility audit remain open.
 
 ## Verified
+
+- The Docker challenge agent reported engine availability to the platform.
+  `kit orchestrate agents` returned the same observation from the platform and
+  challenge directories. An unavailable engine and a stopped agent produced
+  distinct states. The restarted agent reused its ID and workload assignment.
+  The organizer instance inventory shows stale host status next to the last
+  known workload state.
 
 - The assigned Compose agent detected a failing HTTP route and a stopped
   Docker gateway. In both cases the platform withheld relay access, retained

@@ -59,6 +59,13 @@ const counts = [
   { key: 'expired', label: 'Expired' }
 ] as const;
 
+const agentWarnings = {
+  unknown: 'Host check-in pending',
+  offline: 'Challenge host offline',
+  engine_unreachable: 'Container engine unreachable',
+  connected: null
+} satisfies Record<NonNullable<Instance['agent']>['availability'], string | null>;
+
 function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
   const hasActivity = counts.some(({ key }) => statistics.instances[key] > 0);
   if (!statistics.release_id && !hasActivity) {
@@ -245,18 +252,19 @@ function InstanceRow({
     : (instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player'));
   const canReadLogs = logStates.has(instance.state);
   const canStop = !instance.shared && status?.canStop;
+  const agent = canReadLogs ? instance.agent : null;
+  const agentWarning = agent ? agentWarnings[agent.availability] : null;
+  const serving = instance.shared_serving && instance.state === 'ready';
+  const readyButUnconfirmed = agentWarning !== null && instance.state === 'ready';
+  const statusLabel = serving ? 'Serving' : (status?.label ?? 'Unknown');
 
   return (
     <li className="grid min-w-0 gap-2 py-3 ps-4">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="m-0 min-w-0 text-sm font-semibold wrap-anywhere">{owner}</p>
         <StatusIndicator
-          label={
-            instance.shared_serving && instance.state === 'ready'
-              ? 'Serving'
-              : (status?.label ?? 'Unknown')
-          }
-          tone={status?.tone ?? 'neutral'}
+          label={readyButUnconfirmed ? 'Last known ready' : statusLabel}
+          tone={readyButUnconfirmed ? 'neutral' : (status?.tone ?? 'neutral')}
         />
       </div>
       <dl className="m-0 grid min-w-0 gap-1 text-xs text-text-muted">
@@ -274,7 +282,14 @@ function InstanceRow({
             {instance.pool_id} ({instance.provider})
           </dd>
         </div>
+        {agent?.name ? (
+          <div className="flex min-w-0 flex-wrap gap-x-2">
+            <dt>Host</dt>
+            <dd className="m-0 min-w-0 wrap-anywhere">{agent.name}</dd>
+          </div>
+        ) : null}
       </dl>
+      {agentWarning ? <StatusIndicator label={agentWarning} tone="warning" /> : null}
       {instance.state !== 'failed' && instance.failure === 'startup_failed' ? (
         <p className="m-0 text-sm text-danger-text">Startup failed</p>
       ) : null}

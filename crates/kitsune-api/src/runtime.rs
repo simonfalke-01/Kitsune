@@ -1,5 +1,6 @@
 //! Participant and organizer instance operations and authenticated agent work.
 
+pub(crate) mod agents;
 pub(crate) mod health;
 pub(crate) mod logs;
 pub(crate) mod pools;
@@ -19,8 +20,8 @@ use kitsune_core::{
     identity::{ChallengeId, EventId, UserId},
 };
 use kitsune_db::runtime::{
-    PlayerRuntime, RuntimeAgent, RuntimeInstance, RuntimeInventoryEntry, RuntimeMutation,
-    RuntimeOutcome, RuntimeRepository, RuntimeStatistics, SharedReplicas,
+    PlayerRuntime, RuntimeAgent, RuntimeAgentStatus, RuntimeInstance, RuntimeInventoryEntry,
+    RuntimeMutation, RuntimeOutcome, RuntimeRepository, RuntimeStatistics, SharedReplicas,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -60,10 +61,24 @@ pub struct ManagedInventoryEntry {
     state: String,
     failure: Option<String>,
     expires_at: Option<DateTime<Utc>>,
+    /// Assigned challenge host, including the last check-in. Null for unassigned requests.
+    agent: Option<agents::RuntimeAgentObservation>,
 }
 
-impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
-    fn from(entry: RuntimeInventoryEntry) -> Self {
+impl ManagedInventoryEntry {
+    fn from_entry(entry: RuntimeInventoryEntry, observed_at: DateTime<Utc>) -> Self {
+        let agent = entry.agent_id.map(|id| {
+            agents::RuntimeAgentObservation::new(
+                RuntimeAgentStatus {
+                    id,
+                    name: entry.agent_name,
+                    provider: entry.provider.clone(),
+                    provider_reachable: entry.agent_provider_reachable,
+                    last_seen_at: entry.agent_last_seen_at,
+                },
+                observed_at,
+            )
+        });
         Self {
             id: entry.id,
             release_id: entry.release_id,
@@ -78,6 +93,7 @@ impl From<RuntimeInventoryEntry> for ManagedInventoryEntry {
             state: entry.state,
             failure: entry.failure,
             expires_at: scheduled_expiry(entry.expires_at),
+            agent,
         }
     }
 }
@@ -403,7 +419,11 @@ pub(crate) async fn inventory(
         )
         .await?;
     Ok(Json(ManagedInventoryResponse {
-        instances: page.instances.into_iter().map(Into::into).collect(),
+        instances: page
+            .instances
+            .into_iter()
+            .map(|entry| ManagedInventoryEntry::from_entry(entry, page.observed_at))
+            .collect(),
         next_before: page.next_before,
     }))
 }

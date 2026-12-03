@@ -144,6 +144,8 @@ enum OrchestrateCommand {
     Run(orchestrate::publisher::PublisherOptions),
     /// Build committed challenge images on an isolated builder and publish their digests.
     Build(orchestrate::build::BuildOptions),
+    /// Inspect challenge agents and their container engine status. Pipe an event token with instance_manage on stdin.
+    Agents(orchestrate::runtime::agents::AgentList),
     /// Request, inspect, or stop an on-demand instance as the owning competitor.
     Instance {
         #[command(subcommand)]
@@ -340,6 +342,9 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
+            OrchestrateCommand::Agents(options) => {
+                orchestrate::runtime::agents::list(&options).await?;
+            }
             OrchestrateCommand::Instance { command } => {
                 orchestrate::runtime::instance(command).await?;
             }

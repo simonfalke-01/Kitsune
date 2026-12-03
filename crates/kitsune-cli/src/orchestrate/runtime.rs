@@ -1,5 +1,6 @@
 //! Execute durable Compose operations on an assigned challenge host.
 
+pub(crate) mod agents;
 pub(super) mod health;
 pub(super) mod logs;
 

@@ -55,6 +55,15 @@
         ],
         "type": "object"
       },
+      "AgentAvailability": {
+        "enum": [
+          "unknown",
+          "offline",
+          "engine_unreachable",
+          "connected"
+        ],
+        "type": "string"
+      },
       "AnnouncementResponse": {
         "properties": {
           "created_at": {
@@ -2115,6 +2124,17 @@
       },
       "ManagedInventoryEntry": {
         "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeAgentObservation",
+                "description": "Assigned challenge host, including the last check-in. Null for unassigned requests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expires_at": {
             "format": "date-time",
             "type": [
@@ -3860,6 +3880,90 @@
           "relay_url",
           "ticket",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "RuntimeAgentHeartbeat": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ComposeProvider"
+          },
+          "provider_reachable": {
+            "description": "Whether the agent reached its configured container engine during this check.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "provider_reachable"
+        ],
+        "type": "object"
+      },
+      "RuntimeAgentList": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeAgentObservation"
+            },
+            "type": "array"
+          },
+          "next_before": {
+            "description": "Cursor for the next page, or null at the end.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observed_at",
+          "agents"
+        ],
+        "type": "object"
+      },
+      "RuntimeAgentObservation": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/AgentAvailability"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "availability"
         ],
         "type": "object"
       },
@@ -12058,6 +12162,151 @@
         },
         "tags": [
           "teams"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/agents": {
+      "get": {
+        "operationId": "list_runtime_agents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeAgentList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read challenge hosts that have checked in for this event. Requires instance_manage.",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/agents/{agent_id}": {
+      "put": {
+        "operationId": "heartbeat_runtime_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeAgentHeartbeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Report the current provider connection from the resident challenge agent.",
+        "tags": [
+          "challenges"
         ]
       }
     },

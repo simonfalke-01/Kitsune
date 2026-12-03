@@ -345,6 +345,9 @@ or scaffolding alone.
         through the CLI, organizer web interface, and private metrics endpoint.
   - [x] Set, inspect, and disable audited pool autoscaling recommendations
         through `kit orchestrate pool autoscale` from either VPS.
+  - [x] Inspect resident challenge agents from either VPS. Distinguish an
+        unreachable container engine from an agent that stopped checking in
+        and show both in the organizer instance inventory.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.

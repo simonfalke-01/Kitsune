@@ -1247,6 +1247,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/runtime/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read challenge hosts that have checked in for this event. Requires instance_manage. */
+        get: operations["list_runtime_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{event_id}/runtime/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Report the current provider connection from the resident challenge agent. */
+        put: operations["heartbeat_runtime_agent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/runtime/claim": {
         parameters: {
             query?: never;
@@ -1740,6 +1774,8 @@ export interface components {
              */
             target_team_id: string;
         };
+        /** @enum {string} */
+        AgentAvailability: "unknown" | "offline" | "engine_unreachable" | "connected";
         AnnouncementResponse: {
             /** Format: date-time */
             created_at: string;
@@ -2538,6 +2574,7 @@ export interface components {
             state: string;
         };
         ManagedInventoryEntry: {
+            agent?: components["schemas"]["RuntimeAgentObservation"] | null;
             /** Format: date-time */
             expires_at?: string | null;
             failure?: string | null;
@@ -3247,6 +3284,31 @@ export interface components {
             instance_id: string;
             relay_url: string;
             ticket: string;
+        };
+        RuntimeAgentHeartbeat: {
+            name?: string | null;
+            provider: components["schemas"]["ComposeProvider"];
+            /** @description Whether the agent reached its configured container engine during this check. */
+            provider_reachable: boolean;
+        };
+        RuntimeAgentList: {
+            agents: components["schemas"]["RuntimeAgentObservation"][];
+            /**
+             * Format: uuid
+             * @description Cursor for the next page, or null at the end.
+             */
+            next_before?: string | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        RuntimeAgentObservation: {
+            availability: components["schemas"]["AgentAvailability"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_seen_at?: string | null;
+            name?: string | null;
+            provider: string;
         };
         RuntimeClaimRequest: {
             /** Format: uuid */
@@ -9033,6 +9095,109 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_runtime_agents: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeAgentList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    heartbeat_runtime_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeAgentHeartbeat"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

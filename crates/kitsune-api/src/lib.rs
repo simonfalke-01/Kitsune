@@ -286,6 +286,8 @@ pub struct ReadinessResponse {
         runtime::logs::complete,
         runtime::health::claim,
         runtime::health::report,
+        runtime::agents::list,
+        runtime::agents::heartbeat,
         runtime::claim,
         runtime::complete,
         runtime::access,
@@ -482,6 +484,8 @@ pub struct ReadinessResponse {
         runtime::health::RuntimeHealthClaimRequest,
         runtime::health::RuntimeHealthClaimResponse,
         runtime::health::RuntimeHealthReportRequest,
+        runtime::agents::RuntimeAgentList,
+        runtime::agents::RuntimeAgentHeartbeat,
         runtime::RuntimeAccessResponse,
         runtime::RelayAuthorizeRequest,
         runtime::RelayAuthorizeResponse,
@@ -897,6 +901,14 @@ pub fn router(state: AppState) -> Router {
             post(runtime::health::claim)
                 .put(runtime::health::report)
                 .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/agents",
+            get(runtime::agents::list),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/agents/{agent_id}",
+            axum::routing::put(runtime::agents::heartbeat).layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/{instance_id}",
@@ -1343,6 +1355,108 @@ mod tests {
         assert_eq!(saved["operator_limits"], limits);
         let reset = authorized_json_request(&app, "DELETE", &path, &admin, None).await;
         assert!(reset["operator_limits"].is_null());
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn challenge_agent_check_ins_are_scoped_and_expire(pool: PgPool) {
+        let app = router(test_state(pool.clone()));
+        let admin = setup_test_admin(
+            &app,
+            "Agent check-in",
+            "agent-check-in",
+            "Owner",
+            "owner@agents.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Agent event", "agent-event").await;
+        let other = create_test_event(&app, &admin, "Other event", "other-event").await;
+        let event = event["id"].as_str().unwrap();
+        let other = other["id"].as_str().unwrap();
+        let agent = Uuid::new_v4();
+        let list_path = format!("/api/v1/events/{event}/runtime/agents");
+        let agent_path = format!("{list_path}/{agent}");
+        let empty = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
+        assert_eq!(empty["agents"], serde_json::json!([]));
+        let token = authorized_json_request(&app,"POST","/api/v1/auth/tokens",&admin, Some(serde_json::json!({
+            "name":"Agent fixture","scopes":["instance_manage"],"event_ids":[event],"expires_in_days":1
+        }))).await;
+        let status =
+            serde_json::json!({"provider":"docker","name":"East host","provider_reachable":true});
+        let put = |path: &str, programmatic: bool, body: serde_json::Value| {
+            let request = Request::builder()
+                .method("PUT")
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json");
+            let request = if programmatic {
+                request.header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", token["token"].as_str().unwrap()),
+                )
+            } else {
+                request
+                    .header(header::COOKIE, &admin.cookies)
+                    .header("x-csrf-token", &admin.csrf)
+            };
+            app.clone()
+                .oneshot(request.body(Body::from(body.to_string())).unwrap())
+        };
+        assert_eq!(
+            put(&agent_path, false, status.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let wrong = format!("/api/v1/events/{other}/runtime/agents/{agent}");
+        assert_eq!(
+            put(&wrong, true, status.clone()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let invalid =
+            serde_json::json!({"provider":"docker","name":"bad\nname","provider_reachable":true});
+        assert_eq!(
+            put(&agent_path, true, invalid).await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            put(&agent_path, true, status.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
+        assert_eq!(current["agents"][0]["availability"], "connected");
+        assert_eq!(current["agents"][0]["name"], "East host");
+
+        let mut unreachable = status.clone();
+        unreachable["provider_reachable"] = false.into();
+        assert_eq!(
+            put(&agent_path, true, unreachable).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
+        assert_eq!(current["agents"][0]["availability"], "engine_unreachable");
+        sqlx::query(
+            "UPDATE runtime_agents SET last_seen_at = now() - interval '45 seconds' WHERE id = $1",
+        )
+        .bind(agent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
+        assert_eq!(current["agents"][0]["availability"], "offline");
+        assert_eq!(
+            put(&agent_path, true, status).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
+        assert_eq!(current["agents"][0]["availability"], "connected");
+        let other_path = format!("/api/v1/events/{other}/runtime/agents");
+        assert_eq!(
+            authorized_json_request(&app, "GET", &other_path, &admin, None).await["agents"],
+            serde_json::json!([])
+        );
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]
