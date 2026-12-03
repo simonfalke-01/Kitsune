@@ -127,11 +127,20 @@ Updated: 2026-12-03 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: connect the player's challenge detail to the
-  managed instance API. Resource measurements, native provider connections,
-  autoscaler verification, and the cross-route accessibility audit remain open.
+- Next for challenge deployment: verify the multi-service acceptance workload
+  and complete browser routing. The player workspace still uses fixture solve
+  counts and standings on authenticated challenges. Runtime resource
+  measurements, native provider connections, autoscaler verification, and the
+  cross-route accessibility audit remain open.
 
 ## Verified
+
+- The browser started and stopped a private Docker workload and showed its
+  queue and readiness while preserving the flag draft. A separate participant
+  received no private lease. A stale stop request could not change the active
+  lease. The CLI relay reached the ready gateway and the browser showed shared
+  readiness with no start or stop action. The connection panel was inspected
+  at 360 px and desktop in light and dark, with keyboard stop confirmation.
 
 - The Docker challenge agent reported engine availability to the platform.
   `kit orchestrate agents` returned the same observation from the platform and

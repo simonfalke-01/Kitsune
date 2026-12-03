@@ -304,6 +304,9 @@ or scaffolding alone.
   - [x] Connect through an owner-authorized TCP relay. Verify the host reverse proxy
         can forward the relay, the workload port stays private, and the relay
         closes active connections when access is revoked.
+  - [x] Start and stop an on-demand lease from the player challenge page. Show
+        queued and ready state, expiry, and the `kit` connection command. Let
+        players see shared readiness and connect without granting stop access.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.

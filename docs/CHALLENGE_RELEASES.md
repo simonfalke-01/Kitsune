@@ -339,6 +339,8 @@ from either host. On a workstation, save the platform URL before running these
 commands. On either VPS, run them from its initialized Kitsune directory.
 Pass the catalogue challenge UUID. The `start`, `status`, and `stop` commands
 act on the caller's lease. In team events, teammates share the same lease.
+Players can also start and stop that lease in the challenge details and copy
+the relay command when it becomes ready. [Player instructions](PLAYERS.md#use-a-managed-instance)
 
 ```sh
 kit config set-origin https://ctf.example.org

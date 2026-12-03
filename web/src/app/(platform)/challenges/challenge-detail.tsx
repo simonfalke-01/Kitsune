@@ -288,10 +288,13 @@ export function ChallengeDetail({
               connection={connection}
             />
 
-            {challenge.kind.type === 'dynamic_instance' ? (
+            {challenge.runtime_delivery || challenge.kind.type === 'dynamic_instance' ? (
               <ChallengeInstance
-                state="unavailable"
-                unavailableReason="Challenge instances are unavailable right now. Try again later."
+                actions={actions.instances}
+                active={selectedTab === 'details'}
+                challengeId={challenge.id}
+                delivery={challenge.runtime_delivery}
+                eventId={eventId}
               />
             ) : null}
 

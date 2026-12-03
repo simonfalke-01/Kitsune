@@ -83,6 +83,25 @@ personal solve can appear in the workspace while the public standings are
 frozen. The visible solve summaries provide scoreboard-derived context
 where that data is available.
 
+### Use a managed instance
+
+In the challenge details, choose **Start instance** for an on-demand
+workload. Kitsune shows **Waiting for capacity** while the request is queued
+and **Starting** while the challenge host prepares it. Teammates share the
+same instance. A shared challenge shows the organizer's instance when it
+becomes ready.
+
+When the instance is ready, open **Connect with kit** to copy the commands.
+Use an event API token with `challenge_read` from the **API tokens** section
+of your account. Save it in a private local file named `event-token.txt`, or
+replace that filename in the copied command. Use the local address printed by
+`kit` in your challenge client. Keep the terminal open while you connect.
+
+The panel shows when a private instance expires. To end the lease early,
+choose **Stop instance** and confirm. This closes access for everyone using
+that lease and the challenge host removes its data. Your flag draft stays in
+the challenge detail while instance status changes.
+
 Press `?` in the challenge workspace for its current shortcuts. For
 example, `/` focuses search, `X` toggles solved challenges, `D` opens
 details, `S` opens solves, `H` opens hints, and `A` focuses the answer.

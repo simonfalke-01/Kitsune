@@ -1,147 +1,323 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import {
+  Alert,
+  AlertDialog,
+  Button,
+  CodeBlock,
+  DialogTrigger,
+  Disclosure,
+  StatusIndicator,
+  type StatusTone
+} from '@/components/ui';
 
 import { formatSolveTimestamp } from './challenge-solve-stub';
-import { Alert, Button, CodeBlock, StatusIndicator } from '@/components/ui';
+import type { ChallengeInstanceActions, InstanceResult, ManagedInstance } from './challenge-types';
 
-export type ChallengeInstanceState =
-  'error' | 'running' | 'starting' | 'stopped' | 'stopping' | 'unavailable';
-
-export interface ChallengeInstanceEndpoint {
-  label: string;
-  value: string;
-}
+type Delivery = 'on_demand' | 'shared';
 
 interface ChallengeInstanceProps {
-  endpoints?: readonly ChallengeInstanceEndpoint[];
-  expiresAt?: string | null;
-  onExtend?: () => Promise<void>;
-  onStart?: () => Promise<void>;
-  onStop?: () => Promise<void>;
-  state: ChallengeInstanceState;
-  unavailableReason?: string;
+  actions?: ChallengeInstanceActions;
+  active: boolean;
+  challengeId: string;
+  delivery?: Delivery | null;
+  eventId: string;
 }
 
-const stateLabels: Record<ChallengeInstanceState, string> = {
-  error: 'Instance error',
-  running: 'Running',
-  starting: 'Starting',
-  stopped: 'Stopped',
-  stopping: 'Stopping',
-  unavailable: 'Unavailable'
+const states: Partial<Record<string, { label: string; tone: StatusTone }>> = {
+  requested: { label: 'Waiting for capacity', tone: 'warning' },
+  provisioning: { label: 'Starting', tone: 'warning' },
+  ready: { label: 'Ready', tone: 'success' },
+  unhealthy: { label: 'Connection interrupted', tone: 'warning' },
+  stopping: { label: 'Stopping', tone: 'warning' },
+  failed: { label: 'Startup failed', tone: 'danger' },
+  deleted: { label: 'Stopped', tone: 'neutral' }
 };
 
+function statusMessage(status: number) {
+  switch (status) {
+    case 401:
+      return 'Sign in again to check this instance.';
+    case 403:
+      return 'Your account cannot access this instance.';
+    case 404:
+      return 'This challenge is unavailable.';
+    case 409:
+      return 'Instance access is closed for this event.';
+    case 422:
+      return 'Check your team and event registration.';
+    default:
+      return 'Could not check instance status. Try again.';
+  }
+}
+
+function shellArgument(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function InstanceConnection({ challengeId, eventId }: { challengeId: string; eventId: string }) {
+  const command = [
+    `kit config set-origin ${shellArgument(window.location.origin)}`,
+    `kit orchestrate instance connect --event ${shellArgument(eventId)} --challenge ${shellArgument(challengeId)} < event-token.txt`
+  ].join('\n');
+
+  return (
+    <Disclosure density="compact" headingLevel={4} title="Connect with kit">
+      <div className="grid min-w-0 gap-2 pt-2">
+        <p className="m-0 max-w-prose text-sm text-text-muted">
+          Save an event API token with challenge read access in <code>event-token.txt</code>.
+          Connect your client to the local address printed by kit.
+        </p>
+        <CodeBlock code={command} label="Connection commands" language="sh" wrap />
+      </div>
+    </Disclosure>
+  );
+}
+
 export function ChallengeInstance({
-  endpoints = [],
-  expiresAt,
-  onExtend,
-  onStart,
-  onStop,
-  state,
-  unavailableReason
+  actions,
+  active,
+  challengeId,
+  delivery,
+  eventId
 }: ChallengeInstanceProps) {
-  const [pendingAction, setPendingAction] = useState<'extend' | 'start' | 'stop' | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    instance: ManagedInstance | null;
+    checkedAt: number;
+  }>();
+  const instance = snapshot?.instance;
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, setPending] = useState<'start' | 'stop' | null>(null);
+  const [stopTarget, setStopTarget] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const observation = useRef<AbortController | null>(null);
+  const mutation = useRef<AbortController | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const restoreStatusFocus = useRef(false);
 
-  async function run(
-    action: 'extend' | 'start' | 'stop',
-    handler: (() => Promise<void>) | undefined
-  ) {
-    if (!handler) {
-      return;
+  useEffect(() => {
+    if (!active || !actions || !delivery || pending) return;
+
+    const controller = new AbortController();
+    observation.current = controller;
+    let timer: number | undefined;
+    let reading = false;
+    const canObserve = () => !controller.signal.aborted && !mutation.current;
+    async function read() {
+      if (!actions || reading || document.hidden || !canObserve()) return;
+      reading = true;
+      window.clearTimeout(timer);
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+        const result = await actions.read(challengeId, signal);
+        if (!canObserve()) return;
+        if (result.ok) {
+          setSnapshot({ instance: result.instance, checkedAt: Date.now() });
+          setStatusError(null);
+        } else {
+          setStatusError(statusMessage(result.status));
+        }
+      } catch {
+        if (canObserve()) setStatusError(statusMessage(0));
+      } finally {
+        reading = false;
+        if (!controller.signal.aborted) timer = window.setTimeout(() => void read(), 6000);
+      }
     }
+    const resume = () => void read();
+    void read();
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      controller.abort();
+      if (observation.current === controller) observation.current = null;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [actions, active, challengeId, delivery, pending, revision]);
 
-    setPendingAction(action);
+  useEffect(() => () => mutation.current?.abort(), []);
+  useEffect(() => {
+    if (!restoreStatusFocus.current) return;
+    restoreStatusFocus.current = false;
+    if (active) statusRef.current?.focus({ preventScroll: true });
+  }, [active, snapshot, pending]);
 
+  async function change(
+    operation: 'start' | 'stop',
+    request: (signal: AbortSignal) => Promise<InstanceResult>,
+    trigger?: Element
+  ) {
+    if (mutation.current) return;
+    const controller = new AbortController();
+    mutation.current = controller;
+    observation.current?.abort();
+    setPending(operation);
+    setActionError(null);
     try {
-      await handler();
+      const result = await request(
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      );
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        if (operation === 'start' && result.status === 429) {
+          setActionError('All instance slots are in use. Try starting again shortly.');
+        } else if (operation === 'start' && result.status === 409) {
+          setActionError(
+            'This instance can’t start right now. Try again when the challenge is open.'
+          );
+        } else if (operation === 'stop' && result.status === 409) {
+          setActionError(
+            'This lease can no longer be stopped. Close the dialog to check the current instance.'
+          );
+        } else {
+          setActionError(
+            result.status === 401 || result.status === 403
+              ? statusMessage(result.status)
+              : `Could not ${operation} the instance. Check its status and try again.`
+          );
+        }
+        return;
+      }
+      const focus = document.activeElement;
+      restoreStatusFocus.current =
+        focus === document.body ||
+        focus === trigger ||
+        Boolean(focus?.closest('[role=alertdialog]'));
+      setSnapshot({ instance: result.instance, checkedAt: Date.now() });
+      setStatusError(null);
+      setStopTarget(null);
+    } catch {
+      if (!controller.signal.aborted)
+        setActionError(
+          `Could not confirm the ${operation} request. Check the current instance before trying again.`
+        );
     } finally {
-      setPendingAction(null);
+      mutation.current = null;
+      if (!controller.signal.aborted) {
+        setPending(null);
+        setRevision((value) => value + 1);
+      }
     }
   }
 
+  if (!actions || !delivery) {
+    return <Alert title="No instance release is available" tone="info" />;
+  }
+
+  const shared = instance?.shared ?? delivery === 'shared';
+  const state = instance?.state;
+  const expiry = instance?.expires_at;
+  const expired =
+    expiry != null && Date.parse(expiry) <= (snapshot?.checkedAt ?? 0) && state === 'ready';
+  const status = statusError
+    ? { label: instance ? 'Status unconfirmed' : 'Status unavailable', tone: 'warning' as const }
+    : expired
+      ? { label: 'Expired', tone: 'neutral' as const }
+      : state
+        ? states[state]
+        : undefined;
+  const label =
+    status?.label ??
+    (instance === undefined ? 'Checking status' : shared ? 'Waiting for host' : 'Not started');
+  const start = actions.start;
+  const stop = actions.stop;
+  const canStart =
+    !statusError &&
+    instance !== undefined &&
+    delivery === 'on_demand' &&
+    (instance === null || instance.shared || state === 'failed' || state === 'deleted');
+  const canStop =
+    !statusError &&
+    instance &&
+    !shared &&
+    !['stopping', 'failed', 'deleted'].includes(instance.state);
+  const ready = !statusError && !expired && state === 'ready';
+
   return (
-    <section aria-labelledby="challenge-instance-title" className="grid gap-4">
+    <section aria-labelledby="challenge-instance-title" className="grid min-w-0 gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="m-0 text-base font-semibold text-text" id="challenge-instance-title">
-          Challenge instance
+          {shared ? 'Shared instance' : 'Challenge instance'}
         </h3>
-        <StatusIndicator
-          label={stateLabels[state]}
-          tone={
-            state === 'running'
-              ? 'success'
-              : state === 'error'
-                ? 'danger'
-                : state === 'starting' || state === 'stopping'
-                  ? 'warning'
-                  : 'neutral'
-          }
-        />
-      </div>
-      {state === 'unavailable' ? (
-        <Alert
-          description={
-            unavailableReason ??
-            'Instance lifecycle endpoints are not available in this Kitsune deployment.'
-          }
-          title="Instance controls unavailable"
-          tone="info"
-        />
-      ) : null}
-      {state === 'error' ? (
-        <Alert
-          description="Retry the instance after the provider recovers."
-          title="The instance could not be prepared"
-          tone="danger"
-        />
-      ) : null}
-      {endpoints.length > 0 ? (
-        <div className="grid gap-3">
-          {endpoints.map((endpoint) => (
-            <CodeBlock code={endpoint.value} key={endpoint.label} label={endpoint.label} />
-          ))}
+        <div ref={statusRef} role="status" tabIndex={-1}>
+          <StatusIndicator label={label} tone={status?.tone ?? 'neutral'} />
         </div>
+      </div>
+      {statusError ? (
+        <Alert
+          actions={
+            <Button onPress={() => setRevision((value) => value + 1)} size="small" tone="secondary">
+              Retry
+            </Button>
+          }
+          title={statusError}
+          tone="warning"
+        />
       ) : null}
-      {state === 'running' && expiresAt ? (
-        <p className="m-0 text-sm text-text-muted">Expires {formatSolveTimestamp(expiresAt)}</p>
+      {!stopTarget && actionError ? <Alert title={actionError} tone="warning" /> : null}
+      {ready && expiry ? (
+        <p className="m-0 text-sm text-text-muted">
+          Expires <time dateTime={expiry}>{formatSolveTimestamp(expiry)}</time>
+        </p>
       ) : null}
-      {(state === 'stopped' || state === 'error') && onStart ? (
-        <div className="flex flex-wrap gap-2">
+      {ready && instance?.connection ? (
+        <InstanceConnection challengeId={challengeId} eventId={eventId} />
+      ) : ready ? (
+        <p className="m-0 text-sm text-text-muted">Ask an organizer for the connection details.</p>
+      ) : null}
+      {canStart && start ? (
+        <div>
           <Button
-            isLoading={pendingAction === 'start'}
-            onPress={() => {
-              void run('start', onStart);
-            }}
+            isLoading={pending === 'start'}
+            onPress={(event) =>
+              void change('start', (signal) => start(challengeId, signal), event.target)
+            }
+            tone="secondary"
           >
-            Deploy
+            Start instance
           </Button>
         </div>
       ) : null}
-      {state === 'running' && (onExtend || onStop) ? (
-        <div className="flex flex-wrap gap-2">
-          {onExtend ? (
-            <Button
-              isLoading={pendingAction === 'extend'}
-              onPress={() => {
-                void run('extend', onExtend);
-              }}
-              tone="secondary"
-            >
-              Extend
+      {(canStop || stopTarget) && stop ? (
+        <div>
+          <DialogTrigger
+            isOpen={stopTarget !== null}
+            onOpenChange={(open) => {
+              if (pending) return;
+              setActionError(null);
+              setStopTarget(open ? (instance?.id ?? null) : null);
+            }}
+          >
+            <Button size="small" tone="quiet-danger">
+              Stop instance
             </Button>
-          ) : null}
-          {onStop ? (
-            <Button
-              isLoading={pendingAction === 'stop'}
-              onPress={() => {
-                void run('stop', onStop);
-              }}
-              tone="danger"
+            <AlertDialog
+              actions={
+                <>
+                  <Button autoFocus isDisabled={pending !== null} slot="close" tone="quiet">
+                    Keep instance
+                  </Button>
+                  <Button
+                    isLoading={pending === 'stop'}
+                    onPress={() => {
+                      if (stopTarget)
+                        void change('stop', (signal) => stop(challengeId, stopTarget, signal));
+                    }}
+                    tone="danger"
+                  >
+                    Stop instance
+                  </Button>
+                </>
+              }
+              description="This ends access for you and any teammates using the instance. The host deletes its data."
+              title="Stop instance?"
             >
-              Stop
-            </Button>
-          ) : null}
+              {actionError ? <Alert title={actionError} tone="warning" /> : null}
+            </AlertDialog>
+          </DialogTrigger>
         </div>
       ) : null}
     </section>

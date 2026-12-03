@@ -49,11 +49,12 @@ export function ChallengeBoard() {
   const challenges = isDemo ? demoChallenges : authenticatedChallenges;
   const eventId = isDemo ? 'demo-event' : (selectedEvent?.id ?? '');
   const eventName = isDemo ? publicDemoEventName : (selectedEvent?.name ?? 'Challenges');
+  const canManageInstance = can('submission_create');
   const actions = useMemo(() => {
     return isDemo
       ? createChallengeDemoActions(demoChallenges)
-      : createChallengeApiActions(eventId, session.csrf_token);
-  }, [demoChallenges, eventId, isDemo, session]);
+      : createChallengeApiActions(eventId, session.csrf_token, canManageInstance);
+  }, [canManageInstance, demoChallenges, eventId, isDemo, session]);
   const selectedChallengeId = requestedChallengeId
     ? challenges.some((challenge) => challenge.id === requestedChallengeId)
       ? requestedChallengeId
