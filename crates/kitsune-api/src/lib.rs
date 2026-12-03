@@ -1230,6 +1230,58 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]
+    async fn an_agent_can_poll_a_manual_release_source_without_a_webhook(pool: PgPool) {
+        let state = test_state(pool);
+        let app = router(state.clone());
+        let admin = setup_test_admin(
+            &app,
+            "Manual releases",
+            "manual-releases",
+            "Organizer",
+            "admin@releases.test",
+        )
+        .await;
+        let configured = create_test_event(&app, &admin, "Manual", "manual").await;
+        let configured = configured["id"].as_str().unwrap();
+        let unknown = Uuid::new_v4().to_string();
+        let source: crate::challenge_source::GitChallengeLoader =
+            Arc::new(|| panic!("Polling publication must not load the manual source"));
+        let app = router(state.with_challenge_sources(BTreeMap::from([
+            (configured.parse().unwrap(), source.clone()),
+            (unknown.parse().unwrap(), source),
+        ])));
+        for (event, csrf, expected) in [
+            (
+                configured,
+                Some(admin.csrf.as_str()),
+                StatusCode::NO_CONTENT,
+            ),
+            (configured, None, StatusCode::FORBIDDEN),
+            (
+                unknown.as_str(),
+                Some(admin.csrf.as_str()),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/v1/events/{event}/challenge-source/publication-jobs/claim"
+                ))
+                .header(header::COOKIE, &admin.cookies);
+            if let Some(csrf) = csrf {
+                request = request.header("x-csrf-token", csrf);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
     async fn signed_git_pushes_are_durable_scoped_and_pinned(pool: PgPool) {
         use crate::challenge_source::sync::{GitSyncSource, process_next};
         use hmac::{Hmac, KeyInit, Mac};

@@ -253,6 +253,8 @@ kit orchestrate up --directory /srv/kitsune/publisher --ssh kit@challenge.exampl
 The agent connects outbound to the platform's HTTPS API. The platform receives
 GitHub webhooks and queues jobs. The agent claims those jobs, fetches Git, and
 reports results after checking the private Compose endpoint.
+For manual releases, link the Git source and use `kit challenge publish`.
+The resident agent can start and stop those workloads without a GitHub webhook.
 
 ```mermaid
 flowchart LR

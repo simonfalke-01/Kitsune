@@ -10,7 +10,10 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use kitsune_core::{DomainError, identity::EventId};
-use kitsune_db::publication_jobs::{PublicationJob, PublicationJobs, PublicationLease, Publisher};
+use kitsune_db::{
+    publication_jobs::{PublicationJob, PublicationJobs, PublicationLease, Publisher},
+    resources::ResourceRepository,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -131,10 +134,17 @@ pub(crate) async fn claim(
     Path(event): Path<Uuid>,
 ) -> ApiResult<Response> {
     let publisher = authenticate(&actor, &headers, event)?;
-    let source = state
-        .challenge_sync_sources
-        .get(&event)
-        .ok_or(DomainError::NotFound)?;
+    let Some(source) = state.challenge_sync_sources.get(&event) else {
+        if state.challenge_sources.contains_key(&event)
+            && ResourceRepository::new(state.db.pool().clone())
+                .owns_event(publisher.organization, publisher.event)
+                .await?
+        {
+            // The agent may still need to run workloads from manual releases.
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
+        return Err(DomainError::NotFound.into());
+    };
     let lease = Uuid::new_v4();
     let next = PublicationJobs::new(state.db.pool())
         .claim(publisher, source.repository_id, &source.branch, lease)
