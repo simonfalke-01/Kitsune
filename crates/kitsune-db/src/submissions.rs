@@ -51,8 +51,8 @@ pub struct NewSubmission<'a> {
     pub challenge_id: ChallengeId,
     /// Authenticated user who supplied the answer.
     pub actor: UserId,
-    /// Current server-side session.
-    pub session_id: Uuid,
+    /// Current browser session, if the request was authenticated by a cookie.
+    pub session_id: Option<Uuid>,
     /// Client-generated retry key.
     pub idempotency_key: Uuid,
     /// Plaintext answer, retained only for this transaction.

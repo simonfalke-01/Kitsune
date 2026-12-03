@@ -1051,7 +1051,7 @@ async fn seed_solves(
                 event_id: event,
                 challenge_id: challenge_ids[p.challenge_index],
                 actor: UserId(p.captain_id),
-                session_id: uuid5(&format!("kitsune-seed-session:{}", p.captain_email)),
+                session_id: Some(uuid5(&format!("kitsune-seed-session:{}", p.captain_email))),
                 idempotency_key: uuid5(&format!(
                     "kitsune-seed-solve:{}:{}",
                     p.team_name, challenge.name

@@ -536,6 +536,10 @@ impl Actor {
 }
 
 impl SessionIdentity {
+    pub(crate) fn interactive_id(&self) -> Option<Uuid> {
+        self.csrf_digest.as_ref().map(|_| self.account.session_id)
+    }
+
     /// Requires a valid encrypted session cookie.
     pub async fn require(repository: &AuthRepository, jar: &PrivateCookieJar) -> ApiResult<Self> {
         let token = jar

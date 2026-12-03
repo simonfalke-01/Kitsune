@@ -322,7 +322,7 @@ pub(crate) async fn submit_answer(
             event_id: EventId(event_id),
             challenge_id: ChallengeId(challenge_id),
             actor: actor.session.account.user_id,
-            session_id: actor.session.account.session_id,
+            session_id: actor.session.interactive_id(),
             idempotency_key: request.idempotency_key,
             answer: &request.answer,
             sealed_answer: &sealed_answer,

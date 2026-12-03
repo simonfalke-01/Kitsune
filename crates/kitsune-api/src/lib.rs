@@ -4760,6 +4760,29 @@ mod tests {
             .await
             .expect("ready dynamic instance");
 
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/tokens")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &player_cookies)
+                    .header("x-csrf-token", player_csrf)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "name":"Submission test", "scopes":["submission_create"],
+                            "event_ids":[event_id], "expires_in_days":1
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let programmatic = response_json(response).await;
+        let token = programmatic["token"].as_str().unwrap();
         for (answer, expected) in [
             ("kit{someone-elses-flag}", "incorrect"),
             (dynamic_flag, "correct"),
@@ -4767,9 +4790,15 @@ mod tests {
             let submission = Request::builder()
                 .method("POST")
                 .uri(&dynamic_path)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::COOKIE, &player_cookies)
-                .header("x-csrf-token", player_csrf)
+                .header(header::CONTENT_TYPE, "application/json");
+            let submission = if expected == "correct" {
+                submission.header(header::AUTHORIZATION, format!("Bearer {token}"))
+            } else {
+                submission
+                    .header(header::COOKIE, &player_cookies)
+                    .header("x-csrf-token", player_csrf)
+            };
+            let submission = submission
                 .body(Body::from(
                     serde_json::json!({
                         "idempotency_key": Uuid::now_v7(),
@@ -4793,6 +4822,14 @@ mod tests {
             let receipt: serde_json::Value =
                 serde_json::from_slice(&body).expect("dynamic receipt");
             assert_eq!(receipt["outcome"], expected);
+            let id = receipt["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+            let browser_session: Option<Uuid> =
+                sqlx::query_scalar("SELECT session_id FROM submissions WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(browser_session.is_some(), expected == "incorrect");
         }
 
         let create_plugin = Request::builder()
@@ -5419,8 +5456,8 @@ mod tests {
             .fetch_one(&pool)
             .await
             .expect("outbox count");
-        assert_eq!(audit_count, 50);
-        assert_eq!(outbox_count, 50);
+        assert_eq!(audit_count, 51);
+        assert_eq!(outbox_count, 51);
     }
 
     struct TestPlayerSession {
