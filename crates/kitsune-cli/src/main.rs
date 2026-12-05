@@ -148,6 +148,8 @@ enum OrchestrateCommand {
     },
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
+    /// Read or set the challenge relay's bandwidth ceiling per direction and connection.
+    Bandwidth(orchestrate::service::BandwidthOptions),
     /// Build committed challenge images on an isolated builder and publish their digests.
     Build(orchestrate::build::BuildOptions),
     /// Inspect challenge agents and their container engine status. Pipe an event token with instance_manage on stdin.
@@ -364,6 +366,7 @@ async fn main() -> Result<()> {
                 orchestrate::publisher::doctor(&directory).await?;
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Bandwidth(options) => orchestrate::service::bandwidth(&options)?,
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
             OrchestrateCommand::Agents(options) => {
                 orchestrate::runtime::agents::list(&options).await?;
@@ -584,5 +587,19 @@ mod tests {
         );
         assert!(Cli::try_parse_from(["kit", "challenge", "validate", "--branch", "main"]).is_ok());
         assert!(Cli::try_parse_from(["kit", "challenge", "validate", "--commit", "abc"]).is_ok());
+    }
+
+    #[test]
+    fn orchestration_bandwidth_accepts_a_positive_rate_or_unlimited() {
+        let command = ["kit", "orchestrate", "bandwidth"];
+        for args in [vec![], vec!["--kib-per-second", "64"], vec!["--unlimited"]] {
+            assert!(Cli::try_parse_from(command.into_iter().chain(args)).is_ok());
+        }
+        for args in [
+            vec!["--kib-per-second", "0"],
+            vec!["--kib-per-second", "64", "--unlimited"],
+        ] {
+            assert!(Cli::try_parse_from(command.into_iter().chain(args)).is_err());
+        }
     }
 }

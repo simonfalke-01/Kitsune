@@ -332,6 +332,29 @@ agent prints its local upstream. Edit and reload the challenge host's Caddyfile
 to forward the HTTPS relay hostname to that upstream with WebSocket upgrades.
 Use a port for each agent on a shared host.
 
+### Set a relay bandwidth ceiling
+
+Add `--bandwidth-kib-per-second 256` to `kit orchestrate init` to set a limit
+when configuring the relay. From either VPS, use the publisher directory on
+the challenge host to inspect, change, or clear the limit.
+
+```sh
+kit orchestrate bandwidth --directory ./publisher
+kit orchestrate bandwidth --ssh operator@challenge.example.org \
+  --directory /srv/kitsune/publisher --kib-per-second 256
+kit orchestrate bandwidth --directory ./publisher --unlimited
+```
+
+The default is unlimited. Each new relay connection gets its own upload and
+download allowance. At `256`, a connection can send and receive 256 KiB/s in
+each direction, with a small burst at the start or after idle time. The cap
+covers relayed TCP, each forwarded HTTP request, and WebSocket traffic
+through the browser relay. Changes apply to new connections
+immediately. Active connections keep their original allowance until they
+close or the lease is revoked.
+
+### Start and connect to a lease
+
 Give a challenge `delivery.mode: on_demand` and
 `verification: { kind: instance_flag }`. Its declared gateway service receives
 `KITSUNE_INSTANCE_FLAG`. Publish the release before importing a new challenge

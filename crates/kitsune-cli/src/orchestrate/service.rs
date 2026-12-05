@@ -4,6 +4,7 @@ use std::{
     env,
     fs::{self, OpenOptions},
     io::{ErrorKind, Write as _},
+    num::NonZeroU32,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 use crate::source::secrets::read_secret;
 
-use super::publisher::Connection;
+use super::{bandwidth, publisher::Connection};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct UpOptions {
@@ -29,11 +30,32 @@ pub(crate) struct UpOptions {
     replace_token: bool,
 }
 
+#[derive(Debug, clap::Args)]
+pub(crate) struct BandwidthOptions {
+    /// Directory created by kit orchestrate init.
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Challenge host SSH destination when issuing the command remotely.
+    #[arg(long)]
+    ssh: Option<String>,
+    /// Maximum KiB per second in each direction of each new connection.
+    #[arg(long, conflicts_with = "unlimited")]
+    kib_per_second: Option<NonZeroU32>,
+    /// Remove the configured ceiling on new connections.
+    #[arg(long)]
+    unlimited: bool,
+}
+
 const TOKEN: &str = "api-token";
 
 pub(crate) fn up(options: &UpOptions) -> Result<()> {
     if let Some(destination) = options.ssh.as_deref() {
-        return run_remote(destination, "up", &options.directory, options.replace_token);
+        let arguments: &[&str] = if options.replace_token {
+            &["--replace-token"]
+        } else {
+            &[]
+        };
+        return run_remote(destination, "up", &options.directory, arguments);
     }
     let (directory, connection) = Connection::read(&options.directory)?;
     let _lock = service_lock(&directory)?;
@@ -46,7 +68,8 @@ pub(crate) fn up(options: &UpOptions) -> Result<()> {
     let replace = options.replace_token || !token.is_file();
     if replace {
         let secret = read_secret()?;
-        write_token(&directory, secret.expose_secret())?;
+        write_private_file(&directory, TOKEN, secret.expose_secret().as_bytes())
+            .context("save the publisher API token")?;
     }
     if changed {
         fs::create_dir_all(
@@ -71,7 +94,7 @@ pub(crate) fn up(options: &UpOptions) -> Result<()> {
 
 pub(crate) fn down(directory: &Path, ssh: Option<&str>) -> Result<()> {
     if let Some(destination) = ssh {
-        return run_remote(destination, "down", directory, false);
+        return run_remote(destination, "down", directory, &[]);
     }
     let (directory, connection) = Connection::read(directory)?;
     let _lock = service_lock(&directory)?;
@@ -86,12 +109,33 @@ pub(crate) fn down(directory: &Path, ssh: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn run_remote(
-    destination: &str,
-    action: &str,
-    directory: &Path,
-    replace_token: bool,
-) -> Result<()> {
+pub(crate) fn bandwidth(options: &BandwidthOptions) -> Result<()> {
+    if let Some(destination) = options.ssh.as_deref() {
+        let rate = options.kib_per_second.map(|rate| rate.to_string());
+        let arguments: &[&str] = match (rate.as_deref(), options.unlimited) {
+            (Some(rate), _) => &["--kib-per-second", rate],
+            (None, true) => &["--unlimited"],
+            (None, false) => &[],
+        };
+        return run_remote(destination, "bandwidth", &options.directory, arguments);
+    }
+    let (directory, connection) = Connection::read(&options.directory)?;
+    ensure!(
+        connection.relay.is_some(),
+        "enable the challenge relay with kit orchestrate init first"
+    );
+    let _lock = service_lock(&directory)?;
+    if options.kib_per_second.is_some() || options.unlimited {
+        bandwidth::save(&directory, options.kib_per_second)?;
+    }
+    match bandwidth::read(&directory)? {
+        Some(rate) => println!("{rate} KiB/s per direction per new relay connection"),
+        None => println!("Unlimited bandwidth per relay connection"),
+    }
+    Ok(())
+}
+
+fn run_remote(destination: &str, action: &str, directory: &Path, arguments: &[&str]) -> Result<()> {
     ensure!(
         !destination.is_empty()
             && !destination.starts_with('-')
@@ -102,17 +146,14 @@ fn run_remote(
     let directory = directory
         .to_str()
         .context("the remote directory must be valid UTF-8")?;
-    let directory = directory.replace('\'', "'\\''");
-    let rotation = if replace_token {
-        " --replace-token"
-    } else {
-        ""
-    };
+    let arguments = std::iter::once(directory)
+        .chain(arguments.iter().copied())
+        .map(|argument| format!("'{}'", argument.replace('\'', "'\\''")))
+        .collect::<Vec<_>>()
+        .join(" ");
     let status = Command::new("ssh")
         .args(["-T", "-o", "BatchMode=yes", "--", destination])
-        .arg(format!(
-            "kit orchestrate {action} --directory '{directory}'{rotation}"
-        ))
+        .arg(format!("kit orchestrate {action} --directory {arguments}"))
         .status()
         .context("connect to the challenge host over SSH")?;
     ensure!(
@@ -191,8 +232,8 @@ fn unit_argument(path: &Path) -> Result<String> {
     ))
 }
 
-fn write_token(directory: &Path, token: &str) -> Result<()> {
-    let staging = directory.join(format!(".token-{}", Uuid::new_v4()));
+pub(super) fn write_private_file(directory: &Path, name: &str, contents: &[u8]) -> Result<()> {
+    let staging = directory.join(format!(".{name}-{}", Uuid::new_v4()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -202,17 +243,17 @@ fn write_token(directory: &Path, token: &str) -> Result<()> {
     }
     let result = (|| {
         let mut file = options.open(&staging)?;
-        file.write_all(token.as_bytes())?;
+        file.write_all(contents)?;
         file.sync_all()?;
-        fs::rename(&staging, directory.join(TOKEN))
+        fs::rename(&staging, directory.join(name))
     })();
     if let Err(error) = result {
         if let Err(cleanup) = fs::remove_file(&staging)
             && cleanup.kind() != ErrorKind::NotFound
         {
-            return Err(cleanup).context("remove the staged API token after saving failed");
+            return Err(cleanup).context("remove the staged settings after saving failed");
         }
-        return Err(error).context("save the publisher API token");
+        return Err(error).with_context(|| format!("save {name}"));
     }
     Ok(())
 }

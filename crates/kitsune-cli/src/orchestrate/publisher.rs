@@ -80,6 +80,9 @@ pub(crate) struct InitOptions {
     /// Loopback listener for the wildcard HTTPS reverse proxy.
     #[arg(long, requires = "browser_origin")]
     browser_listen: Option<SocketAddr>,
+    /// Maximum forwarded KiB per second in each direction of each connection.
+    #[arg(long, requires = "relay_origin")]
+    bandwidth_kib_per_second: Option<std::num::NonZeroU32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,10 +141,14 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
             &connection.branch,
             &directory.join(MIRROR),
         )?;
+        if let Some(rate) = options.bandwidth_kib_per_second {
+            super::bandwidth::save(&directory, Some(rate))?;
+        }
         fs::write(directory.join(CONFIG), config).context("save the publisher connection")
     })();
     if let Err(error) = result {
         let _ = fs::remove_file(directory.join(CONFIG));
+        let _ = fs::remove_file(directory.join(super::bandwidth::CONFIG));
         let _ = fs::remove_dir_all(directory.join(MIRROR));
         let _ = fs::remove_dir(&directory);
         return Err(error);

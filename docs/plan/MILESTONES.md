@@ -89,7 +89,7 @@ Each exit criterion requires passing focused tests and ledger evidence.
   manifests and Nomad uses native jobspecs on their own provider connections.
   The operator edits and reloads the host Caddyfile for public HTTPS.
   Kitsune reports the origin and upstream to use.
-- [ ] 06.7 — Configure and inspect a per-connection bandwidth ceiling through
+- [x] 06.7 — Configure and inspect a per-connection bandwidth ceiling through
   `kit`. Enforce it in both directions for forwarded TCP, HTTP, and WebSocket
   traffic. Verify concurrent connections each receive their own allowance and
   that stopping a lease still revokes access while transfers are limited.

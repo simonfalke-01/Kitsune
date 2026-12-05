@@ -26,7 +26,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    io::{self, AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _},
     net::{TcpListener, TcpStream},
     sync::{Semaphore, watch},
     time,
@@ -38,7 +38,9 @@ use uuid::Uuid;
 
 use crate::{config::api_origin, instance};
 
-use super::{PreviewStack, checked_response, publisher::Connection, runtime::ComposeEngine};
+use super::{
+    PreviewStack, bandwidth, checked_response, publisher::Connection, runtime::ComposeEngine,
+};
 
 const CHUNK: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 64;
@@ -233,7 +235,11 @@ impl Gateway {
         Ok(checked_response(response).await?.json().await?)
     }
 
-    async fn open(&self, target: &AuthorizedService, instance: Uuid) -> Result<TcpStream> {
+    async fn open(
+        &self,
+        target: &AuthorizedService,
+        instance: Uuid,
+    ) -> Result<bandwidth::Stream<TcpStream>> {
         let provider = self.engine.provider().as_str();
         ensure!(
             target.provider == provider
@@ -247,13 +253,18 @@ impl Gateway {
             "invalid assigned relay destination"
         );
         let project = super::runtime::instance_project(instance);
-        let result: Result<_> = time::timeout(CONNECT_TIMEOUT, async {
-            let address = self.gateway_address(&project, target).await?;
-            Ok(TcpStream::connect(address).await?)
+        time::timeout(CONNECT_TIMEOUT, async {
+            let (address, limit) = tokio::try_join!(
+                self.gateway_address(&project, target),
+                bandwidth::load(&self.directory),
+            )?;
+            Ok(bandwidth::Stream::new(
+                TcpStream::connect(address).await?,
+                limit,
+            ))
         })
         .await
-        .context("connect to the assigned challenge gateway")?;
-        result
+        .context("connect to the assigned challenge gateway")?
     }
 
     async fn gateway_address(
@@ -391,11 +402,11 @@ async fn connect_stream(
 }
 
 async fn forward(
-    stream: TcpStream,
+    stream: impl AsyncRead + AsyncWrite + Unpin,
     outgoing: impl Sink<Bytes, Error = anyhow::Error>,
     incoming: impl Stream<Item = Result<Bytes>>,
 ) -> Result<()> {
-    let (mut reader, mut writer) = stream.into_split();
+    let (mut reader, mut writer) = io::split(stream);
     let mut outgoing = std::pin::pin!(outgoing);
     let mut incoming = std::pin::pin!(incoming);
     let upload = async {

@@ -308,9 +308,11 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let ssh = commands.0.join("ssh");
     fs::write(
         &ssh,
-        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *) exit 1 ;;\nesac\n",
+        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
     )
     .unwrap();
+    let remote_kit = commands.0.join("kit");
+    std::os::unix::fs::symlink(fs::canonicalize(&kit).unwrap(), remote_kit).unwrap();
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
     let mut paths = vec![commands.0.clone()];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
@@ -374,6 +376,12 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "ssh://git@fixture.example.test/release.git",
                 "--branch",
                 "release",
+                "--runtime-provider",
+                "docker",
+                "--relay-origin",
+                "https://relay.example.test",
+                "--bandwidth-kib-per-second",
+                "32",
             ])
             .output()
             .unwrap()
@@ -404,6 +412,33 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     assert!(publisher.0.join("mirror.git").is_dir());
     assert!(!init().status.success());
     assert!(set_origin("https://unused.example.test").status.success());
+
+    let bandwidth = |args: &[&str]| {
+        let result = command()
+            .args(["orchestrate", "bandwidth", "--directory"])
+            .arg(&publisher.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    assert!(bandwidth(&[]).starts_with("32 KiB/s"));
+    assert!(
+        bandwidth(&[
+            "--ssh",
+            "agent@challenge.example.test",
+            "--kib-per-second",
+            "64",
+        ])
+        .starts_with("64 KiB/s")
+    );
+    assert!(bandwidth(&[]).starts_with("64 KiB/s"));
+    assert!(bandwidth(&["--unlimited"]).starts_with("Unlimited bandwidth"));
 
     let environment = instance.0.join(".env");
     let contents = fs::read_to_string(&environment).unwrap();

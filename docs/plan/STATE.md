@@ -265,6 +265,15 @@ Updated: 2026-12-06 (Asia/Singapore)
   about 146–159 MiB per stack. The autoscaling recommendation held at four
   during the run and returned to zero after both queued leases progressed and
   all stacks were removed. The platform's 10,000-concurrent-user gate is open.
+- A live Docker rehearsal configured the relay with `kit orchestrate init`,
+  changed the setting through the SSH command path, and cleared it while
+  the agent was running. At 64 KiB/s in each direction, concurrent TCP
+  transfers of 64 KiB each took about 1.03 s. Browser HTTP transfers took
+  about 1.01 s down and 1.02 s up. A 48 KiB WebSocket echo took 1.50 s round
+  trip. Clearing the cap sped up new HTTP requests while the open WebSocket
+  stayed paced. A 1 MiB HTTP upload finished in 32.04 s at 32 KiB/s.
+  Stopping the lease closed the WebSocket and cut a 1 MiB HTTP response off
+  after 128 KiB.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

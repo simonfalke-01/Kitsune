@@ -18,7 +18,7 @@ use hyper_util::rt::TokioIo;
 use kitsune_orchestrator::browser::{BROWSER_LAUNCH_PATH, BrowserOrigin};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
-use tokio::{io, net::TcpListener, time};
+use tokio::{io, net::TcpListener, task::AbortHandle, time};
 use uuid::Uuid;
 
 use super::{CONNECT_TIMEOUT, Gateway};
@@ -37,6 +37,14 @@ pub(in crate::orchestrate) struct Settings {
 struct BrowserRelay {
     base: BrowserOrigin,
     gateway: Arc<Gateway>,
+}
+
+struct UpstreamTask(AbortHandle);
+
+impl Drop for UpstreamTask {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 pub(super) async fn serve(settings: &Settings, gateway: Arc<Gateway>) -> Result<()> {
@@ -148,18 +156,26 @@ async fn proxy(State(relay): State<Arc<BrowserRelay>>, mut request: Request) -> 
     else {
         return forbidden();
     };
-    let connected = async {
-        let stream = relay.gateway.open(&target, instance).await?;
-        Ok::<_, anyhow::Error>(http1::handshake(TokioIo::new(stream)).await?)
-    };
-    let Ok(Ok((mut sender, connection))) = time::timeout(CONNECT_TIMEOUT, connected).await else {
-        return StatusCode::BAD_GATEWAY.into_response();
-    };
-    tokio::spawn(connection.with_upgrades());
-
     let websocket = request.method() == Method::GET && websocket_upgrade(request.headers());
     let downstream = websocket.then(|| hyper::upgrade::on(&mut request));
     let (parts, body) = request.into_parts();
+    let body_bytes = axum::body::HttpBody::size_hint(&body)
+        .upper()
+        .unwrap_or(MAX_REQUEST_BYTES as u64)
+        .min(MAX_REQUEST_BYTES as u64);
+    let connected = async {
+        let stream = relay.gateway.open(&target, instance).await?;
+        let deadline = RESPONSE_TIMEOUT + stream.upload_allowance(body_bytes);
+        let (sender, connection) = http1::handshake(TokioIo::new(stream)).await?;
+        Ok::<_, anyhow::Error>((sender, connection, deadline))
+    };
+    let Ok(Ok((mut sender, connection, deadline))) =
+        time::timeout(CONNECT_TIMEOUT, connected).await
+    else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let upstream_task = UpstreamTask(tokio::spawn(connection.with_upgrades()).abort_handle());
+
     let mut headers = parts.headers;
     scrub_hop_headers(&mut headers);
     remove_headers(&mut headers, |name| {
@@ -185,6 +201,7 @@ async fn proxy(State(relay): State<Arc<BrowserRelay>>, mut request: Request) -> 
     *upstream.headers_mut() = headers;
     let gateway = Arc::clone(&relay.gateway);
     let mut cancelled = Box::pin(async move {
+        let _upstream_task = upstream_task;
         let _permit = permit;
         let mut shutdown = gateway.shutdown.clone();
         tokio::select! {
@@ -194,7 +211,7 @@ async fn proxy(State(relay): State<Arc<BrowserRelay>>, mut request: Request) -> 
     });
     let mut response = tokio::select! {
         () = &mut cancelled => return forbidden(),
-        response = time::timeout(RESPONSE_TIMEOUT, sender.send_request(upstream)) => {
+        response = time::timeout(deadline, sender.send_request(upstream)) => {
             match response {
                 Ok(Ok(response)) => response,
                 _ => return StatusCode::BAD_GATEWAY.into_response(),

@@ -1,5 +1,6 @@
 //! Run disposable previews of pinned challenge releases.
 
+mod bandwidth;
 pub(crate) mod build;
 pub(crate) mod pools;
 pub(crate) mod publisher;

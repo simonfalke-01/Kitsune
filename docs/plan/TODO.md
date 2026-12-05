@@ -312,7 +312,7 @@ or scaffolding alone.
   - [x] Open eligible managed HTTP workloads from the player challenge page on
         an isolated HTTPS hostname. Check lease and session ownership, keep the
         flag draft in the original tab, and close active traffic on revocation.
-  - [ ] Configure and inspect a per-connection bandwidth ceiling with `kit`.
+  - [x] Configure and inspect a per-connection bandwidth ceiling with `kit`.
         Verify upstream and downstream limits for TCP, HTTP, and WebSocket
         connections, independent concurrent allowances, and lease revocation.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
