@@ -136,7 +136,9 @@ Git exact answer uses `verification.kind: secret`. [Git manifest fields](CHALLEN
 `GET /events/{event_id}/challenge-import` returns the configured `branch`,
 full `commit`, and `challenges`. Entries report `source_id`, `manifest`,
 name, category, delivery and provider, attachment count, effective opening
-and retirement times, and `status` (`new`, `imported`, or `blocked`).
+and retirement times, and `status` (`new`, `imported`, `ready_to_publish`, or
+`blocked`). `ready_to_publish` identifies an existing managed draft from the
+reviewed commit whose current release passed preview.
 Inspect `problem` on blocked entries. The preview omits answer values.
 
 `POST` to the same path with `commit` from that response. Both calls
@@ -150,13 +152,15 @@ require `challenge_manage`; send `X-CSRF-Token` for a cookie-authenticated
 }
 ```
 
-`publish` is an optional Boolean and defaults to `false`. When true,
-eligible new challenges use `published`. Managed workloads need a verified
-release for the same commit, delivery mode, and provider. Plugin-scored
-challenges use `draft`. The response contains `commit`, `imported`,
-and `skipped`. `skipped` counts
-source IDs already present in that event. A missing linked source returns
-`404`. If the branch tip changed, `409` tells you to refresh the preview.
+`publish` is an optional Boolean and defaults to `false`. When true, eligible
+new challenges and ready managed drafts become `published`. Managed workloads
+need a verified release for the same commit, delivery mode, and provider.
+Plugin-scored challenges use `draft`. The response reports `commit`,
+`imported`, `published_drafts`, and `skipped`. `imported` counts newly created
+records. `published_drafts` counts existing records whose state changed.
+`skipped` counts source IDs that the operation left unchanged. A missing
+linked source returns `404`. If the branch tip changed, `409` tells you to
+refresh the preview.
 Invalid declarations and blocked new entries return `422`.
 [Configure the event's Git source](CHALLENGE_RELEASES.md#configure-a-git-source)
 

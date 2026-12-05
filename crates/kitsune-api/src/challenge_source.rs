@@ -4,10 +4,7 @@ pub mod publication;
 pub mod release;
 pub mod sync;
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{
     Json,
@@ -18,7 +15,7 @@ use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult, challenge::Hint, identity::EventId, scoring::ScoringRule,
 };
-use kitsune_db::resources::{NewGitChallenge, ResourceRepository};
+use kitsune_db::resources::{GitImportStatus, NewGitChallenge, ResourceRepository};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -70,6 +67,7 @@ pub enum GitVerification {
 pub enum GitChallengeStatus {
     New,
     Imported,
+    ReadyToPublish,
     Blocked,
 }
 
@@ -101,7 +99,7 @@ pub struct ImportGitChallengesRequest {
     /// Full Git commit from the preview. A changed branch tip requires a new preview.
     #[schema(pattern = "^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$")]
     pub commit: String,
-    /// Publish eligible new challenges on import. Managed challenges require a verified release for the imported commit.
+    /// Publish eligible new challenges and existing managed drafts for the reviewed commit.
     #[serde(default)]
     pub publish: bool,
 }
@@ -110,6 +108,7 @@ pub struct ImportGitChallengesRequest {
 pub struct ImportGitChallengesResponse {
     pub commit: String,
     pub imported: usize,
+    pub published_drafts: usize,
     pub skipped: usize,
 }
 
@@ -133,14 +132,17 @@ pub(crate) async fn preview_git_challenges(
     Path(event_id): Path<Uuid>,
 ) -> ApiResult<Json<GitChallengeSourcePreview>> {
     actor.require("challenge_manage")?;
-    let (source, existing) = load(&state, &actor, event_id).await?;
+    let (source, imports) = load(&state, &actor, event_id).await?;
     let challenges = source
         .challenges
         .into_iter()
         .map(|(id, entry)| {
-            let imported = existing.contains(&id);
+            let import = &imports[&id];
+            let imported = import.challenge_id.is_some();
             let problem = if imported { None } else { entry.problem() };
-            let status = if imported {
+            let status = if entry.publishable_draft(import, &source.commit) {
+                GitChallengeStatus::ReadyToPublish
+            } else if imported {
                 GitChallengeStatus::Imported
             } else if problem.is_some() {
                 GitChallengeStatus::Blocked
@@ -201,7 +203,7 @@ pub(crate) async fn import_git_challenges(
             DomainError::Validation("Use the full commit ID from the Git preview.".into()).into(),
         );
     }
-    let (source, existing) = load(&state, &actor, event_id).await?;
+    let (source, imports) = load(&state, &actor, event_id).await?;
     if !source.commit.eq_ignore_ascii_case(&request.commit) {
         return Err(DomainError::Conflict(
             "Git source changed. Refresh the preview before importing.".into(),
@@ -212,7 +214,9 @@ pub(crate) async fn import_git_challenges(
     let total = source.challenges.len();
     let mut prepared = Vec::new();
     for (id, entry) in source.challenges {
-        if existing.contains(&id) {
+        if imports[&id].challenge_id.is_some()
+            && !(request.publish && entry.publishable_draft(&imports[&id], &source.commit))
+        {
             continue;
         }
         if let Some(problem) = entry.problem() {
@@ -242,7 +246,7 @@ pub(crate) async fn import_git_challenges(
             },
         )
         .collect();
-    let events = ResourceRepository::new(state.db.pool().clone())
+    let result = ResourceRepository::new(state.db.pool().clone())
         .import_challenges(
             actor.session.account.organization_id,
             EventId(event_id),
@@ -250,8 +254,7 @@ pub(crate) async fn import_git_challenges(
             challenges,
         )
         .await?;
-    let imported = events.len();
-    for event in events {
+    for event in result.events {
         if let Err(error) = state.event_bus.publish(event).await {
             tracing::warn!(%event_id, %error, "Git import committed before realtime delivery failed");
             break;
@@ -259,8 +262,9 @@ pub(crate) async fn import_git_challenges(
     }
     Ok(Json(ImportGitChallengesResponse {
         commit: source.commit,
-        imported,
-        skipped: total - imported,
+        imported: result.imported,
+        published_drafts: result.published_drafts,
+        skipped: total - result.imported - result.published_drafts,
     }))
 }
 
@@ -268,11 +272,15 @@ async fn load(
     state: &AppState,
     actor: &Actor,
     event_id: Uuid,
-) -> ApiResult<(GitChallengeSource, BTreeSet<String>)> {
+) -> ApiResult<(GitChallengeSource, BTreeMap<String, GitImportStatus>)> {
     let repository = ResourceRepository::new(state.db.pool().clone());
-    let ids = repository
-        .imported_source_ids(actor.session.account.organization_id, EventId(event_id))
-        .await?;
+    let organization = actor.session.account.organization_id;
+    if !repository
+        .owns_event(organization, EventId(event_id))
+        .await?
+    {
+        return Err(DomainError::NotFound.into());
+    }
     let loader = state
         .challenge_sources
         .get(&event_id)
@@ -287,10 +295,24 @@ async fn load(
     })
     .await
     .map_err(|_| DomainError::Unavailable("Git source reader stopped".into()))??;
-    Ok((source, ids))
+    let ids = source.challenges.keys().cloned().collect::<Vec<_>>();
+    let imports = repository
+        .git_import_statuses(organization, EventId(event_id), &ids)
+        .await?;
+    Ok((source, imports))
 }
 
 impl GitChallenge {
+    fn publishable_draft(&self, import: &GitImportStatus, commit: &str) -> bool {
+        import.is_draft_at(commit)
+            && !matches!(self.scoring, ScoringRule::Plugin { .. })
+            && self.problem().is_none()
+            && self
+                .provider
+                .as_deref()
+                .is_some_and(|provider| import.has_release(commit, &self.delivery, provider))
+    }
+
     fn problem(&self) -> Option<String> {
         if let GitVerification::MissingSecret(name) = &self.verification {
             return Some(format!("Configure the {name} answer for this event."));

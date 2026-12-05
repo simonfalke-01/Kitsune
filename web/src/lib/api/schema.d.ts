@@ -2436,7 +2436,7 @@ export interface components {
             commit: string;
         };
         /** @enum {string} */
-        GitChallengeStatus: "new" | "imported" | "blocked";
+        GitChallengeStatus: "new" | "imported" | "ready_to_publish" | "blocked";
         GitHubPush: {
             after: string;
             before: string;
@@ -2534,12 +2534,13 @@ export interface components {
         ImportGitChallengesRequest: {
             /** @description Full Git commit from the preview. A changed branch tip requires a new preview. */
             commit: string;
-            /** @description Publish eligible new challenges on import. Managed challenges require a verified release for the imported commit. */
+            /** @description Publish eligible new challenges and existing managed drafts for the reviewed commit. */
             publish?: boolean;
         };
         ImportGitChallengesResponse: {
             commit: string;
             imported: number;
+            published_drafts: number;
             skipped: number;
         };
         /** @description Join-code input. */

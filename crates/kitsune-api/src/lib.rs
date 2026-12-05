@@ -1324,6 +1324,7 @@ mod tests {
                 "published",
             ),
             ("missing", "shared", None, "draft"),
+            ("old-draft", "shared", None, "draft"),
             ("stale", "shared", Some((older.as_str(), "docker")), "draft"),
             (
                 "other-provider",
@@ -1407,6 +1408,67 @@ mod tests {
                 .unwrap();
             assert_eq!(row["state"], expected, "{id}");
         }
+
+        let drafts = catalog.as_array().unwrap();
+        let original_id = drafts.iter().find(|row| row["name"] == "missing").unwrap()["id"].clone();
+        sqlx::query("UPDATE challenge_git_imports SET source_commit = $2 WHERE event_id = $1 AND source_id = 'old-draft'")
+            .bind(event_id).bind(&older).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO managed_challenge_releases (id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact)
+             VALUES ($1,$2,'missing',$3,repeat('b',64),$4),($5,$2,'old-draft',$3,repeat('b',64),$4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(event_id)
+        .bind(&commit)
+        .bind(serde_json::json!({"delivery":"shared","provider":"docker","pools":[{"id":"runner"}]}))
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let import_path = format!("{path}/challenge-import");
+        let preview = authorized_json_request(&app, "GET", &import_path, &admin, None).await;
+        let ready = preview["challenges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["status"] == "ready_to_publish")
+            .collect::<Vec<_>>();
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0]["source_id"], "missing");
+
+        let publish = || {
+            authorized_json_request(
+                &app,
+                "POST",
+                &import_path,
+                &admin,
+                Some(serde_json::json!({"commit":commit,"publish":true})),
+            )
+        };
+        let (first, second) = tokio::join!(publish(), publish());
+        assert_eq!(first["imported"], 0);
+        assert_eq!(second["imported"], 0);
+        assert_eq!(
+            first["published_drafts"].as_u64().unwrap()
+                + second["published_drafts"].as_u64().unwrap(),
+            1
+        );
+
+        let updated =
+            authorized_json_request(&app, "GET", &format!("{path}/challenges"), &admin, None).await;
+        let updated = updated.as_array().unwrap();
+        assert_eq!(updated.len(), cases.len());
+        let promoted = updated.iter().find(|row| row["name"] == "missing").unwrap();
+        assert_eq!(promoted["id"], original_id);
+        assert_eq!(promoted["state"], "published");
+        assert!(
+            updated
+                .iter()
+                .any(|row| row["name"] == "old-draft" && row["state"] == "draft")
+        );
+        let audited = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log WHERE event_id = $1 AND action = 'challenge.publish' AND resource_id = $2")
+            .bind(event_id).bind(original_id.as_str().unwrap()).fetch_one(&pool).await.unwrap();
+        assert_eq!(audited, 1);
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

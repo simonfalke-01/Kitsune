@@ -1695,6 +1695,7 @@
         "enum": [
           "new",
           "imported",
+          "ready_to_publish",
           "blocked"
         ],
         "type": "string"
@@ -1969,7 +1970,7 @@
             "type": "string"
           },
           "publish": {
-            "description": "Publish eligible new challenges on import. Managed challenges require a verified release for the imported commit.",
+            "description": "Publish eligible new challenges and existing managed drafts for the reviewed commit.",
             "type": "boolean"
           }
         },
@@ -1987,6 +1988,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "published_drafts": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "skipped": {
             "minimum": 0,
             "type": "integer"
@@ -1995,6 +2000,7 @@
         "required": [
           "commit",
           "imported",
+          "published_drafts",
           "skipped"
         ],
         "type": "object"

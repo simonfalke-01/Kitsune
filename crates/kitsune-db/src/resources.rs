@@ -1,6 +1,8 @@
 //! Tenant-scoped event and challenge persistence.
 
-use std::collections::BTreeSet;
+mod git_import;
+
+pub use git_import::{GitImportResult, GitImportStatus, NewGitChallenge};
 
 use chrono::{DateTime, Utc};
 use kitsune_core::{
@@ -218,15 +220,6 @@ pub struct NewChallenge<'a> {
     pub hints: &'a [(i32, String, i64)],
     /// Timestamp.
     pub now: DateTime<Utc>,
-}
-
-/// A validated challenge tied to a stable ID in an event's Git source.
-pub struct NewGitChallenge<'a> {
-    pub source_id: &'a str,
-    pub manifest_path: &'a str,
-    /// Managed delivery mode and provider required of a published release.
-    pub managed_delivery: Option<(&'a str, &'a str)>,
-    pub challenge: NewChallenge<'a>,
 }
 
 /// PostgreSQL event/challenge repository.
@@ -771,97 +764,6 @@ impl ResourceRepository {
         let created = Self::insert_challenge(&mut tx, organization_id, challenge).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(created)
-    }
-
-    /// Lists already imported source IDs after verifying event ownership.
-    pub async fn imported_source_ids(
-        &self,
-        organization_id: OrganizationId,
-        event_id: EventId,
-    ) -> DomainResult<BTreeSet<String>> {
-        if !self.owns_event(organization_id, event_id).await? {
-            return Err(DomainError::NotFound);
-        }
-        let ids = sqlx::query_scalar::<_, String>(
-            "SELECT source_id FROM challenge_git_imports WHERE event_id = $1",
-        )
-        .bind(event_id.0)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(ids.into_iter().collect())
-    }
-
-    /// Imports new source IDs atomically. The event lock serializes concurrent imports.
-    pub async fn import_challenges(
-        &self,
-        organization_id: OrganizationId,
-        event_id: EventId,
-        source_commit: &str,
-        challenges: Vec<NewGitChallenge<'_>>,
-    ) -> DomainResult<Vec<EventEnvelope>> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        lock_owned_event(&mut tx, organization_id, event_id).await?;
-        let mut position = sqlx::query_scalar::<_, i32>(
-            "SELECT COALESCE(MAX(position), -1) FROM challenges WHERE event_id = $1",
-        )
-        .bind(event_id.0)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let mut events = Vec::new();
-        for entry in challenges {
-            let exists = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM challenge_git_imports WHERE event_id = $1 AND source_id = $2)",
-            )
-            .bind(event_id.0)
-            .bind(entry.source_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-            if exists {
-                continue;
-            }
-            let mut challenge = entry.challenge;
-            challenge.event_id = event_id;
-            if challenge.state == "published"
-                && let Some((mode, provider)) = entry.managed_delivery
-            {
-                let release =
-                    crate::releases::current_release(&mut tx, event_id, entry.source_id).await?;
-                let verified = release.is_some_and(|release| {
-                    release.source_commit == source_commit
-                        && release.artifact.0["delivery"].as_str() == Some(mode)
-                        && release.artifact.0["provider"].as_str() == Some(provider)
-                        && release.artifact.0["pools"]
-                            .as_array()
-                            .is_some_and(|pools| !pools.is_empty())
-                });
-                if !verified {
-                    challenge.state = "draft";
-                }
-            }
-            position = position
-                .checked_add(1)
-                .ok_or_else(|| DomainError::LimitExceeded("challenge position".into()))?;
-            challenge.position = position;
-            let (row, envelope) =
-                Self::insert_challenge(&mut tx, organization_id, challenge).await?;
-            sqlx::query(
-                "INSERT INTO challenge_git_imports (event_id,source_id,challenge_id,source_commit,manifest_path) VALUES ($1,$2,$3,$4,$5)",
-            )
-            .bind(event_id.0)
-            .bind(entry.source_id)
-            .bind(row.id)
-            .bind(source_commit)
-            .bind(entry.manifest_path)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-            events.push(envelope);
-        }
-        tx.commit().await.map_err(unavailable)?;
-        Ok(events)
     }
 
     async fn insert_challenge(
