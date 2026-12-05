@@ -384,6 +384,17 @@ or scaffolding alone.
       and bounded scaling under demand. List external provider prerequisites,
       credentials, and recovery commands.
 
+## Milestone 10 plugin extensibility
+
+- [ ] Publish SDK and manifest compatibility rules, extension point contracts,
+      and a third-party tutorial with runnable examples.
+- [ ] Complete signed package discovery, install, enable, upgrade, disable,
+      and registry workflows in the installed CLI and organizer web interface.
+- [ ] Verify capability denial, tenant isolation, resource limits, version
+      incompatibility, and lifecycle audit events through the released host.
+- [ ] Ship two plugins and an alternate theme. Verify the documented extension
+      slots and semantic tokens with the installed examples.
+
 ## Milestone 11 profile configuration
 
 - [x] Guide terminal setup in `kit init` and start Redis and NATS JetStream

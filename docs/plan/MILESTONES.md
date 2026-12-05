@@ -30,8 +30,11 @@ Each exit criterion requires passing focused tests and ledger evidence.
   and score breakdown work.
 - [ ] 09 — Typed automation DAG, visual editor, execution history, dry-run,
   SSRF-safe actions, and signed webhook delivery work.
-- [ ] 10 — Component Model plugin host, WIT SDK, capability sandbox, two plugins,
-  alternate theme, installs, registry, and management UX work.
+- [ ] 10 — [Extensible plugin support](#10-extensible-plugin-support) lets
+  third-party authors add Kitsune capabilities through a versioned SDK and
+  published extension points. Ship the Component Model host, WIT SDK,
+  capability sandbox, two plugins, an alternate theme, installs, a registry,
+  and plugin management in the CLI and web.
 - [ ] 11 — Lean/full profiles and zero-configuration bootstrap work.
   Interactive `kit init` offers built-in cache and event bus or a scale
   profile with configured Redis and NATS JetStream.
@@ -85,3 +88,18 @@ Each exit criterion requires passing focused tests and ledger evidence.
   manifests and Nomad uses native jobspecs on their own provider connections.
   The operator edits and reloads the host Caddyfile for public HTTPS.
   Kitsune reports the origin and upstream to use.
+
+## 10. Extensible plugin support
+
+- [ ] Publish a versioned WIT SDK and plugin manifest with documented extension
+  points for challenge verification, scoring, and integrations. Support
+  operator and player panels through Kitsune's versioned extension slots and
+  semantic design tokens.
+- [ ] Verify signatures, API compatibility, declared capabilities, and
+  tenant or event scope before enabling a plugin. Apply resource limits and
+  audit lifecycle changes across installs, upgrades, and disables.
+- [ ] Document how to build, test, package, and publish a third-party plugin.
+  From a released Kitsune instance, install two example plugins and an
+  alternate theme through the operator workflow. Exercise one upgrade and
+  one failed installation, then verify that disabled plugins stop receiving
+  work.
