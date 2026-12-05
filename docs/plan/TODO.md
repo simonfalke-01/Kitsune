@@ -281,6 +281,8 @@ or scaffolding alone.
 - [x] Authenticate GitHub push deliveries and persist tenant-scoped validation
       jobs with commit deduplication, worker recovery, and OpenAPI history.
 - [x] Show Git validation results in challenge administration.
+- [x] Document a GitHub pull request check with the installed CLI. Compare
+      the proposed merge and target commits and report release changes.
 - [x] Provide a disposable Docker Compose preview from the CLI. Verify an
       exact pinned commit through its declared route and remove all preview
       resources after success or readiness failure.

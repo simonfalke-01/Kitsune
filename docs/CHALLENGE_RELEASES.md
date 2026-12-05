@@ -42,6 +42,56 @@ Native Kubernetes and Nomad deployment remain planned. Use `external` for player
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
 
+## Check a challenge pull request
+
+In the challenge repository, run `kit challenge validate` against the proposed
+merge commit and compare it with the target branch's commit. This checks
+committed manifests and reports added, changed, and removed challenges in JSON.
+You can require the check before merging into your release branch.
+
+For GitHub Actions, set the repository variable `KITSUNE_RELEASE_TAG` to the
+published version used by your Kitsune platform. Add this workflow to the
+challenge repository after the target branch has a valid `event.yml`.
+
+```yaml
+name: Challenge validation
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_TAG: ${{ vars.KITSUNE_RELEASE_TAG }}
+        shell: bash
+        run: |
+          : "${KIT_TAG:?Set the KITSUNE_RELEASE_TAG repository variable}"
+          mkdir "$RUNNER_TEMP/kitsune"
+          cd "$RUNNER_TEMP/kitsune"
+          gh release download "$KIT_TAG" --repo simonfalke-01/Kitsune \
+            --pattern kit-linux-x86_64.tar.gz --pattern SHA256SUMS
+          sha256sum --check SHA256SUMS
+          tar -xzf kit-linux-x86_64.tar.gz kit
+      - name: Check the proposed release
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/kitsune/kit" challenge validate --repository . \
+            --commit "$GITHUB_SHA" --previous-commit "$BASE_COMMIT"
+```
+
+Use this check for unreviewed contributions. Run image builds and runtime
+previews after review, on the dedicated challenge build host. A signed push on
+the release branch can then [queue publication](#publish-compose-workloads-from-pushes).
+
 ## Build a challenge image
 
 In `challenge.yml`, list each image key, its committed context directory, and
