@@ -17,7 +17,8 @@ Each exit criterion requires passing focused tests and ledger evidence.
   declared in `challenge.yml` with a native workload file.
   Dynamic instances support isolation, quotas, flag rotation, health, reaping,
   demand-aware provisioning, configurable warm capacity, and safe autoscaling
-  backpressure. An operator can configure and verify the same workflow from
+  backpressure. Operators can set a maximum bandwidth per connection through
+  the challenge host relay. An operator can configure and verify the same workflow from
   the installed `kit` CLI. Use `kit challenge` for Git sources and releases
   and `kit orchestrate` for provider connections, runtime pools, routing, and
   autoscaling. The challenge host runs a resident agent that pulls work from the
@@ -88,6 +89,10 @@ Each exit criterion requires passing focused tests and ledger evidence.
   manifests and Nomad uses native jobspecs on their own provider connections.
   The operator edits and reloads the host Caddyfile for public HTTPS.
   Kitsune reports the origin and upstream to use.
+- [ ] 06.7 — Configure and inspect a per-connection bandwidth ceiling through
+  `kit`. Enforce it in both directions for forwarded TCP, HTTP, and WebSocket
+  traffic. Verify concurrent connections each receive their own allowance and
+  that stopping a lease still revokes access while transfers are limited.
 
 ## 10. Extensible plugin support
 
