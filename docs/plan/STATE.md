@@ -14,9 +14,10 @@ Updated: 2026-12-06 (Asia/Singapore)
   the challenge admin view or from either VPS using its saved platform URL.
   Both show challenge lifecycle counts and event-wide release pool occupancy
   and can request recent logs from the assigned Compose agent. Both can start
-  and stop a shared Compose stack from its pinned release. Direct browser
-  routing and native provider connections remain open. Shared releases now
-  stage ahead of opening and replace the serving release after readiness.
+  and stop a shared Compose stack from its pinned release. Managed HTTP
+  workloads can open in the browser through the isolated challenge relay.
+  Native provider connections remain open. Shared releases stage ahead of
+  opening and replace the serving release after readiness.
 - The current Rust workspace passes format and strict all-feature Clippy.
   The PostgreSQL, Redis, and NATS integration suite verifies the core and
   persistence milestone. KotH unit coverage now exercises claim, defense,
@@ -127,11 +128,19 @@ Updated: 2026-12-06 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: complete direct browser routing and measure
-  runtime resource use under load. Native provider connections, native
+- Next for challenge deployment: measure runtime resource use under load.
+  Native provider connections, native
   autoscaler verification, and the cross-route accessibility audit remain open.
 
 ## Verified
+
+- Chromium opened a Docker-managed HTTP challenge through a separate HTTPS
+  hostname on host-managed Caddy. The new tab preserved the flag draft in
+  Kitsune and supported relative assets, redirects, POST requests, application
+  cookies, and WebSocket upgrades. Lease stop revoked requests and the open
+  socket. PostgreSQL tests verify that authorization binds to the assigned
+  agent and a live platform session. The launch link was reviewed in both
+  themes at 360 px and desktop.
 
 - Organizers can publish a managed draft after its matching Git release
   passes preview, from **Import from Git** or `kit challenge import`. The

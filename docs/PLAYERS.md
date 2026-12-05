@@ -98,7 +98,12 @@ and **Starting** while the challenge host prepares it. Teammates share the
 same instance. A shared challenge shows the organizer's instance when it
 becomes ready.
 
-When the instance is ready, open **Connect with kit** to copy the commands.
+When **Open challenge** appears, use it to open the ready instance in a new
+browser tab. Your challenge details and flag draft stay in the current tab.
+If browser access expires during an active lease, open the challenge again
+from Kitsune.
+
+For a local connection, open **Connect with kit** to copy the commands.
 Use an event API token with `challenge_read` from the **API tokens** section
 of your account. Save it in a private local file named `event-token.txt`, or
 replace that filename in the copied command. Use the local address printed by

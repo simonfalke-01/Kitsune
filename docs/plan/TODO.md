@@ -309,6 +309,9 @@ or scaffolding alone.
   - [x] Start and stop an on-demand lease from the player challenge page. Show
         queued and ready state, expiry, and the `kit` connection command. Let
         players see shared readiness and connect without granting stop access.
+  - [x] Open eligible managed HTTP workloads from the player challenge page on
+        an isolated HTTPS hostname. Check lease and session ownership, keep the
+        flag draft in the original tab, and close active traffic on revocation.
 - [ ] Implement idempotent provisioning, health-aware readiness, configurable
       warm capacity, event/team concurrency quotas, resource caps, and admission
       backpressure across Kubernetes, Docker/Podman, and Nomad pools.

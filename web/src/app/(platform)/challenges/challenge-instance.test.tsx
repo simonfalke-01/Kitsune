@@ -74,6 +74,18 @@ describe('ChallengeInstance', () => {
     expect(screen.queryByRole('button', { name: 'Stop instance' })).not.toBeInTheDocument();
   });
 
+  it('offers an isolated browser tab only when the instance advertises browser access', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValue(observed({ connection: { browser_base: 'https://play.example.net' } }));
+    render(<ChallengeInstance {...target} actions={{ read }} />);
+    const open = await screen.findByRole('link', { name: 'Open challenge' });
+    expect(open).toHaveAttribute('href', '/challenges/open?event=event-a&challenge=challenge-a');
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener');
+    expect(screen.getByRole('button', { name: 'Connect with kit' })).toBeVisible();
+  });
+
   it('pins stop to the instance named when the confirmation opened', async () => {
     const read = vi.fn().mockResolvedValue(observed());
     const stop = vi.fn().mockResolvedValue({ ok: false, status: 409 });

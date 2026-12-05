@@ -35,8 +35,9 @@ GitHub push delivery.
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
 before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance)
 and [run shared stacks](#start-and-stop-a-shared-stack).
-Kitsune publishes pool capacity recommendations through Prometheus. Direct
-browser routing and native provider autoscalers are pending.
+Kitsune publishes pool capacity recommendations through Prometheus. Managed
+HTTP workloads can also [open directly in the browser](#enable-browser-access).
+Native provider autoscalers are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
@@ -386,6 +387,49 @@ flowchart LR
     host --> relay["Loopback relay"]
     relay -->|"Check current ownership"| api
     relay -->|"Pinned service and port"| service["Private instance gateway"]
+```
+
+### Enable browser access
+
+Add `browser: true` under `delivery` for a shared or on-demand workload with
+HTTP readiness. Verify the declared service serves HTTP and accepts the
+public per-instance hostname. Publish the updated release through the normal
+preview workflow.
+
+Use a separate domain for workload traffic. For example, the platform can run
+at `ctf.example.org` and the browser relay can use `play.example.net`. Prepare
+wildcard DNS for `*.play.example.net` and a matching HTTPS certificate on the
+challenge host.
+
+```sh
+kit config set-origin https://ctf.example.org
+kit orchestrate init ./publisher \
+  --event "$event_id" --remote https://github.com/example/event-source.git \
+  --branch release --runtime-provider docker \
+  --relay-origin https://relay.example.org \
+  --browser-origin https://play.example.net --browser-listen 127.0.0.1:3401
+kit orchestrate up --directory ./publisher < "$operator_token_file"
+```
+
+Use the upstream printed by `kit` in the challenge host's Caddyfile. Forward
+the wildcard HTTPS host to the browser listener and preserve the request's
+`Host` header. The TCP relay hostname uses its own loopback listener.
+Edit and reload the host Caddyfile on the challenge VPS.
+
+When a ready release supports browser access, **Open challenge** opens its
+lease hostname in a new tab. Kitsune checks the player session, registration,
+and lease before forwarding to the declared service. Each hostname has its
+own browser access cookie. Stopping the lease, signing out, or expiration
+revokes access. After ten minutes, use **Open challenge** again to renew browser
+access while the lease remains active. WebSocket upgrades use the same checks.
+
+```mermaid
+flowchart LR
+    player["Player browser"] -->|"Open challenge"| platform["Kitsune platform"]
+    platform -->|"Short-lived form POST"| tls["Challenge VPS wildcard HTTPS"]
+    tls -->|"Preserve Host"| relay["Loopback browser relay"]
+    relay -->|"Check session and lease"| platform
+    relay -->|"Pinned service and port"| workload["Private HTTP gateway"]
 ```
 
 ### Check a multi-service workload
@@ -999,6 +1043,7 @@ an HTTP or TCP readiness check. Docker and Podman use `compose.yml` or
 | `service`     | Lowercase identifier using the challenge ID syntax                                                                                                                                                                                                |
 | `port`        | Integer from 1 through 65535                                                                                                                                                                                                                      |
 | `readiness`   | `{ type: tcp }` or `{ type: http, path: /health }`. The HTTP path begins with a single slash and excludes whitespace, backslashes, control characters, and fragments                                                                              |
+| `browser`     | Optional Boolean, defaults to `false`. Enable a dedicated per-instance browser hostname with `true` and HTTP readiness                                                                                                                            |
 | `builds`      | Each item has a unique lowercase `image` key, committed `context` directory, and `dockerfile` path relative to that context. `context: .` means the challenge directory                                                                           |
 | `secrets`     | Unique protected names using the same syntax as `verification.secret`                                                                                                                                                                             |
 

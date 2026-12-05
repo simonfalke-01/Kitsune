@@ -9,6 +9,7 @@ import {
   CodeBlock,
   DialogTrigger,
   Disclosure,
+  Link,
   StatusIndicator,
   type StatusTone
 } from '@/components/ui';
@@ -235,6 +236,12 @@ export function ChallengeInstance({
     !shared &&
     !['stopping', 'failed', 'deleted'].includes(instance.state);
   const ready = !statusError && !expired && state === 'ready';
+  const canOpenInBrowser =
+    ready &&
+    instance?.connection &&
+    typeof instance.connection === 'object' &&
+    'browser_base' in instance.connection &&
+    typeof instance.connection.browser_base === 'string';
 
   return (
     <section aria-labelledby="challenge-instance-title" className="grid min-w-0 gap-2">
@@ -262,6 +269,17 @@ export function ChallengeInstance({
         <p className="m-0 text-sm text-text-muted">
           Expires <time dateTime={expiry}>{formatSolveTimestamp(expiry)}</time>
         </p>
+      ) : null}
+      {canOpenInBrowser ? (
+        <div>
+          <Link
+            href={`/challenges/open?${new URLSearchParams({ event: eventId, challenge: challengeId })}`}
+            rel="noopener"
+            target="_blank"
+          >
+            Open challenge
+          </Link>
+        </div>
       ) : null}
       {ready && instance?.connection ? (
         <InstanceConnection challengeId={challengeId} eventId={eventId} />

@@ -62,6 +62,20 @@ export async function getServerSession(): Promise<Session | null> {
   throw new Error('Session service unavailable.');
 }
 
+export async function getBrowserChallengeAccess(eventId: string, challengeId: string) {
+  const session = await getServerSession();
+  if (!session?.csrf_token) return { status: 401 };
+  const client = await getServerClient();
+  const result = await client.POST(
+    '/api/v1/events/{event_id}/challenges/{challenge_id}/instance/browser-access',
+    {
+      params: { path: { event_id: eventId, challenge_id: challengeId } },
+      headers: { 'x-csrf-token': session.csrf_token }
+    }
+  );
+  return { status: result.response.status, access: result.data };
+}
+
 export async function getServerSetupRequired(): Promise<boolean> {
   const client = await getServerClient();
   const result = await client.GET('/api/v1/setup');
