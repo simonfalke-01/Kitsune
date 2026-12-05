@@ -256,6 +256,15 @@ Updated: 2026-12-06 (Asia/Singapore)
   ticket, a relay request from a participant token, and an unrelated player.
   Pausing the event closed an existing stream and resuming restored access.
   A framing test covers TCP half-close in both directions.
+- A local relay load rehearsal used managed Caddy, Next.js, PostgreSQL, and
+  Redis stacks. Six of ten simultaneous lease requests were admitted, with
+  four stacks running and two queued. At 24 requests per second, all 600
+  requests succeeded and the Docker Engine socket lookup reduced relay p95
+  from 147.1 to 67.6 ms. At 80 requests per second all 2,400 requests
+  succeeded, with p95 at 66.2 ms and p99 at 70.2 ms. A Docker sample measured
+  about 146–159 MiB per stack. The autoscaling recommendation held at four
+  during the run and returned to zero after both queued leases progressed and
+  all stacks were removed. The platform's 10,000-concurrent-user gate is open.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.
