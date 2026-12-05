@@ -1,5 +1,7 @@
 //! Owner-authorized TCP forwarding to a pinned Compose gateway.
 
+mod browser;
+
 use std::{
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
@@ -17,6 +19,7 @@ use axum::{
     routing::get,
 };
 use futures::{Sink, SinkExt as _, Stream, StreamExt as _, future::ready};
+use kitsune_orchestrator::browser::BrowserOrigin;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -44,17 +47,45 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) struct Settings {
     pub origin: String,
     pub listen: SocketAddr,
+    pub browser: Option<browser::Settings>,
 }
 
 impl Settings {
-    pub(super) fn new(origin: &str, listen: Option<SocketAddr>) -> Result<Self> {
+    pub(super) fn new(
+        origin: &str,
+        listen: Option<SocketAddr>,
+        browser_origin: Option<&str>,
+        browser_listen: Option<SocketAddr>,
+        platform: &str,
+    ) -> Result<Self> {
         let origin = api_origin(origin).context("validate the challenge relay origin")?;
         let listen = listen.unwrap_or_else(|| SocketAddr::from((Ipv4Addr::LOCALHOST, 3400)));
         ensure!(
             listen.ip().is_loopback() && listen.port() != 0,
             "the relay listener must use a loopback address and a fixed port"
         );
-        Ok(Self { origin, listen })
+        let browser = if let Some(base) = browser_origin {
+            let base = BrowserOrigin::new(base, &reqwest::Url::parse(platform)?)?;
+            let browser_listen =
+                browser_listen.unwrap_or_else(|| SocketAddr::from((Ipv4Addr::LOCALHOST, 3401)));
+            ensure!(
+                browser_listen.ip().is_loopback()
+                    && browser_listen.port() != 0
+                    && browser_listen != listen,
+                "the browser listener needs its own fixed loopback address and port"
+            );
+            Some(browser::Settings {
+                base: base.origin(),
+                listen: browser_listen,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            origin,
+            listen,
+            browser,
+        })
     }
 }
 
@@ -102,13 +133,19 @@ pub(super) async fn serve(
     });
     let router = Router::new()
         .route("/relay/{instance}", get(upgrade))
-        .with_state(gateway);
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            let _ = shutdown.wait_for(|requested| *requested).await;
-        })
-        .await
-        .context("serve the private challenge relay")
+        .with_state(Arc::clone(&gateway));
+    let tcp = axum::serve(listener, router).with_graceful_shutdown(async move {
+        let _ = shutdown.wait_for(|requested| *requested).await;
+    });
+    if let Some(config) = &settings.browser {
+        let ((), ()) = tokio::try_join!(
+            async { tcp.await.context("serve the private challenge relay") },
+            browser::serve(config, gateway),
+        )?;
+        Ok(())
+    } else {
+        tcp.await.context("serve the private challenge relay")
+    }
 }
 
 async fn upgrade(
@@ -130,7 +167,7 @@ async fn upgrade(
     let Ok(permit) = Arc::clone(&gateway.connections).try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
-    let Ok(target) = gateway.authorize(instance, ticket).await else {
+    let Ok(target) = gateway.authorize(instance, ticket, false).await else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let Ok(stream) = gateway.open(&target, instance).await else {
@@ -156,7 +193,7 @@ async fn upgrade(
             let mut shutdown = gateway.shutdown.clone();
             tokio::select! {
                 _ = forward(stream, outgoing, incoming) => (),
-                () = gateway.watch_access(instance, ticket.expose_secret()) => (),
+                () = gateway.watch_access(instance, ticket.expose_secret(), false) => (),
                 _ = shutdown.wait_for(|requested| *requested) => (),
             }
         })
@@ -164,7 +201,12 @@ async fn upgrade(
 }
 
 impl Gateway {
-    async fn authorize(&self, instance: Uuid, ticket: &str) -> Result<AuthorizedService> {
+    async fn authorize(
+        &self,
+        instance: Uuid,
+        ticket: &str,
+        browser: bool,
+    ) -> Result<AuthorizedService> {
         let response = self
             .client
             .post(format!(
@@ -172,7 +214,7 @@ impl Gateway {
                 self.api_origin, self.event
             ))
             .bearer_auth(self.token.expose_secret())
-            .json(&json!({"agent":self.agent,"ticket":ticket}))
+            .json(&json!({"agent":self.agent,"ticket":ticket,"browser":browser}))
             .timeout(CONNECT_TIMEOUT)
             .send()
             .await?;
@@ -207,10 +249,10 @@ impl Gateway {
         result
     }
 
-    async fn watch_access(&self, instance: Uuid, ticket: &str) {
+    async fn watch_access(&self, instance: Uuid, ticket: &str, browser: bool) {
         loop {
             time::sleep(CHECK_INTERVAL).await;
-            if self.authorize(instance, ticket).await.is_err() {
+            if self.authorize(instance, ticket, browser).await.is_err() {
                 return;
             }
         }

@@ -44,6 +44,8 @@ pub struct ComposePreview {
     pub service: String,
     pub port: u16,
     pub readiness: Readiness,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
     pub workload: Value,
 }
 
@@ -118,6 +120,7 @@ impl ComposePreview {
             service: runtime.service.clone(),
             port: runtime.port,
             readiness: runtime.readiness.clone(),
+            browser: runtime.browser,
             workload,
         })
     }

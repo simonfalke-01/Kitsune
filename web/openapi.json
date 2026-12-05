@@ -446,6 +446,27 @@
         ],
         "type": "object"
       },
+      "BrowserAccessResponse": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "launch_url": {
+            "description": "HTTPS endpoint that accepts the ticket in a form POST.",
+            "type": "string"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "launch_url",
+          "ticket",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "ChallengeKindInput": {
         "description": "Challenge behavior input.",
         "oneOf": [
@@ -3779,6 +3800,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "browser": {
+            "type": "boolean"
+          },
           "ticket": {
             "type": "string"
           }
@@ -4272,6 +4296,13 @@
           "agent": {
             "format": "uuid",
             "type": "string"
+          },
+          "browser_base": {
+            "description": "Dedicated HTTPS base origin for per-instance browser hosts.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "lease": {
             "format": "uuid",
@@ -10524,6 +10555,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RuntimeAccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/browser-access": {
+      "post": {
+        "operationId": "browser_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAccessResponse"
                 }
               }
             }

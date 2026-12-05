@@ -166,6 +166,7 @@ pub struct RelayTarget {
     pub port: i32,
     pub expires_at: DateTime<Utc>,
     pub origin: String,
+    pub browser_base: Option<String>,
 }
 
 pub enum RuntimeOutcome<'a> {
@@ -227,6 +228,26 @@ impl<'a> RuntimeRepository<'a> {
         player: PlayerRuntime,
         instance: Option<Uuid>,
     ) -> DomainResult<RelayTarget> {
+        self.connection_target(player, instance, None).await
+    }
+
+    /// Browser requests must still have an active interactive platform session.
+    pub async fn browser_target(
+        &self,
+        player: PlayerRuntime,
+        instance: Option<Uuid>,
+        session: Uuid,
+    ) -> DomainResult<RelayTarget> {
+        self.connection_target(player, instance, Some(session))
+            .await
+    }
+
+    async fn connection_target(
+        &self,
+        player: PlayerRuntime,
+        instance: Option<Uuid>,
+        browser_session: Option<Uuid>,
+    ) -> DomainResult<RelayTarget> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         let now = Utc::now();
         let (user, team) =
@@ -234,7 +255,7 @@ impl<'a> RuntimeRepository<'a> {
         let target = sqlx::query_as::<_, RelayTarget>(
             "SELECT i.id AS instance,i.runtime_agent_id AS agent,i.orchestrator AS provider,
                 r.artifact->>'service' AS service,(r.artifact->>'port')::integer AS port,i.expires_at,
-                i.connection->>'relay_origin' AS origin
+                i.connection->>'relay_origin' AS origin,i.connection->>'browser_base' AS browser_base
              FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
              JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
              WHERE i.event_id = $1 AND i.challenge_id = $2
@@ -247,9 +268,13 @@ impl<'a> RuntimeRepository<'a> {
                 AND i.state = 'ready' AND i.runtime_agent_id IS NOT NULL
                 AND i.expires_at > $7 AND i.connection->>'relay_origin' IS NOT NULL
                 AND ($8::uuid IS NULL OR i.id = $8)
+                AND ($9::uuid IS NULL OR (
+                    i.connection->>'browser_base' IS NOT NULL AND r.artifact->'browser' = 'true'::jsonb
+                    AND EXISTS (SELECT 1 FROM sessions session WHERE session.id = $9
+                        AND session.user_id = actor.id AND session.revoked_at IS NULL AND session.expires_at > $7)))
              ORDER BY i.shared, CASE WHEN i.shared AND $8::uuid IS NULL THEN random() END, i.id DESC LIMIT 1",
         ).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team).bind(player.user.0).bind(player.organization.0)
-            .bind(now).bind(instance)
+            .bind(now).bind(instance).bind(browser_session)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or(DomainError::NotFound)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(target)
@@ -711,7 +736,10 @@ impl<'a> RuntimeRepository<'a> {
         };
         let instance = sqlx::query_as::<_, RuntimeInstance>(
             "UPDATE instances SET state = CASE WHEN $7 = 'deleted' AND runtime_failure IS NOT NULL THEN 'failed' ELSE $7 END,
-                 connection = $8, flag_digest = CASE WHEN shared THEN NULL ELSE $9 END,
+                 connection = CASE WHEN ($8::jsonb)->>'browser_base' IS NOT NULL AND NOT EXISTS (
+                     SELECT 1 FROM managed_challenge_releases r WHERE r.id = instances.release_id AND r.artifact->'browser' = 'true'::jsonb
+                 ) THEN $8 - 'browser_base' ELSE $8 END,
+                 flag_digest = CASE WHEN shared THEN NULL ELSE $9 END,
                  flag_generation = CASE WHEN shared OR $9::bytea IS NULL THEN flag_generation ELSE 1 END,
                  flag_rotated_at = CASE WHEN shared OR $9::bytea IS NULL THEN flag_rotated_at ELSE $5 END,
                  provider_id = CASE WHEN $7 = 'ready' THEN 'kitsune-instance-' || replace(id::text, '-', '') ELSE provider_id END,

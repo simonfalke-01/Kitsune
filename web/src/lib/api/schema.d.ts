@@ -986,6 +986,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/browser-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["browser_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/instances": {
         parameters: {
             query?: never;
@@ -1948,6 +1964,13 @@ export interface components {
             id: string;
             /** @description Display name. */
             name: string;
+        };
+        BrowserAccessResponse: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description HTTPS endpoint that accepts the ticket in a form POST. */
+            launch_url: string;
+            ticket: string;
         };
         /** @description Challenge behavior input. */
         ChallengeKindInput: {
@@ -3270,6 +3293,7 @@ export interface components {
         RelayAuthorizeRequest: {
             /** Format: uuid */
             agent: string;
+            browser?: boolean;
             ticket: string;
         };
         RelayAuthorizeResponse: {
@@ -3423,6 +3447,8 @@ export interface components {
         RuntimeReportRequest: {
             /** Format: uuid */
             agent: string;
+            /** @description Dedicated HTTPS base origin for per-instance browser hosts. */
+            browser_base?: string | null;
             /** Format: uuid */
             lease: string;
             outcome: components["schemas"]["Report"];
@@ -7870,6 +7896,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeAccessResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    browser_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserAccessResponse"];
                 };
             };
             401: {

@@ -74,6 +74,12 @@ pub(crate) struct InitOptions {
     /// Loopback listener for the host-managed reverse proxy.
     #[arg(long, requires = "relay_origin")]
     relay_listen: Option<SocketAddr>,
+    /// Dedicated HTTPS base origin for wildcard browser workload hosts.
+    #[arg(long, requires = "relay_origin")]
+    browser_origin: Option<String>,
+    /// Loopback listener for the wildcard HTTPS reverse proxy.
+    #[arg(long, requires = "browser_origin")]
+    browser_listen: Option<SocketAddr>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -100,8 +106,9 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
     if let Some(builds) = &builds {
         builds.validate()?;
     }
+    let origin = platform_origin(None)?;
     let connection = Connection {
-        api_origin: platform_origin(None)?,
+        api_origin: origin.clone(),
         event: options.event,
         agent_id: Uuid::new_v4(),
         branch: options.branch,
@@ -111,7 +118,15 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         relay: options
             .relay_origin
             .as_deref()
-            .map(|origin| relay::Settings::new(origin, options.relay_listen))
+            .map(|relay| {
+                relay::Settings::new(
+                    relay,
+                    options.relay_listen,
+                    options.browser_origin.as_deref(),
+                    options.browser_listen,
+                    &origin,
+                )
+            })
             .transpose()?,
     };
     let config = serde_json::to_vec_pretty(&connection)?;
@@ -142,6 +157,12 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
             "Challenge relay {} uses host upstream http://{}.",
             settings.origin, settings.listen
         );
+        if let Some(browser) = settings.browser {
+            println!(
+                "Browser workload hosts under {} use host upstream http://{}. Configure wildcard DNS and HTTPS on the challenge host.",
+                browser.base, browser.listen
+            );
+        }
     }
     Ok(())
 }
@@ -153,7 +174,13 @@ impl Connection {
             Self::configured(&directory)?.context("run kit orchestrate init first")?;
         connection.api_origin = api_origin(&connection.api_origin)?;
         if let Some(relay) = &mut connection.relay {
-            *relay = relay::Settings::new(&relay.origin, Some(relay.listen))?;
+            *relay = relay::Settings::new(
+                &relay.origin,
+                Some(relay.listen),
+                relay.browser.as_ref().map(|browser| browser.base.as_str()),
+                relay.browser.as_ref().map(|browser| browser.listen),
+                &connection.api_origin,
+            )?;
         }
         ensure!(
             directory.join(MIRROR).is_dir(),

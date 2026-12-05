@@ -75,6 +75,8 @@ pub(super) struct Managed {
     pub port: u16,
     pub readiness: Readiness,
     #[serde(default)]
+    pub browser: bool,
+    #[serde(default)]
     pub builds: Vec<ImageBuild>,
     #[serde(default)]
     pub secrets: Vec<String>,

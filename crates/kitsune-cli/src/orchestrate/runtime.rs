@@ -284,7 +284,8 @@ pub(super) async fn run(
             .put(format!("{url}/{}", work.id))
             .bearer_auth(token.expose_secret())
             .json(&json!({"agent":connection.agent_id,"lease":work.lease,"outcome":outcome,
-                "relay_origin": connection.relay.as_ref().filter(|_| matches!(outcome, Outcome::Ready)).map(|relay| &relay.origin)}))
+                "relay_origin": connection.relay.as_ref().filter(|_| matches!(outcome, Outcome::Ready)).map(|relay| &relay.origin),
+                "browser_base": connection.relay.as_ref().filter(|_| work.artifact.browser && matches!(outcome, Outcome::Ready)).and_then(|relay| relay.browser.as_ref().map(|browser| &browser.base))}))
             .send()
             .await
         {

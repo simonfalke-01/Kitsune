@@ -240,6 +240,20 @@ fn validates_mixed_providers_from_commit_objects_and_detects_release_inputs() {
 }
 
 #[test]
+fn browser_delivery_requires_http_readiness() {
+    let repository = Repository::new();
+    let browser = RELAY.replace("  readiness:", "  browser: true\n  readiness:");
+    repository.write("relay/challenge.yml", &browser);
+    let source = repository.validate(&repository.commit());
+    assert!(source.challenges["relay"].managed.as_ref().unwrap().browser);
+    repository.write(
+        "relay/challenge.yml",
+        &browser.replace("{ type: http, path: /health }", "{ type: tcp }"),
+    );
+    assert!(repository.invalid().contains("delivery.browser"));
+}
+
+#[test]
 fn reads_yaml_extension_and_keeps_content_out_of_cli_projection() {
     let repository = Repository::new();
     repository.write(

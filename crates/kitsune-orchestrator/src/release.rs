@@ -446,6 +446,13 @@ fn validate_managed(
             "expected a nonzero service port",
         ));
     }
+    if runtime.browser && !matches!(runtime.readiness, Readiness::Http { .. }) {
+        return Err(ReleaseError::at(
+            path,
+            "delivery.browser",
+            "browser access requires HTTP readiness on the player-facing service",
+        ));
+    }
     if let Readiness::Http { path: route } = &runtime.readiness
         && (!route.starts_with('/')
             || route.starts_with("//")

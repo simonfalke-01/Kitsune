@@ -291,6 +291,7 @@ pub struct ReadinessResponse {
         runtime::claim,
         runtime::complete,
         runtime::access,
+        runtime::browser_access,
         runtime::relay_authorize,
         health,
         readiness,
@@ -488,6 +489,7 @@ pub struct ReadinessResponse {
         runtime::agents::RuntimeAgentList,
         runtime::agents::RuntimeAgentHeartbeat,
         runtime::RuntimeAccessResponse,
+        runtime::BrowserAccessResponse,
         runtime::RelayAuthorizeRequest,
         runtime::RelayAuthorizeResponse,
         challenge_source::release::ManagedReleaseResponse,
@@ -919,6 +921,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/access",
             post(runtime::access),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/browser-access",
+            post(runtime::browser_access),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/{instance_id}/relay-authorize",
@@ -1737,6 +1743,112 @@ mod tests {
         assert_eq!(
             authorized_json_request(&app, "GET", &other_path, &admin, None).await["agents"],
             serde_json::json!([])
+        );
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn browser_tickets_are_bound_to_the_active_session_and_assigned_workload(pool: PgPool) {
+        let app = router(test_state(pool.clone()));
+        let admin = setup_test_admin(
+            &app,
+            "Browser routing",
+            "browser-routing",
+            "Owner",
+            "owner@browser.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Workloads", "workloads").await;
+        let event_id: Uuid = event["id"].as_str().unwrap().parse().unwrap();
+        let user: Uuid = admin.user_id.parse().unwrap();
+        let challenge = Uuid::now_v7();
+        let release = Uuid::now_v7();
+        let instance = Uuid::now_v7();
+        let host = Uuid::now_v7();
+        let event_path = format!("/api/v1/events/{event_id}");
+        authorized_json_request(
+            &app,
+            "PATCH",
+            &format!("{event_path}/state"),
+            &admin,
+            Some(serde_json::json!({"state":"live"})),
+        )
+        .await;
+        authorized_json_request(
+            &app,
+            "PUT",
+            &format!("{event_path}/registration"),
+            &admin,
+            Some(serde_json::json!({})),
+        )
+        .await;
+        sqlx::query("INSERT INTO challenges(id,event_id,name,category,description,kind,state,scoring,visibility,created_at,updated_at)
+             VALUES($1,$2,'Gateway','Operations','','{\"type\":\"dynamic_instance\",\"template\":\"gateway\"}',
+                'published','{\"kind\":\"static\",\"points\":100}','{\"division_ids\":[],\"prerequisites\":[]}',now(),now())")
+            .bind(challenge).bind(event_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO managed_challenge_releases(id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact)
+             VALUES($1,$2,'gateway',repeat('a',40),repeat('b',64),'{\"provider\":\"docker\",\"service\":\"gateway\",\"port\":8080,\"browser\":true}')")
+            .bind(release).bind(event_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO instances(id,event_id,challenge_id,user_id,orchestrator,template,state,connection,
+             idempotency_key,expires_at,created_at,updated_at,release_id,pool_id,runtime_agent_id)
+             VALUES($1,$2,$3,$4,'docker','gateway','ready',$5,$1,now()+interval '1 hour',now(),now(),$6,'runner',$7)")
+            .bind(instance).bind(event_id).bind(challenge).bind(user).bind(serde_json::json!({
+                "relay_origin":"https://tcp.example.net", "browser_base":"https://play.example.net"
+            })).bind(release).bind(host).execute(&pool).await.unwrap();
+
+        let token = authorized_json_request(
+            &app,
+            "POST",
+            "/api/v1/auth/tokens",
+            &admin,
+            Some(serde_json::json!({
+                "name":"Runtime test","scopes":["instance_manage"],"event_ids":[event_id]
+            })),
+        )
+        .await;
+        let instance_path = format!("{event_path}/challenges/{challenge}/instance");
+        let access = authorized_json_request(
+            &app,
+            "POST",
+            &format!("{instance_path}/browser-access"),
+            &admin,
+            None,
+        )
+        .await;
+        assert_eq!(
+            access["launch_url"],
+            format!(
+                "https://{}.play.example.net/_kitsune/launch",
+                instance.simple()
+            )
+        );
+        let authorize = |agent: Uuid, browser: bool| {
+            app.clone().oneshot(
+            Request::post(format!("{event_path}/runtime/{instance}/relay-authorize"))
+                .header(header::AUTHORIZATION,format!("Bearer {}", token["token"].as_str().unwrap()))
+                .header(header::CONTENT_TYPE,"application/json")
+                .body(Body::from(serde_json::json!({"agent":agent,"ticket":access["ticket"],"browser":browser}).to_string())).unwrap()
+        )
+        };
+        assert_eq!(
+            authorize(host, true).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            authorize(host, false).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            authorize(Uuid::now_v7(), true).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1")
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            authorize(host, true).await.unwrap().status(),
+            StatusCode::NOT_FOUND
         );
     }
 

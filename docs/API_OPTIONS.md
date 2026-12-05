@@ -164,6 +164,16 @@ refresh the preview.
 Invalid declarations and blocked new entries return `422`.
 [Configure the event's Git source](CHALLENGE_RELEASES.md#configure-a-git-source)
 
+## Open a managed HTTP challenge
+
+`POST /events/{event_id}/challenges/{challenge_id}/instance/browser-access`
+requires an interactive session with `challenge_read` and its CSRF token.
+Kitsune returns `launch_url`, `ticket`, and `expires_at` for a ready workload
+with browser access enabled. Submit `ticket` as a form field to `launch_url`
+from the platform origin. The challenge host exchanges it for a host-only
+browser cookie. Keep the ticket out of URLs. Kitsune rechecks the session and
+lease while forwarding traffic. [Browser relay setup](CHALLENGE_RELEASES.md#enable-browser-access)
+
 ## Teams, submissions, and participant work
 
 | Request                                                         | Fields and options                                                                                                                                    |

@@ -18,6 +18,9 @@ chrono.workspace = true
 clap.workspace = true
 futures.workspace = true
 hex.workspace = true
+http-body-util = "0.1.3"
+hyper = { version = "1.13", features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
 kitsune-api = { path = "../kitsune-api" }
 kitsune-core = { path = "../kitsune-core" }
 kitsune-db = { path = "../kitsune-db" }

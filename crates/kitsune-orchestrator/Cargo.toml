@@ -10,12 +10,14 @@ license.workspace = true
 chrono.workspace = true
 hex.workspace = true
 kitsune-core = { path = "../kitsune-core" }
+psl = "2.1"
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 url.workspace = true
+uuid.workspace = true
 yaml-rust2.workspace = true
 
 [lints]

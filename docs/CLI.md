@@ -60,6 +60,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit challenge publication-jobs`                   | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
 | `kit challenge source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
 | `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
+| `kit orchestrate init --browser-origin <url>`      | Set the dedicated HTTPS base for wildcard browser connections. `--browser-listen` selects the loopback upstream                                      |
 | `kit orchestrate doctor`                           | Check the linked event, compare both mirrors, and verify declared Compose engines                                                                     |
 | `kit orchestrate up`                               | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
 | `kit orchestrate down`                             | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |

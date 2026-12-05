@@ -504,7 +504,8 @@ pub(super) async fn visible_shared(
            AND EXISTS (SELECT 1 FROM event_participants ep WHERE ep.event_id = i.event_id
                AND ep.user_id IS NOT DISTINCT FROM $4 AND ep.team_id IS NOT DISTINCT FROM $5)
          ORDER BY (route.release_id = i.release_id AND i.state = 'ready' AND i.connection->>'relay_origin' IS NOT NULL) DESC NULLS LAST,
-                  (i.state = 'stopping'), i.created_at DESC, i.id DESC LIMIT 1",
+                  (i.state = 'stopping'), (i.connection->>'browser_base' IS NOT NULL) DESC,
+                  i.created_at DESC, i.id DESC LIMIT 1",
     )
     .bind(event.0)
     .bind(challenge.0)

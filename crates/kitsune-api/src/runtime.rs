@@ -23,6 +23,7 @@ use kitsune_db::runtime::{
     PlayerRuntime, RuntimeAgent, RuntimeAgentStatus, RuntimeInstance, RuntimeInventoryEntry,
     RuntimeMutation, RuntimeOutcome, RuntimeRepository, RuntimeStatistics, SharedReplicas,
 };
+use kitsune_orchestrator::browser::{BROWSER_LAUNCH_PATH, BrowserOrigin};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -312,6 +313,8 @@ pub struct RuntimeReportRequest {
     outcome: Report,
     /// HTTPS origin where the challenge host accepts data connections.
     relay_origin: Option<String>,
+    /// Dedicated HTTPS base origin for per-instance browser hosts.
+    browser_base: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -322,11 +325,21 @@ pub struct RuntimeAccessResponse {
     expires_at: DateTime<Utc>,
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct BrowserAccessResponse {
+    /// HTTPS endpoint that accepts the ticket in a form POST.
+    launch_url: String,
+    ticket: String,
+    expires_at: DateTime<Utc>,
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelayAuthorizeRequest {
     agent: Uuid,
     ticket: String,
+    #[serde(default)]
+    browser: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -643,12 +656,18 @@ pub(crate) async fn complete(
 ) -> ApiResult<Json<ManagedInstanceResponse>> {
     let agent = agent(&actor, event, request.agent)?;
     let flag = runtime_flag(&state, event, id);
-    let connection = request
+    let mut connection = request
         .relay_origin
         .as_deref()
         .map(relay_origin)
         .transpose()?
         .map(|origin| json!({"protocol":"tcp", "transport":"websocket", "relay_origin":origin}));
+    if let Some(value) = request.browser_base
+        && let Some(connection) = &mut connection
+    {
+        let base = BrowserOrigin::new(&value, &state.public_origin)?;
+        connection["browser_base"] = base.origin().into();
+    }
     let outcome = match request.outcome {
         Report::Ready => RuntimeOutcome::Ready {
             connection: connection.as_ref(),
@@ -687,6 +706,7 @@ pub(crate) async fn access(
         instance: target.instance,
         user: player.user.0,
         expires_at: expires_at.timestamp(),
+        session: None,
     };
     let origin = relay_origin(&target.origin)?;
     let mut url = url::Url::parse(&origin)
@@ -708,6 +728,53 @@ pub(crate) async fn access(
 }
 
 #[utoipa::path(
+    post, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instance/browser-access", tag = "challenges",
+    params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path)),
+    responses((status = 200, body = BrowserAccessResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody))
+)]
+pub(crate) async fn browser_access(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, challenge)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    actor.require_interactive_session()?;
+    actor.require_csrf(&headers)?;
+    let player = player(&actor, event, challenge)?;
+    let session = &actor.session.account;
+    let target = RuntimeRepository::new(state.db.pool())
+        .browser_target(player, None, session.session_id)
+        .await?;
+    let base = target
+        .browser_base
+        .as_deref()
+        .ok_or(DomainError::NotFound)?;
+    let mut launch = BrowserOrigin::new(base, &state.public_origin)?.instance(target.instance);
+    launch.set_path(BROWSER_LAUNCH_PATH);
+    let expires_at = target
+        .expires_at
+        .min(session.expires_at)
+        .min(Utc::now() + Duration::minutes(10));
+    let ticket = Ticket {
+        event,
+        instance: target.instance,
+        user: player.user.0,
+        expires_at: expires_at.timestamp(),
+        session: Some(session.session_id),
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(BrowserAccessResponse {
+            launch_url: launch.into(),
+            ticket: ticket.encode(&state),
+            expires_at,
+        }),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
     post, path = "/api/v1/events/{event_id}/runtime/{instance_id}/relay-authorize", tag = "challenges",
     params(("event_id" = Uuid, Path), ("instance_id" = Uuid, Path)), request_body = RelayAuthorizeRequest,
     responses((status = 200, body = RelayAuthorizeResponse), (status = 401, body = ErrorBody),
@@ -720,24 +787,24 @@ pub(crate) async fn relay_authorize(
     Json(request): Json<RelayAuthorizeRequest>,
 ) -> ApiResult<Json<RelayAuthorizeResponse>> {
     let agent = agent(&actor, event, request.agent)?;
-    let ticket = Ticket::decode(&state, &request.ticket).ok_or(DomainError::Forbidden)?;
+    let ticket =
+        Ticket::decode(&state, &request.ticket, request.browser).ok_or(DomainError::Forbidden)?;
     if ticket.event != event || ticket.instance != id || ticket.expires_at <= Utc::now().timestamp()
     {
         return Err(DomainError::Forbidden.into());
     }
     let repository = RuntimeRepository::new(state.db.pool());
     let challenge = repository.relay_challenge(agent, id).await?;
-    let target = repository
-        .relay_target_for(
-            PlayerRuntime {
-                organization: agent.organization,
-                event: agent.event,
-                challenge: ChallengeId(challenge),
-                user: UserId(ticket.user),
-            },
-            Some(id),
-        )
-        .await?;
+    let player = PlayerRuntime {
+        organization: agent.organization,
+        event: agent.event,
+        challenge: ChallengeId(challenge),
+        user: UserId(ticket.user),
+    };
+    let target = match ticket.session {
+        Some(session) => repository.browser_target(player, Some(id), session).await?,
+        None => repository.relay_target_for(player, Some(id)).await?,
+    };
     if target.instance != id || target.agent != agent.id {
         return Err(DomainError::NotFound.into());
     }
@@ -754,35 +821,47 @@ struct Ticket {
     instance: Uuid,
     user: Uuid,
     expires_at: i64,
+    session: Option<Uuid>,
 }
 
 impl Ticket {
-    fn mac(state: &AppState) -> Hmac<Sha256> {
+    fn mac(state: &AppState, browser: bool) -> Hmac<Sha256> {
         let mut mac = Hmac::<Sha256>::new_from_slice(state.cookie_key.signing())
             .expect("HMAC accepts the installation key");
-        mac.update(b"kitsune-runtime-relay-v1\0");
+        mac.update(if browser {
+            b"kitsune-runtime-browser-v1\0"
+        } else {
+            b"kitsune-runtime-relay-v1\0"
+        });
         mac
     }
 
     fn encode(self, state: &AppState) -> String {
-        let mut message = Vec::with_capacity(88);
+        let mut message = Vec::with_capacity(104);
         message.extend_from_slice(self.event.as_bytes());
         message.extend_from_slice(self.instance.as_bytes());
         message.extend_from_slice(self.user.as_bytes());
         message.extend_from_slice(&self.expires_at.to_be_bytes());
-        let mut mac = Self::mac(state);
+        if let Some(session) = self.session {
+            message.extend_from_slice(session.as_bytes());
+        }
+        let mut mac = Self::mac(state, self.session.is_some());
         mac.update(&message);
         message.extend_from_slice(&mac.finalize().into_bytes());
         URL_SAFE_NO_PAD.encode(message)
     }
 
-    fn decode(state: &AppState, encoded: &str) -> Option<Self> {
-        let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
-        if bytes.len() != 88 {
+    fn decode(state: &AppState, encoded: &str, browser: bool) -> Option<Self> {
+        if encoded.len() > 140 {
             return None;
         }
-        let (message, signature) = bytes.split_at(56);
-        let mut mac = Self::mac(state);
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+        let payload = if browser { 72 } else { 56 };
+        if bytes.len() != payload + 32 {
+            return None;
+        }
+        let (message, signature) = bytes.split_at(payload);
+        let mut mac = Self::mac(state, browser);
         mac.update(message);
         mac.verify_slice(signature).ok()?;
         Some(Self {
@@ -790,6 +869,11 @@ impl Ticket {
             instance: Uuid::from_slice(&message[16..32]).ok()?,
             user: Uuid::from_slice(&message[32..48]).ok()?,
             expires_at: i64::from_be_bytes(message[48..56].try_into().ok()?),
+            session: if browser {
+                Some(Uuid::from_slice(&message[56..72]).ok()?)
+            } else {
+                None
+            },
         })
     }
 }
