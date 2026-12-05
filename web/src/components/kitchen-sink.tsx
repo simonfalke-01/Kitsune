@@ -342,6 +342,7 @@ function ChallengeWorkspacePreview() {
           currentCompetitor={{ id: 'foxden', name: 'Foxden' }}
           eventId="preview-event"
           eventName="Foxden Invitational"
+          isDemo
           getChallengeHref={(challengeId) => `#challenge-${challengeId}`}
           onClearSelection={() => {
             setSelectedChallengeId(null);

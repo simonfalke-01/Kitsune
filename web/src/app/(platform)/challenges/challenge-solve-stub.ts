@@ -12,7 +12,7 @@ export interface ChallengeSolveEntry {
   competitorId: string;
   competitorName: string;
   deltaMs: number;
-  globalRank: number;
+  globalRank?: number;
   id: string;
   isSelf: boolean;
   rank: number;
@@ -22,9 +22,9 @@ export interface ChallengeSolveEntry {
 export interface ChallengeSolveContext {
   currentCompetitor: ChallengeCompetitorStub;
   entries: ChallengeSolveEntry[];
-  eventStartedAt: string;
+  eventStartedAt: string | null;
   selfEntry: ChallengeSolveEntry | null;
-  totalSolves: number;
+  totalSolves: number | null;
 }
 
 export interface ChallengeNearbyStandingStub {
@@ -212,8 +212,8 @@ export function appendCurrentCompetitorSolve(
     : parsedSolvedAt;
   const resolvedSolvedAt = Number.isFinite(parsedSolvedAt)
     ? parsedSolvedAt
-    : Math.max(Date.parse(context.eventStartedAt), firstSolveAt);
-  const rank = context.totalSolves + 1;
+    : Math.max(Date.parse(context.eventStartedAt ?? fallbackEventStart), firstSolveAt);
+  const rank = (context.totalSolves ?? 0) + 1;
   const selfEntry: ChallengeSolveEntry = {
     avatarUrl: currentCompetitor.avatarUrl,
     competitorId: currentCompetitor.id,
@@ -365,7 +365,7 @@ export function solveCountLabel(count: number): string {
 
 export function formatSolveDelta(deltaMs: number): string {
   if (deltaMs <= 0) {
-    return 'First blood';
+    return 'Same time';
   }
 
   const totalMinutes = Math.max(1, Math.round(deltaMs / minute));

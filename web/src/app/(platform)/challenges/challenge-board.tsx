@@ -50,11 +50,12 @@ export function ChallengeBoard() {
   const eventId = isDemo ? 'demo-event' : (selectedEvent?.id ?? '');
   const eventName = isDemo ? publicDemoEventName : (selectedEvent?.name ?? 'Challenges');
   const canManageInstance = can('submission_create');
+  const canReadStandings = can('scoreboard_read');
   const actions = useMemo(() => {
     return isDemo
       ? createChallengeDemoActions(demoChallenges)
-      : createChallengeApiActions(eventId, session.csrf_token, canManageInstance);
-  }, [canManageInstance, demoChallenges, eventId, isDemo, session]);
+      : createChallengeApiActions(eventId, session.csrf_token, canManageInstance, canReadStandings);
+  }, [canManageInstance, canReadStandings, demoChallenges, eventId, isDemo, session]);
   const selectedChallengeId = requestedChallengeId
     ? challenges.some((challenge) => challenge.id === requestedChallengeId)
       ? requestedChallengeId

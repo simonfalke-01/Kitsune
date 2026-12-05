@@ -24,9 +24,12 @@ import {
   appendCurrentCompetitorSolve,
   createChallengeEventStandingStub,
   createChallengeSolveContextMap,
-  type ChallengeCompetitorStub
+  type ChallengeCompetitorStub,
+  type ChallengeSolveContext,
+  type ChallengeSolveEntry
 } from './challenge-solve-stub';
-import type { ChallengeWorkspaceActions } from './challenge-types';
+import type { ChallengeStandings, ChallengeWorkspaceActions } from './challenge-types';
+import { useChallengeStandings } from './use-challenge-standings';
 import type { ChallengePresenceStatus } from './use-challenge-presence';
 import type { RealtimeStatus } from '@/app/realtime-context';
 import {
@@ -193,15 +196,34 @@ export function ChallengeWorkspace({
       return optimisticSolveTimes.has(challenge.id) ? { ...challenge, solved: true } : challenge;
     });
   }, [challenges, optimisticSolveTimes]);
+  const selectedChallenge =
+    displayedChallenges.find((challenge) => challenge.id === immediateSelectedChallengeId) ?? null;
+  const standings = useChallengeStandings(
+    isDemo || selectedChallenge?.solveCount == null ? undefined : actions.loadSolves,
+    selectedChallenge?.id ?? null,
+    challenges
+  );
   const baseSolveContexts = useMemo(() => {
+    if (!isDemo) return new Map<string, ChallengeSolveContext>();
     return createChallengeSolveContextMap({
       challenges,
       currentCompetitor,
       eventStartedAt
     });
-  }, [challenges, currentCompetitor, eventStartedAt]);
+  }, [challenges, currentCompetitor, eventStartedAt, isDemo]);
   const solveContexts = useMemo(() => {
     const next = new Map(baseSolveContexts);
+    if (!isDemo && selectedChallenge) {
+      const published = standings.data;
+      next.set(selectedChallenge.id, {
+        currentCompetitor,
+        entries: published?.entries.map(solveEntry) ?? [],
+        selfEntry: published?.self_entry ? solveEntry(published.self_entry) : null,
+        eventStartedAt: eventStartedAt ?? null,
+        totalSolves: published ? (published.total_solves ?? null) : selectedChallenge.solveCount
+      });
+      return next;
+    }
 
     for (const [challengeId, solvedAt] of optimisticSolveTimes) {
       const context = next.get(challengeId);
@@ -212,8 +234,17 @@ export function ChallengeWorkspace({
     }
 
     return next;
-  }, [baseSolveContexts, currentCompetitor, optimisticSolveTimes]);
+  }, [
+    baseSolveContexts,
+    currentCompetitor,
+    eventStartedAt,
+    isDemo,
+    optimisticSolveTimes,
+    selectedChallenge,
+    standings.data
+  ]);
   const demoStanding = useMemo(() => {
+    if (!isDemo) return null;
     const stub = createChallengeEventStandingStub({
       challenges: displayedChallenges,
       currentCompetitor,
@@ -228,9 +259,7 @@ export function ChallengeWorkspace({
       solves: displayedChallenges.filter((challenge) => challenge.solved).length,
       totalCompetitors: stub.totalCompetitors
     };
-  }, [currentCompetitor, displayedChallenges, eventId, eventStartedAt]);
-  const selectedChallenge =
-    displayedChallenges.find((challenge) => challenge.id === immediateSelectedChallengeId) ?? null;
+  }, [currentCompetitor, displayedChallenges, eventId, eventStartedAt, isDemo]);
   const isFocusModeActive = focusedChallengeId === selectedChallenge?.id;
   const presenceByChallenge = useMemo(() => {
     const grouped = new Map<string, ChallengePresenceMember[]>();
@@ -533,6 +562,7 @@ export function ChallengeWorkspace({
       shareHref={getChallengeHref?.(selectedChallenge.id, 'details')}
       showListFocusLink
       solveContext={solveContexts.get(selectedChallenge.id)!}
+      standings={isDemo ? undefined : standings}
     />
   ) : (
     <WorkspacePlaceholder className="h-full" title="No challenge selected" />
@@ -545,7 +575,7 @@ export function ChallengeWorkspace({
         eventName={eventName}
         isShortcutHelpOpen={isShortcutHelpOpen}
         onShortcutHelpOpenChange={setIsShortcutHelpOpen}
-        demoStanding={isDemo ? demoStanding : null}
+        demoStanding={demoStanding}
         presenceStatus={presenceStatus}
         realtimeStatus={realtimeStatus}
       />
@@ -616,9 +646,22 @@ export function ChallengeWorkspace({
             shareHref={getChallengeHref?.(selectedChallenge.id, 'details')}
             showTitle={false}
             solveContext={solveContexts.get(selectedChallenge.id)!}
+            standings={isDemo ? undefined : standings}
           />
         </Sheet>
       ) : null}
     </div>
   );
+}
+
+function solveEntry(entry: ChallengeStandings['entries'][number]): ChallengeSolveEntry {
+  return {
+    id: entry.competitor_id,
+    competitorId: entry.competitor_id,
+    competitorName: entry.competitor_name,
+    deltaMs: Date.parse(entry.solved_at) - Date.parse(entry.first_solved_at),
+    rank: entry.rank,
+    solvedAt: entry.solved_at,
+    isSelf: entry.is_self
+  };
 }

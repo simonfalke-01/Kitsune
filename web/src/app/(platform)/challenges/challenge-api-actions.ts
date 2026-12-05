@@ -20,13 +20,31 @@ function instanceResult(result: { response: Response; data?: ManagedInstance }):
 export function createChallengeApiActions(
   eventId: string,
   csrfToken: string,
-  canManageInstance: boolean
+  canManageInstance: boolean,
+  canReadStandings: boolean
 ): ChallengeWorkspaceActions {
   const mutationHeaders = {
     'x-csrf-token': csrfToken
   };
 
   return {
+    ...(canReadStandings
+      ? {
+          async loadSolves(challengeId, after, signal) {
+            const result = await api.GET(
+              '/api/v1/events/{event_id}/challenges/{challenge_id}/solves',
+              {
+                params: {
+                  path: { event_id: eventId, challenge_id: challengeId },
+                  query: { after }
+                },
+                signal
+              }
+            );
+            return requireData(result.data);
+          }
+        }
+      : {}),
     instances: {
       async read(challengeId, signal) {
         return instanceResult(

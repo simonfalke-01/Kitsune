@@ -87,7 +87,8 @@ function renderWorkspace(
   selectedChallengeTab: ChallengeDetailTab = 'details',
   firstBloodHighlightColor?: FirstBloodHighlightColor,
   firstBloodEdgeColor?: FirstBloodEdgeColor,
-  presenceMembers: ChallengePresenceMember[] = []
+  presenceMembers: ChallengePresenceMember[] = [],
+  isDemo = true
 ) {
   render(
     <ThemeProvider>
@@ -99,6 +100,7 @@ function renderWorkspace(
           currentCompetitor={{ id: 'foxden', name: 'Foxden' }}
           eventId="event"
           eventName="Foxden Invitational"
+          isDemo={isDemo}
           firstBloodEdgeColor={firstBloodEdgeColor}
           firstBloodHighlightColor={firstBloodHighlightColor}
           flagSubmitSuccessEffect={flagSubmitSuccessEffect}
@@ -127,6 +129,60 @@ beforeEach(() => {
 });
 
 describe('ChallengeWorkspace', () => {
+  it('uses the standings API for an authenticated challenge and appends the next page', async () => {
+    const leader = {
+      rank: 1,
+      competitor_id: 'lanterns',
+      competitor_name: 'Paper Lanterns',
+      solved_at: '2026-12-05T10:00:00Z',
+      first_solved_at: '2026-12-05T10:00:00Z',
+      is_self: false
+    };
+    const next = {
+      ...leader,
+      rank: 2,
+      competitor_id: 'relay',
+      competitor_name: 'Quiet Relay',
+      solved_at: '2026-12-05T10:03:00Z'
+    };
+    const loadSolves = vi
+      .fn()
+      .mockResolvedValueOnce({
+        entries: [leader],
+        next_after: 1,
+        self_entry: null,
+        total_solves: 2,
+        frozen: true,
+        hidden: false
+      })
+      .mockResolvedValueOnce({
+        entries: [next],
+        next_after: null,
+        self_entry: null,
+        total_solves: 2,
+        frozen: true,
+        hidden: false
+      });
+    renderWorkspace(
+      [createChallengeExperience(challenge(), { solveCount: 2 })],
+      'challenge',
+      { ...actions(), loadSolves },
+      undefined,
+      'solves',
+      undefined,
+      undefined,
+      [],
+      false
+    );
+    const list = await screen.findByRole('list', { name: 'Solve standings' });
+    expect(within(list).getByText('Paper Lanterns')).toBeVisible();
+    expect(screen.getByText('Standings frozen')).toBeVisible();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more solves' }));
+    expect(await within(list).findByText('Quiet Relay')).toBeVisible();
+    expect(loadSolves).toHaveBeenLastCalledWith('challenge', 1, expect.any(AbortSignal));
+  });
+
   it('keeps the inset navbar styling in the fixed workspace', () => {
     renderWorkspace([createChallengeExperience(challenge())], null);
 

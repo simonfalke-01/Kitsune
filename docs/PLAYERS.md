@@ -83,6 +83,13 @@ personal solve can appear in the workspace while the public standings are
 frozen. The visible solve summaries provide scoreboard-derived context
 where that data is available.
 
+Open **Solves** to see each recorded solve in order. Use **Load more solves**
+for longer standings. Your placement appears in the list once that page is
+loaded. During a freeze, solves recorded after the freeze stay out of the
+public standings. If the organizer hides results, the standings and solve
+count disappear from the challenge view. You can still see whether you solved
+the challenge.
+
 ### Use a managed instance
 
 In the challenge details, choose **Start instance** for an on-demand

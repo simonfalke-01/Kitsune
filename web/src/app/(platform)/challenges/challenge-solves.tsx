@@ -12,7 +12,7 @@ import {
   type ChallengeSolveContext,
   type ChallengeSolveEntry
 } from './challenge-solve-stub';
-import { Alert, Avatar, EmptyState, ScrollEdgeDock, Skeleton } from '@/components/ui';
+import { Alert, Avatar, Button, EmptyState, ScrollEdgeDock, Skeleton } from '@/components/ui';
 import { cx } from '@/components/ui/styles';
 import { competitorAvatarTone } from '@/lib/competitors';
 
@@ -41,7 +41,7 @@ function placement(entry: ChallengeSolveEntry): 1 | 2 | 3 | null {
 
 interface SolveIdentityProps {
   avatarUrl?: string | null;
-  caption: string;
+  caption?: string;
   competitorId: string;
   competitorName: string;
   isSelf?: boolean;
@@ -69,7 +69,11 @@ function SolveIdentity({
           {competitorName}
           {isSelf ? <span className="sr-only"> (you)</span> : null}
         </strong>
-        <span className="truncate text-xs font-normal tabular-nums text-text-muted">{caption}</span>
+        {caption ? (
+          <span className="truncate text-xs font-normal tabular-nums text-text-muted">
+            {caption}
+          </span>
+        ) : null}
       </span>
     </span>
   );
@@ -77,7 +81,7 @@ function SolveIdentity({
 
 interface SolveRowProps {
   entry: ChallengeSolveEntry;
-  eventStartedAt: string;
+  eventStartedAt: string | null;
   rowRef?: Ref<HTMLLIElement>;
 }
 
@@ -99,19 +103,23 @@ function SolveRowContent({ entry, eventStartedAt }: Omit<SolveRowProps, 'rowRef'
           `#${entry.rank}`
         )}
       </strong>
-      <SolveIdentity
-        avatarUrl={entry.avatarUrl}
-        caption={entry.isSelf ? 'You' : `#${entry.globalRank} overall`}
-        competitorId={entry.competitorId}
-        competitorName={entry.competitorName}
-      />
-      <div className="kitsune-optical-center grid shrink-0 justify-items-end gap-1 text-right tabular-nums">
-        <strong className="text-sm font-medium text-text">
-          {entry.rank === 1
-            ? `First blood (${formatSolveElapsedTime(entry.solvedAt, eventStartedAt)})`
-            : formatSolveDelta(entry.deltaMs)}
-        </strong>
-        <span className="text-xs text-text-muted">{formatSolveTimestamp(entry.solvedAt)}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 @md:flex-row @md:items-center @md:gap-3">
+        <SolveIdentity
+          avatarUrl={entry.avatarUrl}
+          caption={
+            entry.isSelf ? 'You' : entry.globalRank ? `#${entry.globalRank} overall` : undefined
+          }
+          competitorId={entry.competitorId}
+          competitorName={entry.competitorName}
+        />
+        <div className="kitsune-optical-center flex flex-wrap items-baseline gap-x-2 tabular-nums @md:grid @md:shrink-0 @md:justify-items-end @md:gap-1 @md:text-right">
+          <strong className="text-sm font-medium text-text">
+            {stripCaption(entry, eventStartedAt)}
+          </strong>
+          <time className="text-xs text-text-muted" dateTime={entry.solvedAt}>
+            {formatSolveTimestamp(entry.solvedAt)}
+          </time>
+        </div>
       </div>
     </>
   );
@@ -134,10 +142,23 @@ function SolveRow({ entry, eventStartedAt, rowRef }: SolveRowProps) {
 
 interface ChallengeSolvesProps {
   context: ChallengeSolveContext;
+  frozen?: boolean;
+  onLoadMore?: () => Promise<void>;
+  onRetry?: () => void;
+  pageFailed?: boolean;
+  paging?: boolean;
   state?: SolveViewState;
 }
 
-export function ChallengeSolves({ context, state = 'ready' }: ChallengeSolvesProps) {
+export function ChallengeSolves({
+  context,
+  frozen,
+  onLoadMore,
+  onRetry,
+  pageFailed,
+  paging,
+  state = 'ready'
+}: ChallengeSolvesProps) {
   const selfRowRef = useRef<HTMLLIElement>(null);
 
   if (state === 'loading') {
@@ -151,7 +172,19 @@ export function ChallengeSolves({ context, state = 'ready' }: ChallengeSolvesPro
   }
 
   if (state === 'error') {
-    return <Alert title="Solve standings could not be loaded" tone="danger" />;
+    return (
+      <Alert
+        title="Solve standings could not be loaded"
+        tone="danger"
+        actions={
+          onRetry ? (
+            <Button onPress={onRetry} size="small" tone="secondary">
+              Retry
+            </Button>
+          ) : undefined
+        }
+      />
+    );
   }
 
   if (state === 'hidden') {
@@ -159,11 +192,12 @@ export function ChallengeSolves({ context, state = 'ready' }: ChallengeSolvesPro
   }
 
   if (context.entries.length === 0) {
-    return <EmptyState title="No solves yet" />;
+    return <EmptyState title={frozen ? 'No solves visible during the freeze' : 'No solves yet'} />;
   }
 
   return (
     <>
+      {frozen ? <p className="m-0 px-3 pb-2 text-sm text-text-muted">Standings frozen</p> : null}
       <ol aria-label="Solve standings" className="m-0 grid list-none gap-0 p-0">
         {context.entries.map((entry) => (
           <SolveRow
@@ -174,7 +208,24 @@ export function ChallengeSolves({ context, state = 'ready' }: ChallengeSolvesPro
           />
         ))}
       </ol>
-      {context.selfEntry ? (
+      {onLoadMore ? (
+        <div className="grid justify-items-start gap-2 px-3 py-2">
+          {pageFailed ? (
+            <p className="m-0 text-sm text-text-muted" role="status">
+              Could not load more solves. Try again.
+            </p>
+          ) : null}
+          <Button
+            isLoading={paging}
+            onPress={() => void onLoadMore()}
+            size="small"
+            tone="secondary"
+          >
+            Load more solves
+          </Button>
+        </div>
+      ) : null}
+      {context.selfEntry && context.entries.some((entry) => entry.isSelf) ? (
         <ScrollEdgeDock
           anchorRef={selfRowRef}
           className="flex min-h-16 items-center gap-3 border-l-2 border-accent bg-accent-subtle px-3 py-2 shadow-md"
@@ -191,10 +242,11 @@ interface ChallengeSolveStripProps {
   context: ChallengeSolveContext;
 }
 
-function stripCaption(entry: ChallengeSolveEntry, eventStartedAt: string): string {
-  return entry.rank === 1
+function stripCaption(entry: ChallengeSolveEntry, eventStartedAt: string | null): string {
+  if (entry.rank !== 1) return formatSolveDelta(entry.deltaMs);
+  return eventStartedAt
     ? `First blood (${formatSolveElapsedTime(entry.solvedAt, eventStartedAt)})`
-    : formatSolveDelta(entry.deltaMs);
+    : 'First blood';
 }
 
 /**

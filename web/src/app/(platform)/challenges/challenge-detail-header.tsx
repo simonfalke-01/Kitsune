@@ -16,7 +16,7 @@ interface ChallengeDetailHeaderProps {
   isSolved: boolean;
   shareHref?: string;
   showTitle: boolean;
-  solveCount: number;
+  solveCount: number | null;
 }
 
 export function ChallengeDetailHeader({
@@ -53,7 +53,9 @@ export function ChallengeDetailHeader({
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-text-muted">
             <ChallengeCategoryLabel category={challenge.category} />
             <span>{challengeAttempts(challenge)}</span>
-            <span className="tabular-nums">{solveCountLabel(solveCount)}</span>
+            {solveCount !== null ? (
+              <span className="tabular-nums">{solveCountLabel(solveCount)}</span>
+            ) : null}
             {isSolved ? (
               <ChallengeSolveStatus
                 bloodRank={bloodRank}

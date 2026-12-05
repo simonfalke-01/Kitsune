@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-03 (Asia/Singapore)
+Updated: 2026-12-05 (Asia/Singapore)
 
 ## Cursor
 
@@ -128,12 +128,17 @@ Updated: 2026-12-03 (Asia/Singapore)
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
 - Next for challenge deployment: verify the multi-service acceptance workload
-  and complete browser routing. The player workspace still uses fixture solve
-  counts and standings on authenticated challenges. Runtime resource
-  measurements, native provider connections, autoscaler verification, and the
-  cross-route accessibility audit remain open.
+  and complete browser routing. Runtime resource measurements, native provider
+  connections, autoscaler verification, and the cross-route accessibility audit
+  remain open.
 
 ## Verified
+
+- Authenticated challenge solve counts, paginated standings, and competitor
+  placement come from the solve ledger. PostgreSQL tests cover ordering,
+  reversals, draft visibility, and scoreboard freeze and hide. The production
+  web build refreshed counts and standings live in Chromium. Keyboard
+  pagination and 360 px and desktop layouts passed in both themes.
 
 - The browser started and stopped a private Docker workload and showed its
   queue and readiness while preserving the flag draft. A separate participant

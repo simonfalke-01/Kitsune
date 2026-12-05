@@ -189,6 +189,7 @@ export function EventProvider({
       'challenge_changed',
       'first_blood',
       'score_changed',
+      'scoreboard_control_changed',
       'submission_reviewed'
     ]);
 

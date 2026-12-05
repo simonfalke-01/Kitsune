@@ -27,7 +27,7 @@ export function ChallengeCollectionRow({
   rowRef,
   solveContext
 }: ChallengeCollectionRowProps) {
-  const solveCount = solveContext?.totalSolves ?? challenge.solveCount ?? 0;
+  const solveCount = solveContext ? solveContext.totalSolves : challenge.solveCount;
   const selfRank = challenge.solved ? solveContext?.selfEntry?.rank : null;
   const bloodRank = selfRank && selfRank <= 3 ? (selfRank as ChallengeBloodRank) : null;
   const people = presence.map((member) => ({
@@ -74,13 +74,15 @@ export function ChallengeCollectionRow({
               <span className="text-sm text-text-muted">Unsolved</span>
             )}
           </span>
-          <span className="grid shrink-0 justify-items-end gap-1">
+          <span className="grid shrink-0 justify-items-end gap-1 self-start">
             <span className="text-sm font-medium tabular-nums text-text">
               {challengePoints(challenge)}
             </span>
-            <span className="text-sm tabular-nums text-text-muted">
-              {solveCountLabel(solveCount)}
-            </span>
+            {solveCount !== null ? (
+              <span className="text-sm tabular-nums text-text-muted">
+                {solveCountLabel(solveCount)}
+              </span>
+            ) : null}
           </span>
         </span>
       </CollectionButton>

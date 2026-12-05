@@ -30,6 +30,7 @@ import {
   type ChallengeDetailTab
 } from './challenge-workspace-memory';
 import { ChallengeWriteup } from './challenge-writeup';
+import type { useChallengeStandings } from './use-challenge-standings';
 import {
   Alert,
   CodeBlock,
@@ -59,6 +60,7 @@ interface ChallengeDetailProps {
   showListFocusLink?: boolean;
   showTitle?: boolean;
   solveContext: ChallengeSolveContext;
+  standings?: ReturnType<typeof useChallengeStandings>;
 }
 
 interface RememberedTabPanelProps {
@@ -130,15 +132,15 @@ export function ChallengeDetail({
   shareHref,
   showListFocusLink = false,
   showTitle = true,
-  solveContext
+  solveContext,
+  standings
 }: ChallengeDetailProps) {
   const [attemptsRemaining, setAttemptsRemaining] = useState(challenge.attemptsRemaining);
   const [gateComplete, setGateComplete] = useState(false);
   const [isPendingReview, setIsPendingReview] = useState(false);
-  const [isFirstBlood, setIsFirstBlood] = useState(
-    challenge.solved && solveContext.selfEntry?.rank === 1
-  );
-  const [isSolved, setIsSolved] = useState(challenge.solved);
+  const [isFirstBlood, setIsFirstBlood] = useState(false);
+  const [locallySolved, setIsSolved] = useState(false);
+  const isSolved = challenge.solved || locallySolved;
   const [postSolveSurveyComplete, setPostSolveSurveyComplete] = useState(false);
   const [feedbackEffectOrigin, setFeedbackEffectOrigin] =
     useState<ChallengeFeedbackEffectOrigin | null>(null);
@@ -146,12 +148,19 @@ export function ChallengeDetail({
   const selfRank = solveContext.selfEntry?.rank ?? null;
   const bloodRank: 1 | 2 | 3 | null = !isSolved
     ? null
-    : isFirstBlood
+    : isFirstBlood || selfRank === 1
       ? 1
       : selfRank === 2 || selfRank === 3
         ? selfRank
         : null;
   const connection = challengeConnection(challenge);
+  const solveState = standings?.failed
+    ? 'error'
+    : standings?.loading
+      ? 'loading'
+      : solveContext.totalSolves === null
+        ? 'hidden'
+        : 'ready';
   const resolvedChallenge: ChallengeExperience = {
     ...challenge,
     attemptsRemaining,
@@ -267,10 +276,16 @@ export function ChallengeDetail({
         <TabsList aria-label="Challenge sections" className="shrink-0 border-b-0 px-6">
           <TabsTab id="details">Details</TabsTab>
           <TabsTab id="solves">
-            <strong className="font-semibold tabular-nums">
-              {solveContext.totalSolves.toLocaleString()}
-            </strong>{' '}
-            {solveContext.totalSolves === 1 ? 'Solve' : 'Solves'}
+            {solveContext.totalSolves === null ? (
+              'Solves'
+            ) : (
+              <>
+                <strong className="font-semibold tabular-nums">
+                  {solveContext.totalSolves.toLocaleString()}
+                </strong>{' '}
+                {solveContext.totalSolves === 1 ? 'Solve' : 'Solves'}
+              </>
+            )}
           </TabsTab>
           <TabsTab id="hints">Hints</TabsTab>
           {isSolved && challenge.writeups_enabled && actions.loadWriteup && actions.saveWriteup ? (
@@ -355,8 +370,16 @@ export function ChallengeDetail({
         </RememberedTabPanel>
 
         <RememberedTabPanel challengeId={challenge.id} eventId={eventId} tab="solves">
-          <div className="w-full px-6 py-6">
-            <ChallengeSolves context={solveContext} />
+          <div className="@container w-full px-6 py-6">
+            <ChallengeSolves
+              context={solveContext}
+              frozen={standings?.data?.frozen}
+              onLoadMore={standings?.data?.next_after ? standings.loadMore : undefined}
+              onRetry={standings?.retry}
+              pageFailed={standings?.pageFailed}
+              paging={standings?.paging}
+              state={solveState}
+            />
           </div>
         </RememberedTabPanel>
 
@@ -388,7 +411,7 @@ export function ChallengeDetail({
         <footer className="z-20 shrink-0 bg-surface-sunken px-6 py-4">
           <div className="grid w-full">
             <AnimatePresence initial={false}>
-              {selectedTab === 'details' ? (
+              {selectedTab === 'details' && (!standings || standings.data?.entries.length) ? (
                 <motion.div
                   animate={{ height: 'auto', opacity: 1 }}
                   className="overflow-hidden"

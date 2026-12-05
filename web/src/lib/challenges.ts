@@ -81,7 +81,7 @@ export function createChallengeExperience(
     attachments: overrides.attachments ?? [],
     attemptsRemaining: overrides.attemptsRemaining ?? null,
     authorName: overrides.authorName?.trim() || null,
-    solveCount: overrides.solveCount ?? null,
+    solveCount: overrides.solveCount ?? challenge.solve_count ?? null,
     surveyMode: overrides.surveyMode ?? (challenge.survey.length > 0 ? 'post_solve' : null),
     surveyRewardFlag: overrides.surveyRewardFlag ?? null
   };
