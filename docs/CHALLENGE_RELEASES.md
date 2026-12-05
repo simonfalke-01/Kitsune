@@ -116,7 +116,7 @@ The command uploads the image and prints the Git commit and immutable OCI
 references as JSON. Build inputs come from the commit tree. Uncommitted files
 and changes do not enter the context. Set `image: gateway` in the Compose
 service to use the declared build key. Pass the same `--built-images` receipt
-to `kit challenge publish` for manual publication. The API independently
+to `kit orchestrate release publish` for manual publication. The API independently
 reconstructs the pinned workload before recording the release.
 
 For automatic publication, pass both `--build-builder challenge-builder` and
@@ -275,7 +275,7 @@ directory. Run the preview and publication on the challenge host.
 
 ```sh
 kit orchestrate down --directory ./publisher
-kit challenge publish --directory ./publisher \
+kit orchestrate release publish --directory ./publisher \
   --commit "$commit" --challenge relay < "$operator_token_file"
 kit orchestrate up --directory ./publisher
 ```
@@ -284,9 +284,15 @@ Read the release from either host using its initialized directory. On a
 workstation, save the URL with `kit config set-origin` and omit `--directory`.
 
 ```sh
-kit challenge release --directory ./my-event --event "$event_id" \
+kit orchestrate release status --directory ./my-event --event "$event_id" \
   --challenge relay < "$operator_token_file"
 ```
+
+From the platform VPS, add `--ssh kit@challenge.example.org` to
+`kit orchestrate release publish` and pass the publisher's absolute path on
+that host. If you pass `--built-images`, the receipt path is also on the
+challenge host. For a failed signed-push job, use
+[publication retry](#retry-a-failed-publication) while the resident agent runs.
 
 Use the full commit ID at the tip of the linked branch. The publisher starts
 a disposable preview and submits the digest of the artifact after readiness
@@ -318,7 +324,7 @@ both hosts. Each host fetches its own mirror of the same release branch.
    event with `challenge_manage` and `instance_manage`. Store it privately.
 
 ```sh
-kit challenge source watch --directory ./my-event --event "$event_id"
+kit orchestrate source watch --directory ./my-event --event "$event_id"
 ```
 
 ### On the challenge VPS
@@ -370,7 +376,7 @@ Initialization saves the platform URL in `./publisher/publisher.json`. The
 agent connects outbound to that HTTPS API. The platform receives
 GitHub webhooks and queues jobs. The agent claims those jobs, fetches Git, and
 reports results after checking the private Compose endpoint.
-For manual releases, link the Git source and use `kit challenge publish`.
+For manual releases, link the Git source and use `kit orchestrate release publish`.
 The resident agent can start and stop those workloads without a GitHub webhook.
 
 ```mermaid
@@ -410,13 +416,13 @@ lease the job again. For a foreground run, use `kit orchestrate run`. Pass
 ```sh
 kit orchestrate publication list --directory ./my-event --event "$event_id" \
   < "$operator_token_file"
-kit challenge release --directory ./my-event --event "$event_id" \
+kit orchestrate release status --directory ./my-event --event "$event_id" \
   --challenge relay < "$operator_token_file"
 ```
 
 Job history includes the commit, challenge ID, attempts, and either the release
 ID or a failure reason. Match `source_commit` to the pushed commit and confirm
-that the job's `release_id` matches the ID returned by `kit challenge release`.
+that the job's `release_id` matches the ID returned by `kit orchestrate release status`.
 
 ### Retry a failed publication
 
@@ -443,7 +449,7 @@ mirrored release branch tip. Active player leases keep their pinned release.
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub reports `401`             | Check the repository's numeric ID, the shared signing secret, and that `kit up` applied the webhook configuration                        |
 | GitHub reports `204`             | Check that the delivery is a push to the linked branch and that it contains a commit                                                     |
-| Validation cannot see the commit | Run `kit challenge source refresh`, check the remote credentials, and compare the reported commit from `kit challenge source check`      |
+| Validation cannot see the commit | Run `kit orchestrate source refresh`, check the remote credentials, and compare the reported commit from `kit orchestrate source check`      |
 | The publisher reports `403`      | Check the token's event restriction and its `challenge_manage` and `instance_manage` scopes                                              |
 | `preview_failed`                 | Read the publisher log, confirm the runtime can pull the pinned images, and reproduce the readiness check with `kit orchestrate preview` |
 | `build_failed`                   | Check Buildx and registry credentials in the agent log. Fix the host problem and retry the job, or push a commit that corrects the build. |
@@ -988,9 +994,9 @@ Git must be installed on the host running `kit`. For push delivery, link the
 remote directly so the publisher can fetch the release branch from GitHub.
 
 ```sh
-kit challenge source link --directory ./my-event --event "$event_id" \
+kit orchestrate source link --directory ./my-event --event "$event_id" \
   --remote https://github.com/example/event-source.git --branch release
-kit challenge source check --directory ./my-event --event "$event_id"
+kit orchestrate source check --directory ./my-event --event "$event_id"
 kit up --directory ./my-event
 ```
 
@@ -1004,9 +1010,13 @@ The link copies Git objects into a read-only mirror for the API. Apply the
 configuration with `kit up`. Refresh and check the mirror from the host:
 
 ```sh
-kit challenge source refresh --directory ./my-event --event "$event_id"
-kit challenge source check --directory ./my-event --event "$event_id"
+kit orchestrate source refresh --directory ./my-event --event "$event_id"
+kit orchestrate source check --directory ./my-event --event "$event_id"
 ```
+
+From the challenge VPS, pass `--ssh operator@platform.example.org` and the
+absolute platform instance path to the `kit orchestrate source` commands.
+The platform account needs `kit` and access to the Git repository.
 
 ### Queue validation from a GitHub push
 
@@ -1017,7 +1027,7 @@ value on standard input to configure a linked source in a CLI-created instance.
 This example reads from a private file containing the signing secret.
 
 ```sh
-kit challenge source webhook --directory ./my-event --event "$event_id" \
+kit orchestrate source webhook --directory ./my-event --event "$event_id" \
   --repository-id "$github_repository_id" < "$signing_secret_file"
 kit up --directory ./my-event
 ```
@@ -1030,7 +1040,7 @@ the `application/json` content type, and push events.
 Kitsune authenticates the raw request and queues the commit before returning
 `202`. Redelivery returns the original job ID for the same commit and source.
 Branch deletions and deliveries for other branches return `204`. Run
-`kit challenge source refresh` or keep `kit challenge source watch` running
+`kit orchestrate source refresh` or keep `kit orchestrate source watch` running
 on the platform host so the API sees the updated branch. Kitsune checks that the exact
 delivered commit belongs to the mirrored release branch and retries up to five
 times while waiting for it. Validation compares the old and new committed
@@ -1049,7 +1059,7 @@ answer to the linked source before importing the challenge. This example
 reads the answer from a private file.
 
 ```sh
-kit challenge source answer --directory ./my-event --event "$event_id" \
+kit orchestrate source answer --directory ./my-event --event "$event_id" \
   --name PAPER_TRAIL_FLAG < "$answer_file"
 kit up --directory ./my-event
 ```
@@ -1072,8 +1082,8 @@ Use an event API token with `challenge_manage`. First inspect the branch and
 commit. Use the full commit from the response for the import.
 
 ```sh
-kit challenge import --event "$event_id" < "$operator_token_file"
-kit challenge import --event "$event_id" --commit "$commit" --publish \
+kit orchestrate import --event "$event_id" < "$operator_token_file"
+kit orchestrate import --event "$event_id" --commit "$commit" --publish \
   < "$operator_token_file"
 ```
 

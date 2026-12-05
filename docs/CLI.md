@@ -46,18 +46,22 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 
 ## Validate and link challenge sources
 
+For platform-side source commands, pass `--ssh` and the platform instance
+path to operate from the challenge VPS. For `release publish`, `--ssh`
+selects the challenge VPS and `--directory` selects its publisher.
+
 | Command                                            | Use                                                                                                                                                   |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit challenge validate`                           | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
-| `kit challenge source link`                        | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
-| `kit challenge source refresh`                     | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
-| `kit challenge source check`                       | Validate the mirrored branch and report its exact commit                                                                                              |
-| `kit challenge source webhook`                     | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
-| `kit challenge source answer`                      | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
-| `kit challenge import`                             | Preview the event's Git import or apply a reviewed commit. Pass `--publish` to make eligible entries visible. Reads a `challenge_manage` token from standard input |
-| `kit challenge publish`                            | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
-| `kit challenge release`                            | Read the current published workload receipt. Reads an API token from standard input                                                                   |
-| `kit challenge source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
+| `kit orchestrate source link`                        | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
+| `kit orchestrate source refresh`                     | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
+| `kit orchestrate source check`                       | Validate the mirrored branch and report its exact commit                                                                                              |
+| `kit orchestrate source webhook`                     | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
+| `kit orchestrate source answer`                      | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
+| `kit orchestrate import`                             | Preview the event's Git import or apply a reviewed commit. Pass `--publish` to make eligible entries visible. Reads a `challenge_manage` token from standard input |
+| `kit orchestrate release publish`                  | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
+| `kit orchestrate release status`                   | Read the current published workload receipt. Reads an API token from standard input                                                                   |
+| `kit orchestrate source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
 | `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
 | `kit orchestrate init --browser-origin <url>`      | Set the dedicated HTTPS base for wildcard browser connections. `--browser-listen` selects the loopback upstream                                      |
 | `kit orchestrate bandwidth`                        | Inspect or set the relay's KiB/s ceiling per direction per new connection. Supports `--ssh` from the platform host                                  |
@@ -104,15 +108,15 @@ URL from the current initialized Kitsune directory first, then from the user
 config. Use `--directory` with runtime commands to select a specific platform
 or challenge host directory. Agent initialization saves the resolved URL in
 the new directory, where the resident service reads it on every start.
-`kit challenge import` and `kit challenge release` use the same URL lookup.
+`kit orchestrate import` and `kit orchestrate release status` use the same URL lookup.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.
 
 ```sh
 kit challenge validate --repository ./event-source --branch release
-kit challenge source refresh --directory ./my-event --event "$event_id"
-kit challenge source check --directory ./my-event --event "$event_id"
+kit orchestrate source refresh --directory ./my-event --event "$event_id"
+kit orchestrate source check --directory ./my-event --event "$event_id"
 ```
 
 Use `kit up` after linking a source or changing the webhook or answer settings.

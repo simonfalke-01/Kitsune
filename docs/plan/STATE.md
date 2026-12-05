@@ -143,7 +143,7 @@ Updated: 2026-12-06 (Asia/Singapore)
   themes at 360 px and desktop.
 
 - Organizers can publish a managed draft after its matching Git release
-  passes preview, from **Import from Git** or `kit challenge import`. The
+  passes preview, from **Import from Git** or `kit orchestrate import`. The
   browser and separate-host CLI rehearsals kept the original catalogue ID.
   Concurrent requests changed the state and recorded the audit event once.
   The browser dialog passed keyboard dismissal and focus restoration in both
@@ -293,6 +293,10 @@ Updated: 2026-12-06 (Asia/Singapore)
   agent process using the saved token. A new relay connection reached the
   same container on the original lease. The CLI integration test checks
   SSH routing for diagnosis, journal access, and restart.
+- The two-host fixture used `kit orchestrate source link --ssh` on the
+  platform side and `kit orchestrate release publish --ssh` on the challenge
+  side. The catalogue import used `kit orchestrate import` with the same
+  reviewed commit.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.
@@ -322,7 +326,7 @@ Updated: 2026-12-06 (Asia/Singapore)
   killed during a preview, a fresh worker removed the orphaned preview and
   reclaimed the job. PostgreSQL tests cover tenant scoping and reject an expired
   claim while recording a release and its job outcome for the new owner.
-- `kit challenge publish` saved a digest-pinned Compose workload after its
+- `kit orchestrate release publish` saved a digest-pinned Compose workload after its
   HTTP preview passed. The current release survived a failed readiness check
   and an out-of-date publication attempt. A Git revert published a new
   release. PostgreSQL tests cover overlapping publications, idempotent retry,
@@ -344,8 +348,8 @@ Updated: 2026-12-06 (Asia/Singapore)
 - `kit status`, `kit logs`, and `kit down` operated on a fresh Compose instance
   started by `kit up`. Status showed the stopped services, their logs remained
   readable, and the administrator account survived the restart.
-- A fresh Compose instance applied `kit challenge source webhook` and
-  `kit challenge source answer` without hand-editing configuration. Correctly
+- A fresh Compose instance applied `kit orchestrate source webhook` and
+  `kit orchestrate source answer` without hand-editing configuration. Correctly
   signed pushes validated the exact commit and redelivery returned the same job
   ID. A wrong signature and repository ID returned 401. An imported answer
   containing punctuation and Unicode produced the expected SHA-256 digest.
@@ -359,7 +363,7 @@ Updated: 2026-12-06 (Asia/Singapore)
   from invalid choices. A scale instance started private Redis and NATS
   JetStream services, used Redis for rate limits, and persisted an event in
   JetStream. CLI tests cover both Lean and scripted Scale setup.
-- `kit challenge source link`, `check`, and `refresh` manage a local Git mirror
+- `kit orchestrate source link`, `check`, and `refresh` manage a local Git mirror
   from the instance directory. A fresh Compose rehearsal imported the linked
   commit through the API and picked up the next pinned commit after refresh.
   CLI tests cover a missing branch and uncommitted changes, and strict CLI

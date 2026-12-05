@@ -2,6 +2,7 @@
 
 mod bandwidth;
 pub(crate) mod build;
+pub(crate) mod git;
 pub(crate) mod pools;
 pub(crate) mod publisher;
 mod relay;
@@ -16,12 +17,11 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use kitsune_orchestrator::release::{ComposePreview, Provider, Readiness, ReleaseSource};
-use secrecy::ExposeSecret as _;
+use kitsune_orchestrator::release::{ComposePreview, Provider, Readiness};
 use tokio::{net::TcpStream, process::Command, time};
 use uuid::Uuid;
 
-use crate::{config, instance, source};
+use crate::{config, instance};
 
 fn platform_origin(directory: Option<&Path>) -> Result<String> {
     let target = directory.unwrap_or_else(|| Path::new("."));
@@ -77,96 +77,6 @@ pub(crate) async fn preview(
     }
     println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
     Ok(())
-}
-
-pub(crate) async fn publish(
-    directory: &Path,
-    commit: &str,
-    challenge: &str,
-    seconds: u32,
-    built_images: Option<&Path>,
-) -> Result<()> {
-    let (directory, connection) = publisher::Connection::read(directory)?;
-    let url = release_url(&connection.api_origin, connection.event, challenge)?;
-    let token = source::secrets::read_secret()?;
-    let _lock = publisher::lock(&directory)?;
-    let repository = publisher::Connection::mirror(&directory);
-    source::fetch_mirror(&repository, &connection.branch)?;
-    let tip = ReleaseSource::branch_tip(&repository, &connection.branch)?;
-    ensure!(
-        tip.eq_ignore_ascii_case(commit),
-        "Publish the current mirrored release branch tip."
-    );
-    let images = build::read_receipt(built_images, &tip, challenge)?;
-    let artifact = ComposePreview::load_with_images(&repository, &tip, challenge, &images)?;
-    let digest = artifact.digest()?;
-    publisher::recover_previews(&directory).await?;
-    run_preview(&artifact, seconds, &directory).await?;
-    source::fetch_mirror(&repository, &connection.branch)?;
-    ensure!(
-        ReleaseSource::branch_tip(&repository, &connection.branch)? == tip,
-        "the release branch changed during the preview. Preview the new tip"
-    );
-    let response = instance::client()?
-        .post(url)
-        .bearer_auth(token.expose_secret())
-        .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest, "built_images": images}))
-        .send().await.context("submit the previewed release to the Kitsune API")?;
-    print_release(response).await
-}
-
-pub(crate) async fn current_release(
-    directory: Option<&Path>,
-    event: Uuid,
-    challenge: &str,
-) -> Result<()> {
-    let url = release_url(&platform_origin(directory)?, event, challenge)?;
-    let token = source::secrets::read_secret()?;
-    let response = instance::client()?
-        .get(url)
-        .bearer_auth(token.expose_secret())
-        .send()
-        .await
-        .context("read the published release from the Kitsune API")?;
-    print_release(response).await
-}
-
-pub(crate) async fn import(
-    directory: Option<&Path>,
-    event: Uuid,
-    commit: Option<&str>,
-    publish: bool,
-) -> Result<()> {
-    let origin = platform_origin(directory)?;
-    let url = format!("{origin}/api/v1/events/{event}/challenge-import");
-    let token = source::secrets::read_secret()?;
-    let client = instance::client()?;
-    let request = match commit {
-        None => client.get(url),
-        Some(commit) => client
-            .post(url)
-            .json(&serde_json::json!({"commit": commit, "publish": publish})),
-    };
-    let response = request
-        .bearer_auth(token.expose_secret())
-        .send()
-        .await
-        .context("reach the Kitsune Git import API")?;
-    print_release(response).await
-}
-
-fn release_url(origin: &str, event: Uuid, challenge: &str) -> Result<reqwest::Url> {
-    ensure!(
-        !challenge.is_empty()
-            && challenge.len() <= 63
-            && challenge
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
-        "provide the lowercase challenge ID from the manifest"
-    );
-    Ok(reqwest::Url::parse(&format!(
-        "{origin}/api/v1/events/{event}/challenge-source/releases/{challenge}"
-    ))?)
 }
 
 async fn print_release(response: reqwest::Response) -> Result<()> {

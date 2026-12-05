@@ -235,7 +235,7 @@ fn source_link_and_refresh_read_only_committed_branch_objects() {
     let event = Uuid::new_v4().to_string();
     let source = |operation: &str, arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_kit"))
-            .args(["challenge", "source", operation, "--directory"])
+            .args(["orchestrate", "source", operation, "--directory"])
             .arg(&instance.0)
             .args(["--event", &event])
             .args(arguments)
@@ -308,7 +308,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let ssh = commands.0.join("ssh");
     fs::write(
         &ssh,
-        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*|*'agent@challenge.example.test kit orchestrate secret '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
+        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*|*'agent@challenge.example.test kit orchestrate secret '*|*'operator@platform.example.test kit orchestrate source '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
     )
     .unwrap();
     let remote_kit = commands.0.join("kit");
@@ -330,7 +330,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     };
     let source = |operation: &str, arguments: &[&str]| {
         let result = command()
-            .args(["challenge", "source", operation, "--directory"])
+            .args(["orchestrate", "source", operation, "--directory"])
             .arg(&instance.0)
             .args(["--event", &event])
             .args(arguments)
@@ -359,7 +359,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         &["commit", "--allow-empty", "-m", "Remote update"],
     );
     let second = git(&repository, &["rev-parse", "HEAD"]);
-    source("refresh", &[]);
+    source("refresh", &["--ssh", "operator@platform.example.test"]);
     assert_eq!(revision()["commit"], second);
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -708,8 +708,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     }
     let mut entry = command();
     entry.current_dir(&publisher.0).args([
-        "challenge",
+        "orchestrate",
         "release",
+        "status",
         "--event",
         &event,
         "--challenge",
@@ -760,13 +761,13 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let mut entry = command();
     entry
         .current_dir(&instance.0)
-        .args(["challenge", "import", "--event", &event]);
+        .args(["orchestrate", "import", "--event", &event]);
     let preview: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
     assert_eq!(preview["commit"], reviewed);
     assert_eq!(preview["challenges"][0]["status"], "ready_to_publish");
     let mut entry = command();
     entry.current_dir(&publisher.0).args([
-        "challenge",
+        "orchestrate",
         "import",
         "--event",
         &event,
@@ -1038,7 +1039,7 @@ fn source_settings_are_private_and_updates_preserve_each_other() {
     let source = |operation: &str, event: Uuid| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kit"));
         command
-            .args(["challenge", "source", operation, "--directory"])
+            .args(["orchestrate", "source", operation, "--directory"])
             .arg(&instance.0)
             .arg("--event")
             .arg(event.to_string());

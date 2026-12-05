@@ -287,7 +287,7 @@ or scaffolding alone.
       exact pinned commit through its declared route and remove all preview
       resources after success or readiness failure.
 - [x] Publish and inspect an immutable prebuilt Compose artifact through
-      `kit challenge`. Keep the active release after a failed preview, reject
+      `kit orchestrate release`. Keep the active release after a failed preview, reject
       stale publication, and verify a Git revert as a new release.
 - [x] Queue publication for the validated Compose release branch tip after a
       signed push. Resume abandoned jobs and remove orphaned preview resources
@@ -295,6 +295,9 @@ or scaffolding alone.
 - [x] Inspect and retry an eligible publication job with `kit orchestrate`
       from either VPS. Verify that duplicate requests queue one retry and
       preserve the old job and active leases.
+- [x] Put Git source setup, catalogue import, and release commands under
+      `kit orchestrate`. Manage the source on the platform or publish on
+      the challenge host over SSH from the other VPS.
 - [x] Build challenge images from committed Dockerfiles and contexts with an
       isolated builder, upload them, and report pullable OCI digests.
 - [x] Pass built image digests through Compose preview into the immutable

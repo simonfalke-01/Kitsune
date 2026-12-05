@@ -14,7 +14,6 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use kitsune_db::{MIGRATOR, PostgresStore};
 use kitsune_orchestrator::release::ReleaseSource;
-use uuid::Uuid;
 
 #[derive(Debug, Parser)]
 #[command(name = "kit", version, about = "Operate a Kitsune CTF platform")]
@@ -148,6 +147,18 @@ enum OrchestrateCommand {
     Doctor(orchestrate::service::ServiceTarget),
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
+    /// Configure and inspect an event's Git source on the platform host.
+    Source {
+        #[command(subcommand)]
+        command: orchestrate::git::SourceCommand,
+    },
+    /// Preview or apply a Git catalogue import. Pipe a scoped API token on stdin.
+    Import(orchestrate::git::ImportOptions),
+    /// Publish or inspect a pinned workload release.
+    Release {
+        #[command(subcommand)]
+        command: orchestrate::git::ReleaseCommand,
+    },
     /// Inspect and retry signed-push publication jobs from either host.
     Publication {
         #[command(subcommand)]
@@ -218,52 +229,6 @@ enum AdminCommand {
 
 #[derive(Debug, Subcommand)]
 enum ChallengeCommand {
-    /// Configure and check an event's Git source.
-    Source {
-        #[command(subcommand)]
-        command: SourceCommand,
-    },
-    /// Preview a Git import, or apply a reviewed commit. Pipe a scoped API token on stdin.
-    Import {
-        /// Use the platform URL saved in this platform or challenge host directory.
-        #[arg(long)]
-        directory: Option<PathBuf>,
-        /// Kitsune event UUID.
-        #[arg(long)]
-        event: Uuid,
-        /// Full commit ID from the preview. Omit to print the preview.
-        #[arg(long)]
-        commit: Option<String>,
-        /// Publish eligible new challenges and ready managed drafts.
-        #[arg(long, requires = "commit")]
-        publish: bool,
-    },
-    /// Preview and publish a managed workload. Pipe a scoped API token on stdin.
-    Publish {
-        /// Directory created by kit orchestrate init on the challenge host.
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        commit: String,
-        #[arg(long)]
-        challenge: String,
-        /// JSON receipt produced by kit orchestrate build for this commit and challenge.
-        #[arg(long)]
-        built_images: Option<PathBuf>,
-        /// Seconds to wait for preview readiness.
-        #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
-        wait_seconds: u32,
-    },
-    /// Read the current published workload from either host. Pipe a scoped API token on stdin.
-    Release {
-        /// Use the platform URL saved in this platform or challenge host directory.
-        #[arg(long)]
-        directory: Option<PathBuf>,
-        #[arg(long)]
-        event: Uuid,
-        #[arg(long)]
-        challenge: String,
-    },
     /// Validate the event and challenge declarations at an exact Git commit.
     Validate {
         /// Local Git checkout or bare repository.
@@ -278,68 +243,6 @@ enum ChallengeCommand {
         /// Previously validated commit to compare with this revision.
         #[arg(long)]
         previous_commit: Option<String>,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum SourceCommand {
-    /// Link a Git repository and release branch to the event's local mirror.
-    Link {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-        /// Local checkout or bare Git repository.
-        #[arg(long, required_unless_present = "remote", conflicts_with = "remote")]
-        repository: Option<PathBuf>,
-        /// HTTPS or SSH URL. Configure credentials on the host that runs kit.
-        #[arg(long)]
-        remote: Option<String>,
-        #[arg(long)]
-        branch: String,
-    },
-    /// Fetch the configured release branch into the event's local mirror.
-    Refresh {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-    },
-    /// Keep the platform API's Git mirror current on the platform host.
-    Watch {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=300))]
-        poll_seconds: u64,
-    },
-    /// Validate the mirrored release branch and print its pinned commit.
-    Check {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-    },
-    /// Enable GitHub push validation for a linked event. Pipe the signing secret on stdin.
-    Webhook {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-        /// Numeric repository ID from GitHub.
-        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
-        repository_id: i64,
-    },
-    /// Set a manifest's protected exact answer. Pipe the answer on stdin.
-    Answer {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        #[arg(long)]
-        event: Uuid,
-        /// Secret reference name from the challenge manifest.
-        #[arg(long)]
-        name: String,
     },
 }
 
@@ -371,6 +274,9 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Doctor(target) => orchestrate::service::doctor(&target).await?,
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Source { command } => orchestrate::git::source(command).await?,
+            OrchestrateCommand::Import(options) => orchestrate::git::import(options).await?,
+            OrchestrateCommand::Release { command } => orchestrate::git::release(command).await?,
             OrchestrateCommand::Publication { command } => {
                 orchestrate::publisher::publication(command).await?;
             }
@@ -456,70 +362,6 @@ async fn main() -> Result<()> {
         }
         Command::Seed => seed::run().await?,
         Command::Challenge { command } => match command {
-            ChallengeCommand::Import {
-                directory,
-                event,
-                commit,
-                publish,
-            } => {
-                orchestrate::import(directory.as_deref(), event, commit.as_deref(), publish)
-                    .await?;
-            }
-            ChallengeCommand::Publish {
-                directory,
-                commit,
-                challenge,
-                wait_seconds,
-                built_images,
-            } => {
-                orchestrate::publish(
-                    &directory,
-                    &commit,
-                    &challenge,
-                    wait_seconds,
-                    built_images.as_deref(),
-                )
-                .await?;
-            }
-            ChallengeCommand::Release {
-                directory,
-                event,
-                challenge,
-            } => {
-                orchestrate::current_release(directory.as_deref(), event, &challenge).await?;
-            }
-            ChallengeCommand::Source { command } => match command {
-                SourceCommand::Link {
-                    directory,
-                    event,
-                    repository,
-                    remote,
-                    branch,
-                } => {
-                    let origin = match repository {
-                        Some(repository) => source::Origin::Local(repository),
-                        None => source::Origin::Remote(remote.context("Git source is required")?),
-                    };
-                    source::link(&directory, event, origin, &branch)?;
-                }
-                SourceCommand::Refresh { directory, event } => source::refresh(&directory, event)?,
-                SourceCommand::Watch {
-                    directory,
-                    event,
-                    poll_seconds,
-                } => source::watch(&directory, event, poll_seconds).await?,
-                SourceCommand::Check { directory, event } => source::check(&directory, event)?,
-                SourceCommand::Webhook {
-                    directory,
-                    event,
-                    repository_id,
-                } => source::secrets::webhook(&directory, event, repository_id)?,
-                SourceCommand::Answer {
-                    directory,
-                    event,
-                    name,
-                } => source::secrets::answer(&directory, event, &name)?,
-            },
             ChallengeCommand::Validate {
                 repository,
                 commit,

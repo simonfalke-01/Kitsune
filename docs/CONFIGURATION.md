@@ -2,7 +2,7 @@
 
 Start with `kit init` when installing Kitsune. It writes the deployment
 files for the selected profile and origin. Run `kit up` after changing
-challenge source settings with `kit challenge source`.
+challenge source settings with `kit orchestrate source`.
 [Deployment workflow](DEPLOYMENT.md#create-an-instance)
 
 The following settings are the server and developer reference.
