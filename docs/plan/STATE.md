@@ -288,6 +288,11 @@ Updated: 2026-12-06 (Asia/Singapore)
   original lease remained reachable on its pinned release. The API test
   verifies permissions, stale revisions, and a single audited retry when two
   requests arrive together.
+- A packaged CLI read the journal and checked the mirror and engine for an
+  installed systemd user service. `kit orchestrate restart` replaced the
+  agent process using the saved token. A new relay connection reached the
+  same container on the original lease. The CLI integration test checks
+  SSH routing for diagnosis, journal access, and restart.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

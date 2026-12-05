@@ -18,6 +18,16 @@ use crate::source::secrets::read_secret;
 use super::{bandwidth, publisher::Connection};
 
 #[derive(Debug, clap::Args)]
+pub(crate) struct ServiceTarget {
+    /// Directory created by kit orchestrate init.
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Challenge host SSH destination when issuing the command remotely.
+    #[arg(long)]
+    ssh: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
 pub(crate) struct UpOptions {
     /// Directory created by kit orchestrate init.
     #[arg(long, default_value = ".")]
@@ -92,11 +102,11 @@ pub(crate) fn up(options: &UpOptions) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn down(directory: &Path, ssh: Option<&str>) -> Result<()> {
-    if let Some(destination) = ssh {
-        return run_remote(destination, "down", directory, &[]);
+pub(crate) fn down(target: &ServiceTarget) -> Result<()> {
+    if let Some(destination) = target.ssh.as_deref() {
+        return run_remote(destination, "down", &target.directory, &[]);
     }
-    let (directory, connection) = Connection::read(directory)?;
+    let (directory, connection) = Connection::read(&target.directory)?;
     let _lock = service_lock(&directory)?;
     let service = service_name(&directory, &connection);
     if unit_directory()?.join(&service).is_file() {
@@ -107,6 +117,66 @@ pub(crate) fn down(directory: &Path, ssh: Option<&str>) -> Result<()> {
         connection.event
     );
     Ok(())
+}
+
+pub(crate) fn restart(target: &ServiceTarget) -> Result<()> {
+    if let Some(destination) = target.ssh.as_deref() {
+        return run_remote(destination, "restart", &target.directory, &[]);
+    }
+    let (directory, connection) = Connection::read(&target.directory)?;
+    let _lock = service_lock(&directory)?;
+    let service = service_name(&directory, &connection);
+    ensure!(
+        directory.join(TOKEN).is_file() && unit_directory()?.join(&service).is_file(),
+        "install the agent and save its token with kit orchestrate up first"
+    );
+    if Command::new("systemctl")
+        .args(["--user", "is-failed", "--quiet", &service])
+        .status()
+        .context("check the agent service state")?
+        .success()
+    {
+        systemctl(&["reset-failed", &service])?;
+    }
+    systemctl(&["restart", &service])?;
+    println!("Restarted {service} for event {}.", connection.event);
+    Ok(())
+}
+
+pub(crate) fn logs(target: &ServiceTarget, lines: u16) -> Result<()> {
+    let lines = lines.to_string();
+    if let Some(destination) = target.ssh.as_deref() {
+        return run_remote(destination, "logs", &target.directory, &["--lines", &lines]);
+    }
+    let (directory, connection) = Connection::read(&target.directory)?;
+    let service = service_name(&directory, &connection);
+    ensure!(
+        unit_directory()?.join(&service).is_file(),
+        "install the agent with kit orchestrate up first"
+    );
+    let status = Command::new("journalctl")
+        .args([
+            "--user",
+            "--unit",
+            &service,
+            "--lines",
+            &lines,
+            "--no-pager",
+        ])
+        .status()
+        .context("run journalctl on the challenge host")?;
+    ensure!(
+        status.success(),
+        "could not read the agent journal ({status})"
+    );
+    Ok(())
+}
+
+pub(crate) async fn doctor(target: &ServiceTarget) -> Result<()> {
+    if let Some(destination) = target.ssh.as_deref() {
+        return run_remote(destination, "doctor", &target.directory, &[]);
+    }
+    super::publisher::doctor(&target.directory).await
 }
 
 pub(crate) fn bandwidth(options: &BandwidthOptions) -> Result<()> {

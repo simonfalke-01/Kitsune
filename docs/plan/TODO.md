@@ -345,6 +345,9 @@ or scaffolding alone.
 - [x] Configure a resident Compose publisher on a separate challenge host.
       Manage its service with `kit orchestrate up` and `down` on the challenge
       host or through SSH from the platform host.
+- [x] Diagnose and restart an installed challenge agent through
+      `kit orchestrate doctor`, `logs`, and `restart`. Reconnect to a ready
+      lease on its original workload after the restart.
 - [x] Reuse the platform URL saved during setup on either VPS. Save a user
       default in `kit.toml` with `kit config set-origin` for workstations and
       new agents. Orchestration uses the saved URL for setup and runtime commands.

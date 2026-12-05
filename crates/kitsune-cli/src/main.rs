@@ -134,18 +134,18 @@ enum OrchestrateCommand {
     /// Enable and start the challenge host agent. Pipe a scoped API token on first start.
     Up(orchestrate::service::UpOptions),
     /// Stop the challenge host agent and disable automatic startup.
-    Down {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-        /// Challenge host SSH destination when issuing the command remotely.
-        #[arg(long)]
-        ssh: Option<String>,
+    Down(orchestrate::service::ServiceTarget),
+    /// Restart the installed challenge host agent using its saved API token.
+    Restart(orchestrate::service::ServiceTarget),
+    /// Inspect the challenge agent's local service journal.
+    Logs {
+        #[command(flatten)]
+        target: orchestrate::service::ServiceTarget,
+        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u16).range(1..=1000))]
+        lines: u16,
     },
     /// Verify the platform connection and declared Compose engines. Pipe a scoped API token on stdin.
-    Doctor {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
-    },
+    Doctor(orchestrate::service::ServiceTarget),
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
     /// Inspect and retry signed-push publication jobs from either host.
@@ -364,12 +364,12 @@ async fn main() -> Result<()> {
         Command::Orchestrate { command } => match command {
             OrchestrateCommand::Init(options) => orchestrate::publisher::init(options)?,
             OrchestrateCommand::Up(options) => orchestrate::service::up(&options)?,
-            OrchestrateCommand::Down { directory, ssh } => {
-                orchestrate::service::down(&directory, ssh.as_deref())?;
+            OrchestrateCommand::Down(target) => orchestrate::service::down(&target)?,
+            OrchestrateCommand::Restart(target) => orchestrate::service::restart(&target)?,
+            OrchestrateCommand::Logs { target, lines } => {
+                orchestrate::service::logs(&target, lines)?;
             }
-            OrchestrateCommand::Doctor { directory } => {
-                orchestrate::publisher::doctor(&directory).await?;
-            }
+            OrchestrateCommand::Doctor(target) => orchestrate::service::doctor(&target).await?,
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
             OrchestrateCommand::Publication { command } => {
                 orchestrate::publisher::publication(command).await?;

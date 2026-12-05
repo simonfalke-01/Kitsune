@@ -339,7 +339,7 @@ kit orchestrate up --directory ./publisher < "$operator_token_file"
 
 `up` saves the event token in the agent's private directory and enables the user
 service. Use `up --replace-token` with a new token on standard input to rotate
-it. To run or stop the user service from the platform VPS, use `--ssh` with the
+it. To manage the user service from the platform VPS, use `--ssh` with the
 challenge account and the publisher's absolute path on that host. The SSH
 account needs `kit` on its noninteractive `PATH`.
 
@@ -347,6 +347,24 @@ account needs `kit` on its noninteractive `PATH`.
 kit orchestrate down --directory /srv/kitsune/publisher --ssh kit@challenge.example.org
 kit orchestrate up --directory /srv/kitsune/publisher --ssh kit@challenge.example.org
 ```
+
+For an agent incident, read the agent journal and check its connection before
+restarting. The restart uses the saved API token. Relay connections on that
+host close during the restart, and players can reconnect to their ready leases
+after the agent returns.
+
+```sh
+kit orchestrate logs --directory /srv/kitsune/publisher \
+  --ssh kit@challenge.example.org --lines 100
+kit orchestrate doctor --directory /srv/kitsune/publisher \
+  --ssh kit@challenge.example.org < "$operator_token_file"
+kit orchestrate restart --directory /srv/kitsune/publisher \
+  --ssh kit@challenge.example.org
+```
+
+Run `kit orchestrate agents --event "$event_id"` with the event token to
+confirm the agent has checked in. Use `kit orchestrate challenge logs` for a
+specific workload's output.
 
 Initialization saves the platform URL in `./publisher/publisher.json`. The
 agent connects outbound to that HTTPS API. The platform receives

@@ -947,6 +947,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             .env("KIT_TEST_UNIT_CALLS", &calls);
         entry
     };
+    let before_setup = service("restart").output().unwrap();
+    assert!(!before_setup.status.success());
+    assert!(String::from_utf8_lossy(&before_setup.stderr).contains("kit orchestrate up first"));
     let mut up = service("up")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -971,34 +974,58 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let unit_text = fs::read_to_string(unit.path()).unwrap();
     assert!(unit_text.contains("orchestrate run --directory"));
     assert!(!unit_text.contains("fixture-token"));
+    assert!(
+        service("restart")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(&token).unwrap(), b"fixture-token");
     assert!(service("down").output().unwrap().status.success());
     let name = unit.file_name();
     let name = name.to_str().unwrap();
     assert_eq!(
-        fs::read_to_string(calls).unwrap(),
+        fs::read_to_string(&calls).unwrap(),
         format!(
-            "--user daemon-reload\n--user enable {name}\n--user restart {name}\n--user disable --now {name}\n"
+            "--user daemon-reload\n--user enable {name}\n--user restart {name}\n--user is-failed --quiet {name}\n--user reset-failed {name}\n--user restart {name}\n--user disable --now {name}\n"
         )
     );
 
+    let journalctl = commands.0.join("journalctl");
+    fs::write(&journalctl, "#!/bin/sh\nprintf '%s\\n' \"$*\"\n").unwrap();
+    fs::set_permissions(journalctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let logs = service("logs").args(["--lines", "25"]).output().unwrap();
+    assert!(logs.status.success());
+    assert_eq!(
+        String::from_utf8(logs.stdout).unwrap(),
+        format!("--user --unit {name} --lines 25 --no-pager\n")
+    );
+
     fs::write(ssh, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
-    let remote = command()
-        .args([
+    for action in ["down", "restart", "doctor", "logs"] {
+        let mut remote = command();
+        remote.args([
             "orchestrate",
-            "down",
+            action,
             "--ssh",
             "kit@challenge.example.test",
             "--directory",
             "/srv/kitsune/event's agent",
-        ])
-        .output()
-        .unwrap();
-    assert!(remote.status.success());
-    assert!(
-        String::from_utf8(remote.stdout)
-            .unwrap()
-            .ends_with("kit orchestrate down --directory '/srv/kitsune/event'\\''s agent'\n")
-    );
+        ]);
+        let suffix = if action == "logs" {
+            remote.args(["--lines", "25"]);
+            " '--lines' '25'"
+        } else {
+            ""
+        };
+        let result = remote.output().unwrap();
+        assert!(result.status.success());
+        assert!(String::from_utf8(result.stdout).unwrap().ends_with(&format!(
+            "kit orchestrate {action} --directory '/srv/kitsune/event'\\''s agent'{suffix}\n"
+        )));
+    }
 }
 
 #[test]
