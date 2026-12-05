@@ -42,3 +42,26 @@ one coherent information hierarchy. Operational telemetry must also remain
 open: Prometheus scrape endpoints and OpenTelemetry exporters are documented as
 direct Grafana data sources, with provisioned examples and maintained
 dashboards.
+
+## Live-event orchestration
+
+Make `kit orchestrate` the operator's command group for challenge setup and
+quick fixes during a CTF. Commands use the saved platform and challenge-host
+connection. Run them from either VPS. Operators edit and reload their host
+Caddyfile.
+
+- Set up the Git release source, provider connection, agent, routing, secrets,
+  pool limits, standby capacity, autoscaling, and per-connection bandwidth.
+  Verify those settings before opening the event.
+- Trace a problem from the Git revision, build, and publication result down
+  to the assigned agent, provider, pool, workload state, and recent logs.
+  Show which recovery commands apply to the reported state.
+- Recover through the CLI. Retry an eligible failed job, republish a verified
+  revision, restart an agent, start or stop a challenge or instance, adjust
+  replicas or pool limits, and verify readiness and cleanup after the change.
+  Keep role checks, audit history, lease ownership, and capacity limits in
+  the platform API.
+
+Document and rehearse the workflows with the packaged binary against a
+separate challenge host. Cover both fresh setup and incident recovery during
+an active event.

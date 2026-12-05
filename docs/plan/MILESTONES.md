@@ -18,14 +18,14 @@ Each exit criterion requires passing focused tests and ledger evidence.
   Dynamic instances support isolation, quotas, flag rotation, health, reaping,
   demand-aware provisioning, configurable warm capacity, and safe autoscaling
   backpressure. Operators can set a maximum bandwidth per connection through
-  the challenge host relay. An operator can configure and verify the same workflow from
-  the installed `kit` CLI. Use `kit challenge` for Git sources and releases
-  and `kit orchestrate` for provider connections, runtime pools, routing, and
-  autoscaling. The challenge host runs a resident agent that pulls work from the
-  platform API, with `kit orchestrate up` and `kit orchestrate down` for agent
-  lifecycle. Verify start, stop, replicas, statistics, and logs for individual
+  the challenge host relay. The installed `kit orchestrate` command group
+  covers source and release setup, provider connections, runtime pools,
+  routing, and autoscaling. The challenge host runs a resident agent that pulls
+  work from the platform API. `kit orchestrate up` and `kit orchestrate down`
+  manage the agent. Verify start, stop, replicas, statistics, and logs for individual
   challenges through both the CLI and the organizer web interface. Operators
-  can issue CLI controls from either the platform VPS or the challenge VPS.
+  can use `kit orchestrate` for event setup and live incident recovery from
+  either the platform VPS or the challenge VPS.
 - [ ] 07 — KotH ticks, claims, defense, scoring, and realtime UX work.
 - [ ] 08 — A&D rounds, vulnboxes, flags, submissions, checkers, SLA, anti-abuse,
   and score breakdown work.
@@ -93,6 +93,13 @@ Each exit criterion requires passing focused tests and ledger evidence.
   `kit`. Enforce it in both directions for forwarded TCP, HTTP, and WebSocket
   traffic. Verify concurrent connections each receive their own allowance and
   that stopping a lease still revokes access while transfers are limited.
+- [ ] 06.8 — [Live-event orchestration from one command group](PLAN.md#live-event-orchestration).
+  Using the installed `kit orchestrate` and the saved connection, set up and
+  verify a challenge host, inspect a failed build or active workload, and
+  take the appropriate recovery action from either VPS. Rehearse a failed
+  publication, an unreachable host or provider, and an unhealthy instance.
+  Verify any healthy serving release stays available during recovery and that
+  existing leases, access controls, and capacity limits are respected.
 
 ## 10. Extensible plugin support
 
