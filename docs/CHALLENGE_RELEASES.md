@@ -867,24 +867,39 @@ by its reference name. `manual` and `instance_flag` need no exact answer.
 `delivery.secrets` names workload requirements, which are separate from answer
 configuration.
 
+### Import with `kit`
+
+Use an event API token with `challenge_manage`. First inspect the branch and
+commit. Use the full commit from the response for the import.
+
+```sh
+kit challenge import --event "$event_id" < "$operator_token_file"
+kit challenge import --event "$event_id" --commit "$commit" --publish \
+  < "$operator_token_file"
+```
+
+Run these commands from either initialized host directory. On a workstation,
+save the platform URL with `kit config set-origin`. Omit `--publish` to create
+drafts. After verifying a release for a managed draft, run the same preview
+again and use `--publish` to activate it.
+
 ### Import through the API
 
 Use `GET /api/v1/events/{event_id}/challenge-import` to preview the branch
 and its exact commit. Send that commit to `POST` on the same path. Both
 operations require `challenge_manage`. A changed branch returns `409`
-and requires a new preview. Already imported source IDs are skipped.
-Import creates all new records in one transaction. Correct blocked entries
-before trying again. [Git import request fields](API_OPTIONS.md#import-challenges-from-git)
+and requires a new preview. Import creates new records and publishes eligible
+drafts in one transaction. Correct blocked entries before trying again.
+[Git import request fields](API_OPTIONS.md#import-challenges-from-git)
 
-Imported records default to draft. You can request publication for new
-challenges. Shared and on-demand workloads require a verified release for
-the imported commit. Plugin-scored challenges import as drafts. The import
-records the pinned commit and manifest
-path. Attachment files remain in Git, so link any player downloads from
-organizer-controlled hosting. Import preserves existing records on retry
-or when a newer commit has a previously imported ID. It leaves changes,
-retirement, workload deployment, and attachment delivery to their release
-workflows.
+Imported records default to draft. With publication enabled, shared and
+on-demand workloads need a verified release for the reviewed commit. If you
+already imported that commit as a draft, publish the workload release and
+refresh **Import from Git**. A **Ready to publish** draft can become visible
+without re-creating its catalogue entry, answers, or hints. Plugin-scored
+challenges import as drafts. The import records the pinned commit and manifest
+path. Attachment files remain in Git, so link player downloads from
+organizer-controlled hosting.
 
 ## Event manifest fields
 

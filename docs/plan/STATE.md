@@ -133,6 +133,13 @@ Updated: 2026-12-06 (Asia/Singapore)
 
 ## Verified
 
+- Organizers can publish a managed draft after its matching Git release
+  passes preview, from **Import from Git** or `kit challenge import`. The
+  browser and separate-host CLI rehearsals kept the original catalogue ID.
+  Concurrent requests changed the state and recorded the audit event once.
+  The browser dialog passed keyboard dismissal and focus restoration in both
+  themes at 360 px and desktop widths.
+
 - A verified shared Compose release became player-visible through Git import.
   The real agent started it automatically, accepted a player relay connection,
   and scaled to two serving replicas. The CLI read logs from the challenge

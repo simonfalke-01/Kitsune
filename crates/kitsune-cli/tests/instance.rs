@@ -416,6 +416,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let challenge = Uuid::new_v4();
     let managed = Uuid::new_v4();
     let api_event = event.clone();
+    let reviewed = second.clone();
     let api = std::thread::spawn(move || {
         let event = api_event;
         let inventory =
@@ -452,6 +453,16 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 format!("GET /api/v1/events/{event}/challenge-source/publication-jobs HTTP/1.1"),
                 "200 OK",
                 r#"{"jobs":[]}"#.into(),
+            ),
+            (
+                format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
+                "200 OK",
+                serde_json::json!({"branch":"release","commit":second,"challenges":[{"status":"ready_to_publish"}]}).to_string(),
+            ),
+            (
+                format!("POST /api/v1/events/{event}/challenge-import HTTP/1.1"),
+                "200 OK",
+                r#"{"imported":0,"published_drafts":1,"skipped":0}"#.into(),
             ),
             (inventory.clone(), "200 OK", r#"{"instances":[]}"#.into()),
             (statistics.clone(), "200 OK", r#"{"pools":[]}"#.into()),
@@ -543,11 +554,15 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 }
             }
             assert!(authorized);
-            if request.starts_with("PUT ") {
+            if request.starts_with("PUT ")
+                || request.starts_with("POST ") && request.contains("/challenge-import ")
+            {
                 let mut data = vec![0; length];
                 reader.read_exact(&mut data).unwrap();
                 let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
-                let expected = if request.contains("/shared-replicas ") {
+                let expected = if request.contains("/challenge-import ") {
+                    serde_json::json!({"commit":second,"publish":true})
+                } else if request.contains("/shared-replicas ") {
                     serde_json::json!({"replicas":2})
                 } else if request.contains("/autoscale ") {
                     serde_json::json!({"min_slots":1,"max_slots":4})
@@ -611,6 +626,25 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         .arg(&instance.0);
     let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
     assert_eq!(response["jobs"], serde_json::json!([]));
+    let mut entry = command();
+    entry
+        .current_dir(&instance.0)
+        .args(["challenge", "import", "--event", &event]);
+    let preview: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(preview["commit"], reviewed);
+    assert_eq!(preview["challenges"][0]["status"], "ready_to_publish");
+    let mut entry = command();
+    entry.current_dir(&publisher.0).args([
+        "challenge",
+        "import",
+        "--event",
+        &event,
+        "--commit",
+        &reviewed,
+        "--publish",
+    ]);
+    let result: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(result["published_drafts"], 1);
     for directory in [&instance.0, &publisher.0] {
         for (action, field) in [("instances", "instances"), ("stats", "pools")] {
             let mut entry = command();

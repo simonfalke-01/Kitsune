@@ -117,6 +117,30 @@ pub(crate) async fn current_release(
     print_release(response).await
 }
 
+pub(crate) async fn import(
+    directory: Option<&Path>,
+    event: Uuid,
+    commit: Option<&str>,
+    publish: bool,
+) -> Result<()> {
+    let origin = platform_origin(directory)?;
+    let url = format!("{origin}/api/v1/events/{event}/challenge-import");
+    let token = source::secrets::read_secret()?;
+    let client = instance::client()?;
+    let request = match commit {
+        None => client.get(url),
+        Some(commit) => client
+            .post(url)
+            .json(&serde_json::json!({"commit": commit, "publish": publish})),
+    };
+    let response = request
+        .bearer_auth(token.expose_secret())
+        .send()
+        .await
+        .context("reach the Kitsune Git import API")?;
+    print_release(response).await
+}
+
 fn release_url(origin: &str, event: Uuid, challenge: &str) -> Result<reqwest::Url> {
     ensure!(
         !challenge.is_empty()

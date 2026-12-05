@@ -54,6 +54,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit challenge source check`                       | Validate the mirrored branch and report its exact commit                                                                                              |
 | `kit challenge source webhook`                     | Set the numeric GitHub repository ID and read the webhook signing secret from standard input                                                          |
 | `kit challenge source answer`                      | Read the protected exact answer for a manifest secret reference from standard input                                                                   |
+| `kit challenge import`                             | Preview the event's Git import or apply a reviewed commit. Pass `--publish` to make eligible entries visible. Reads a `challenge_manage` token from standard input |
 | `kit challenge publish`                            | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
 | `kit challenge release`                            | Read the current published workload receipt. Reads an API token from standard input                                                                   |
 | `kit challenge publication-jobs`                   | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
@@ -98,8 +99,8 @@ URL from the current initialized Kitsune directory first, then from the user
 config. Use `--directory` with runtime commands to select a specific platform
 or challenge host directory. Agent initialization saves the resolved URL in
 the new directory, where the resident service reads it on every start.
-`kit challenge release` and `kit challenge publication-jobs` use the same URL
-lookup, so you can inspect release history from either host or a workstation.
+`kit challenge import`, `kit challenge release`, and `kit challenge
+publication-jobs` use the same URL lookup.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.

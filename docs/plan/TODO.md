@@ -276,6 +276,8 @@ or scaffolding alone.
       provider pools through `kit challenge validate`.
 - [x] Configure each event's Git source and branch and import new challenge
       records from the commit reviewed in the organizer preview.
+- [x] Publish an existing managed draft when its reviewed commit has a
+      matching verified release, from the organizer preview or installed CLI.
 - [x] Authenticate GitHub push deliveries and persist tenant-scoped validation
       jobs with commit deduplication, worker recovery, and OpenAPI history.
 - [x] Show Git validation results in challenge administration.

@@ -208,6 +208,21 @@ enum ChallengeCommand {
         #[command(subcommand)]
         command: SourceCommand,
     },
+    /// Preview a Git import, or apply a reviewed commit. Pipe a scoped API token on stdin.
+    Import {
+        /// Use the platform URL saved in this platform or challenge host directory.
+        #[arg(long)]
+        directory: Option<PathBuf>,
+        /// Kitsune event UUID.
+        #[arg(long)]
+        event: Uuid,
+        /// Full commit ID from the preview. Omit to print the preview.
+        #[arg(long)]
+        commit: Option<String>,
+        /// Publish eligible new challenges and ready managed drafts.
+        #[arg(long, requires = "commit")]
+        publish: bool,
+    },
     /// Preview and publish a managed workload. Pipe a scoped API token on stdin.
     Publish {
         /// Directory created by kit orchestrate init on the challenge host.
@@ -427,6 +442,15 @@ async fn main() -> Result<()> {
         }
         Command::Seed => seed::run().await?,
         Command::Challenge { command } => match command {
+            ChallengeCommand::Import {
+                directory,
+                event,
+                commit,
+                publish,
+            } => {
+                orchestrate::import(directory.as_deref(), event, commit.as_deref(), publish)
+                    .await?;
+            }
             ChallengeCommand::Publish {
                 directory,
                 commit,
