@@ -256,7 +256,8 @@ export function ChallengeImportDialog({
                     Publish eligible challenges on import
                   </Checkbox>
                   <p className="m-0 text-sm text-text-muted">
-                    Managed workloads and plugin scoring import as drafts.
+                    Managed workloads need a verified release for this commit. Plugin-scored
+                    challenges stay in draft.
                   </p>
                 </div>
               ) : null}

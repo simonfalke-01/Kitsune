@@ -130,9 +130,10 @@ blocked. Click **Refresh preview** after updating the configured branch
 or fixing a blocked entry. [Configure the Git source](CHALLENGE_RELEASES.md#configure-a-git-source)
 
 Click **Import challenges** to add the new IDs as drafts. To make eligible
-content and external challenges player-visible on their manifest schedule,
-select **Publish eligible challenges on import** before confirming. Managed
-workloads and plugin-scored challenges stay drafts. Import preserves
+challenges player-visible on their manifest schedule, select **Publish
+eligible challenges on import** before confirming. Managed workloads need a
+verified release for the commit being imported. Plugin-scored challenges
+stay drafts. Import preserves
 existing records, including drafts. To check the result, search the catalog
 by name, category, or tag and filter by lifecycle state. Select a row to
 inspect its Markdown prompt or open **Player preview**.

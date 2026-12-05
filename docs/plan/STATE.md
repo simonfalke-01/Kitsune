@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-05 (Asia/Singapore)
+Updated: 2026-12-06 (Asia/Singapore)
 
 ## Cursor
 
@@ -132,6 +132,13 @@ Updated: 2026-12-05 (Asia/Singapore)
   autoscaler verification, and the cross-route accessibility audit remain open.
 
 ## Verified
+
+- A verified shared Compose release became player-visible through Git import.
+  The real agent started it automatically, accepted a player relay connection,
+  and scaled to two serving replicas. The CLI read logs from the challenge
+  directory, stopped and paused the stack, and resumed both replicas from the
+  platform directory. PostgreSQL tests cover matching private releases and
+  drafts with absent, stale, or mismatched releases.
 
 - Published a pinned Docker Compose release with Caddy, Next.js, PostgreSQL,
   and Redis through the challenge agent's CLI. Two participants used the relay

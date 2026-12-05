@@ -22,14 +22,15 @@ GitHub push delivery.
    or [publish the mirrored release branch on demand](#publish-a-compose-workload).
 6. Open **Admin → Challenges → Import from Git** and check the displayed
    commit. Import the new records as drafts, or choose to publish eligible
-   content and external challenges on import.
+   challenges on import. Publish the workload release before importing a
+   shared or on-demand challenge you want to make visible.
 
 | Goal                             | Delivery mode | What operators can do today                                                                                                                                  |
 | -------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Publish a text challenge         | `content`     | Import from Git. Host player downloads separately and add their links to the challenge description                                                           |
 | Give players access to a service | `external`    | Deploy the service on infrastructure you control, verify it from a player network, and set `delivery.connection` to the resulting endpoint before committing |
-| Declare a shared stack           | `shared`      | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
-| Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose artifact. Kitsune imports the challenge as a draft                                                                    |
+| Declare a shared stack           | `shared`      | Preview and publish the pinned Compose release, then import the challenge with publication enabled                                                           |
+| Declare a per-entrant stack      | `on_demand`   | Preview and publish the pinned Compose release, then import the challenge with publication enabled                                                           |
 
 The Compose agent can [build OCI images from a pinned commit](#build-a-challenge-image)
 before previewing a release. It can also [start and connect to on-demand instances](#rehearse-an-on-demand-instance)
@@ -875,8 +876,9 @@ Import creates all new records in one transaction. Correct blocked entries
 before trying again. [Git import request fields](API_OPTIONS.md#import-challenges-from-git)
 
 Imported records default to draft. You can request publication for new
-content and external challenges. Managed workloads and plugin scoring
-always import as drafts. The import records the pinned commit and manifest
+challenges. Shared and on-demand workloads require a verified release for
+the imported commit. Plugin-scored challenges import as drafts. The import
+records the pinned commit and manifest
 path. Attachment files remain in Git, so link any player downloads from
 organizer-controlled hosting. Import preserves existing records on retry
 or when a newer commit has a previously imported ID. It leaves changes,

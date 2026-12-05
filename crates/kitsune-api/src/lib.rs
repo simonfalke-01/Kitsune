@@ -1290,6 +1290,126 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]
+    async fn managed_git_import_only_publishes_workloads_with_a_matching_release(pool: PgPool) {
+        use crate::challenge_source::{
+            GitChallenge, GitChallengeLoader, GitChallengeSource, GitVerification,
+        };
+        use kitsune_core::scoring::ScoringRule;
+
+        let state = test_state(pool.clone());
+        let app = router(state.clone());
+        let admin = setup_test_admin(
+            &app,
+            "Managed import",
+            "managed-import",
+            "Owner",
+            "owner@managed.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Releases", "releases").await;
+        let event_id: Uuid = event["id"].as_str().unwrap().parse().unwrap();
+        let commit = "a".repeat(40);
+        let older = "b".repeat(40);
+        let cases = [
+            (
+                "shared",
+                "shared",
+                Some((commit.as_str(), "docker")),
+                "published",
+            ),
+            (
+                "private",
+                "on_demand",
+                Some((commit.as_str(), "docker")),
+                "published",
+            ),
+            ("missing", "shared", None, "draft"),
+            ("stale", "shared", Some((older.as_str(), "docker")), "draft"),
+            (
+                "other-provider",
+                "shared",
+                Some((commit.as_str(), "podman")),
+                "draft",
+            ),
+        ];
+        for (id, mode, release, _) in cases {
+            if let Some((revision, provider)) = release {
+                sqlx::query(
+                    "INSERT INTO managed_challenge_releases (id,event_id,challenge_source_id,source_commit,artifact_sha256,artifact)
+                     VALUES ($1,$2,$3,$4,repeat('a',64),$5)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(event_id)
+                .bind(id)
+                .bind(revision)
+                .bind(serde_json::json!({"delivery":mode,"provider":provider,"pools":[{"id":"runner"}]}))
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        }
+        let loader: GitChallengeLoader = Arc::new({
+            let commit = commit.clone();
+            let manifest_modes = cases.map(|(id, mode, _, _)| (id, mode));
+            move || {
+                Ok(GitChallengeSource {
+                    branch: "release".into(),
+                    commit: commit.clone(),
+                    challenges: manifest_modes
+                        .into_iter()
+                        .map(|(id, mode)| {
+                            (
+                                id.into(),
+                                GitChallenge {
+                                    manifest: format!("{id}/challenge.yml"),
+                                    name: id.into(),
+                                    category: "Warmup".into(),
+                                    description: "Inspect the ready service.".into(),
+                                    delivery: mode.into(),
+                                    provider: Some("docker".into()),
+                                    attachment_count: 0,
+                                    opens_at: None,
+                                    retires_at: None,
+                                    connection: None,
+                                    verification: if mode == "shared" {
+                                        GitVerification::Manual
+                                    } else {
+                                        GitVerification::InstanceFlag
+                                    },
+                                    hints: Vec::new(),
+                                    scoring: ScoringRule::Static { points: 100 },
+                                },
+                            )
+                        })
+                        .collect(),
+                })
+            }
+        });
+        let app = router(state.with_challenge_sources(BTreeMap::from([(event_id, loader)])));
+        let path = format!("/api/v1/events/{event_id}");
+        let imported = authorized_json_request(
+            &app,
+            "POST",
+            &format!("{path}/challenge-import"),
+            &admin,
+            Some(serde_json::json!({"commit":commit,"publish":true})),
+        )
+        .await;
+        assert_eq!(imported["imported"], cases.len());
+        let catalog =
+            authorized_json_request(&app, "GET", &format!("{path}/challenges"), &admin, None).await;
+        for (id, _, _, expected) in cases {
+            let row = catalog
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["name"] == id)
+                .unwrap();
+            assert_eq!(row["state"], expected, "{id}");
+        }
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
     async fn live_pool_limits_require_an_event_manager_and_a_published_pool(pool: PgPool) {
         let app = router(test_state(pool.clone()));
         let admin = setup_test_admin(

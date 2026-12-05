@@ -18,10 +18,7 @@ use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult, challenge::Hint, identity::EventId, scoring::ScoringRule,
 };
-use kitsune_db::{
-    releases::ReleaseRepository,
-    resources::{NewGitChallenge, ResourceRepository},
-};
+use kitsune_db::resources::{NewGitChallenge, ResourceRepository};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -104,7 +101,7 @@ pub struct ImportGitChallengesRequest {
     /// Full Git commit from the preview. A changed branch tip requires a new preview.
     #[schema(pattern = "^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$")]
     pub commit: String,
-    /// Publish eligible new challenges on import. On-demand challenges require a release for the imported commit.
+    /// Publish eligible new challenges on import. Managed challenges require a verified release for the imported commit.
     #[serde(default)]
     pub publish: bool,
 }
@@ -222,35 +219,28 @@ pub(crate) async fn import_git_challenges(
             return Err(DomainError::Validation(format!("{}: {problem}", entry.manifest)).into());
         }
         let manifest = entry.manifest.clone();
-        let publish = if !request.publish || entry.provider.is_none() {
-            request.publish
-        } else if matches!(&entry.verification, GitVerification::InstanceFlag) {
-            ReleaseRepository::new(state.db.pool())
-                .current(
-                    actor.session.account.organization_id,
-                    EventId(event_id),
-                    &id,
-                )
-                .await?
-                .is_some_and(|release| {
-                    release.source_commit == source.commit
-                        && release.artifact.0.get("pools").is_some()
-                })
-        } else {
-            false
-        };
-        let challenge = prepare_challenge(EventId(event_id), entry.into_request(&id, publish)?)?;
-        prepared.push((id, manifest, challenge));
+        let managed_delivery = entry
+            .provider
+            .as_ref()
+            .map(|provider| (entry.delivery.clone(), provider.clone()));
+        let challenge =
+            prepare_challenge(EventId(event_id), entry.into_request(&id, request.publish)?)?;
+        prepared.push((id, manifest, managed_delivery, challenge));
     }
     let actor_id = actor.session.account.user_id;
     let now = Utc::now();
     let challenges = prepared
         .iter()
-        .map(|(id, manifest, challenge)| NewGitChallenge {
-            source_id: id,
-            manifest_path: manifest,
-            challenge: challenge.new_record(actor_id, now),
-        })
+        .map(
+            |(id, manifest, managed_delivery, challenge)| NewGitChallenge {
+                source_id: id,
+                manifest_path: manifest,
+                managed_delivery: managed_delivery
+                    .as_ref()
+                    .map(|(mode, provider)| (mode.as_str(), provider.as_str())),
+                challenge: challenge.new_record(actor_id, now),
+            },
+        )
         .collect();
     let events = ResourceRepository::new(state.db.pool().clone())
         .import_challenges(

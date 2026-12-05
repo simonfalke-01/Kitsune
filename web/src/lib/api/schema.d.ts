@@ -2534,7 +2534,7 @@ export interface components {
         ImportGitChallengesRequest: {
             /** @description Full Git commit from the preview. A changed branch tip requires a new preview. */
             commit: string;
-            /** @description Publish eligible new challenges on import. On-demand challenges require a release for the imported commit. */
+            /** @description Publish eligible new challenges on import. Managed challenges require a verified release for the imported commit. */
             publish?: boolean;
         };
         ImportGitChallengesResponse: {

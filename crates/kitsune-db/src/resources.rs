@@ -224,6 +224,8 @@ pub struct NewChallenge<'a> {
 pub struct NewGitChallenge<'a> {
     pub source_id: &'a str,
     pub manifest_path: &'a str,
+    /// Managed delivery mode and provider required of a published release.
+    pub managed_delivery: Option<(&'a str, &'a str)>,
     pub challenge: NewChallenge<'a>,
 }
 
@@ -822,6 +824,23 @@ impl ResourceRepository {
             }
             let mut challenge = entry.challenge;
             challenge.event_id = event_id;
+            if challenge.state == "published"
+                && let Some((mode, provider)) = entry.managed_delivery
+            {
+                let release =
+                    crate::releases::current_release(&mut tx, event_id, entry.source_id).await?;
+                let verified = release.is_some_and(|release| {
+                    release.source_commit == source_commit
+                        && release.artifact.0["delivery"].as_str() == Some(mode)
+                        && release.artifact.0["provider"].as_str() == Some(provider)
+                        && release.artifact.0["pools"]
+                            .as_array()
+                            .is_some_and(|pools| !pools.is_empty())
+                });
+                if !verified {
+                    challenge.state = "draft";
+                }
+            }
             position = position
                 .checked_add(1)
                 .ok_or_else(|| DomainError::LimitExceeded("challenge position".into()))?;

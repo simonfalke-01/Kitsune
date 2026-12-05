@@ -151,9 +151,10 @@ require `challenge_manage`; send `X-CSRF-Token` for a cookie-authenticated
 ```
 
 `publish` is an optional Boolean and defaults to `false`. When true,
-new content and external challenges use `published`, except for challenges
-with plugin scoring. Managed entries use `draft` for either value. The
-response contains `commit`, `imported`, and `skipped`. `skipped` counts
+eligible new challenges use `published`. Managed workloads need a verified
+release for the same commit, delivery mode, and provider. Plugin-scored
+challenges use `draft`. The response contains `commit`, `imported`,
+and `skipped`. `skipped` counts
 source IDs already present in that event. A missing linked source returns
 `404`. If the branch tip changed, `409` tells you to refresh the preview.
 Invalid declarations and blocked new entries return `422`.
