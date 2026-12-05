@@ -43,12 +43,12 @@ pub(crate) struct PublisherOptions {
 }
 
 #[derive(Debug, clap::Args)]
+#[command(
+    after_help = "Run kit config set-origin <url> to save the platform URL on this host before initializing an agent."
+)]
 pub(crate) struct InitOptions {
     /// New directory on the challenge host.
     directory: PathBuf,
-    /// Override the saved platform URL when initializing this agent.
-    #[arg(long)]
-    api_origin: Option<String>,
     #[arg(long)]
     event: Uuid,
     /// HTTPS or SSH Git remote configured for the event on the platform.
@@ -101,7 +101,7 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         builds.validate()?;
     }
     let connection = Connection {
-        api_origin: platform_origin(options.api_origin.as_deref(), None)?,
+        api_origin: platform_origin(None)?,
         event: options.event,
         agent_id: Uuid::new_v4(),
         branch: options.branch,

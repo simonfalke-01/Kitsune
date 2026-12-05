@@ -330,7 +330,8 @@ or scaffolding alone.
       Manage its service with `kit orchestrate up` and `down` on the challenge
       host or through SSH from the platform host.
 - [x] Reuse the platform URL saved during setup on either VPS. Save a user
-      default with `kit config set-origin` for workstations and new agents.
+      default in `kit.toml` with `kit config set-origin` for workstations and
+      new agents. Orchestration uses the saved URL for setup and runtime commands.
 - [x] Configure signed push delivery and protected answers through the CLI.
 - [ ] Implement the `kit orchestrate` command group to configure and verify
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,

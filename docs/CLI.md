@@ -93,12 +93,11 @@ their API tokens separately.
 api_origin = "https://ctf.example.org"
 ```
 
-`kit orchestrate init`, `instance`, `challenge`, and `pool` read the URL from
-the current initialized Kitsune directory first, then from the user config.
-Runtime commands also accept `--directory` to select another initialized
-directory. Agent initialization saves the resolved URL in the new directory
-for the resident service. Use `--api-origin` only when you want to override
-the saved URL for a command.
+`kit orchestrate init`, `agents`, `instance`, `challenge`, and `pool` read the
+URL from the current initialized Kitsune directory first, then from the user
+config. Use `--directory` with runtime commands to select a specific platform
+or challenge host directory. Agent initialization saves the resolved URL in
+the new directory, where the resident service reads it on every start.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.

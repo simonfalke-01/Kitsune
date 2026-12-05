@@ -78,6 +78,9 @@ enum Command {
         directory: PathBuf,
     },
     /// Work with managed challenge workloads.
+    #[command(
+        after_help = "Commands that connect to the API use the platform URL from the initialized directory or from kit config set-origin <url>."
+    )]
     Orchestrate {
         #[command(subcommand)]
         command: OrchestrateCommand,
@@ -115,6 +118,9 @@ enum Command {
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// Save the default platform URL for this user.
+    #[command(
+        long_about = "Save the default platform URL in ~/.config/kitsune/kit.toml, or in $XDG_CONFIG_HOME/kitsune/kit.toml when XDG_CONFIG_HOME is absolute."
+    )]
     SetOrigin {
         /// HTTPS origin of the Kitsune platform.
         origin: String,

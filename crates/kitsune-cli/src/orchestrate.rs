@@ -21,10 +21,7 @@ use uuid::Uuid;
 
 use crate::{config, instance, source};
 
-fn platform_origin(overridden: Option<&str>, directory: Option<&Path>) -> Result<String> {
-    if let Some(origin) = overridden {
-        return config::api_origin(origin);
-    }
+fn platform_origin(directory: Option<&Path>) -> Result<String> {
     let target = directory.unwrap_or_else(|| Path::new("."));
     if let Some(connection) = publisher::Connection::configured(target)? {
         return config::api_origin(&connection.api_origin);
@@ -42,9 +39,6 @@ struct EventTarget {
     /// Use the platform URL saved in a specific platform or challenge host directory.
     #[arg(long)]
     directory: Option<PathBuf>,
-    /// Override the saved platform URL for this command.
-    #[arg(long)]
-    api_origin: Option<String>,
     /// Kitsune event UUID.
     #[arg(long)]
     event: Uuid,
@@ -52,7 +46,7 @@ struct EventTarget {
 
 impl EventTarget {
     fn url(&self) -> Result<String> {
-        let origin = platform_origin(self.api_origin.as_deref(), self.directory.as_deref())?;
+        let origin = platform_origin(self.directory.as_deref())?;
         Ok(format!("{origin}/api/v1/events/{}", self.event))
     }
 }

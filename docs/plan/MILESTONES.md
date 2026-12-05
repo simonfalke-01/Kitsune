@@ -77,7 +77,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   or Nomad and configure runtime pools, player-facing routing, quotas, warm
   capacity, and the autoscaler. The command checks connections and reports
   health, capacity, and actionable errors. Run per-challenge commands from
-  either VPS using the platform URL saved by that host's setup. Reproduce the
+  either VPS using the platform URL saved by that host's setup. Use
+  `kit config set-origin` to store the URL in the user's `kit.toml` for
+  workstations and new challenge hosts. Reproduce the
   documented setup through the CLI for each provider and verify that demand
   scales within the configured limits. Kubernetes uses native workload
   manifests and Nomad uses native jobspecs on their own provider connections.

@@ -363,13 +363,10 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let publisher = Instance::new();
-    let init = |origin: Option<&str>| {
-        let mut entry = command();
-        entry.args(["orchestrate", "init"]).arg(&publisher.0);
-        if let Some(origin) = origin {
-            entry.args(["--api-origin", origin]);
-        }
-        entry
+    let init = || {
+        command()
+            .args(["orchestrate", "init"])
+            .arg(&publisher.0)
             .args([
                 "--event",
                 &event,
@@ -381,10 +378,9 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             .output()
             .unwrap()
     };
-    let missing = init(None);
+    let missing = init();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("kit config set-origin"));
-    assert!(!init(Some("http://kitsune.example.test")).status.success());
     assert!(!publisher.0.exists());
     let set_origin = |origin: &str| {
         command()
@@ -398,7 +394,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
         fs::read_to_string(config.join("kitsune/kit.toml")).unwrap(),
         format!("api_origin = \"{origin}\"\n")
     );
-    let initialized = init(None);
+    let initialized = init();
     assert!(
         initialized.status.success(),
         "{}",
@@ -406,7 +402,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     );
     assert!(!publisher.0.join("compose.yaml").exists());
     assert!(publisher.0.join("mirror.git").is_dir());
-    assert!(!init(None).status.success());
+    assert!(!init().status.success());
     assert!(set_origin("https://unused.example.test").status.success());
 
     let environment = instance.0.join(".env");
@@ -731,8 +727,8 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     }
     let mut entry = command();
     entry
-        .current_dir(&publisher.0)
-        .args(["orchestrate", "agents", "--event", &event]);
+        .args(["orchestrate", "agents", "--event", &event, "--directory"])
+        .arg(&publisher.0);
     let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
     assert_eq!(response["agents"][0]["availability"], "connected");
     api.join().unwrap();
