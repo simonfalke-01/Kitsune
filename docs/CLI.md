@@ -98,6 +98,8 @@ URL from the current initialized Kitsune directory first, then from the user
 config. Use `--directory` with runtime commands to select a specific platform
 or challenge host directory. Agent initialization saves the resolved URL in
 the new directory, where the resident service reads it on every start.
+`kit challenge release` and `kit challenge publication-jobs` use the same URL
+lookup, so you can inspect release history from either host or a workstation.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.

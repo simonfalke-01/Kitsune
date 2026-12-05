@@ -443,6 +443,16 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
                 "204 No Content",
                 String::new(),
             ),
+            (
+                format!("GET /api/v1/events/{event}/challenge-source/releases/relay HTTP/1.1"),
+                "200 OK",
+                r#"{"source_commit":"pinned"}"#.into(),
+            ),
+            (
+                format!("GET /api/v1/events/{event}/challenge-source/publication-jobs HTTP/1.1"),
+                "200 OK",
+                r#"{"jobs":[]}"#.into(),
+            ),
             (inventory.clone(), "200 OK", r#"{"instances":[]}"#.into()),
             (statistics.clone(), "200 OK", r#"{"pools":[]}"#.into()),
             (
@@ -578,6 +588,29 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             .args(flags);
         with_token(entry);
     }
+    let mut entry = command();
+    entry.current_dir(&publisher.0).args([
+        "challenge",
+        "release",
+        "--event",
+        &event,
+        "--challenge",
+        "relay",
+    ]);
+    let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(response["source_commit"], "pinned");
+    let mut entry = command();
+    entry
+        .args([
+            "challenge",
+            "publication-jobs",
+            "--event",
+            &event,
+            "--directory",
+        ])
+        .arg(&instance.0);
+    let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+    assert_eq!(response["jobs"], serde_json::json!([]));
     for directory in [&instance.0, &publisher.0] {
         for (action, field) in [("instances", "instances"), ("stats", "pools")] {
             let mut entry = command();

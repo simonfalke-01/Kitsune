@@ -187,7 +187,8 @@ kit challenge publish --directory ./publisher \
 kit orchestrate up --directory ./publisher
 ```
 
-Read the release from the platform host.
+Read the release from either host using its initialized directory. On a
+workstation, save the URL with `kit config set-origin` and omit `--directory`.
 
 ```sh
 kit challenge release --directory ./my-event --event "$event_id" \

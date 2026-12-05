@@ -511,15 +511,15 @@ async fn wait_for_shutdown() -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn recent(directory: &Path, event: Uuid) -> Result<()> {
-    let url = jobs_url(&instance::origin(directory)?, event);
+pub(crate) async fn recent(directory: Option<&Path>, event: Uuid) -> Result<()> {
+    let url = jobs_url(&platform_origin(directory)?, event);
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
         .get(url)
         .bearer_auth(token.expose_secret())
         .send()
         .await
-        .context("read publication jobs from the local Kitsune API")?;
+        .context("read publication jobs from the Kitsune API")?;
     print_release(response).await
 }
 

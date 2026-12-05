@@ -224,19 +224,21 @@ enum ChallengeCommand {
         #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..=300))]
         wait_seconds: u32,
     },
-    /// Read the current published workload. Pipe a scoped API token on stdin.
+    /// Read the current published workload from either host. Pipe a scoped API token on stdin.
     Release {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
+        /// Use the platform URL saved in this platform or challenge host directory.
+        #[arg(long)]
+        directory: Option<PathBuf>,
         #[arg(long)]
         event: Uuid,
         #[arg(long)]
         challenge: String,
     },
-    /// List recent automatic publication jobs. Pipe a scoped API token on stdin.
+    /// List recent automatic publication jobs from either host. Pipe a scoped API token on stdin.
     PublicationJobs {
-        #[arg(long, default_value = ".")]
-        directory: PathBuf,
+        /// Use the platform URL saved in this platform or challenge host directory.
+        #[arg(long)]
+        directory: Option<PathBuf>,
         #[arg(long)]
         event: Uuid,
     },
@@ -446,10 +448,10 @@ async fn main() -> Result<()> {
                 event,
                 challenge,
             } => {
-                orchestrate::current_release(&directory, event, &challenge).await?;
+                orchestrate::current_release(directory.as_deref(), event, &challenge).await?;
             }
             ChallengeCommand::PublicationJobs { directory, event } => {
-                orchestrate::publisher::recent(&directory, event).await?;
+                orchestrate::publisher::recent(directory.as_deref(), event).await?;
             }
             ChallengeCommand::Source { command } => match command {
                 SourceCommand::Link {

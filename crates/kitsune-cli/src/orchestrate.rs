@@ -101,15 +101,19 @@ pub(crate) async fn publish(
     print_release(response).await
 }
 
-pub(crate) async fn current_release(directory: &Path, event: Uuid, challenge: &str) -> Result<()> {
-    let url = release_url(&instance::origin(directory)?, event, challenge)?;
+pub(crate) async fn current_release(
+    directory: Option<&Path>,
+    event: Uuid,
+    challenge: &str,
+) -> Result<()> {
+    let url = release_url(&platform_origin(directory)?, event, challenge)?;
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
         .get(url)
         .bearer_auth(token.expose_secret())
         .send()
         .await
-        .context("read the published release from the local Kitsune API")?;
+        .context("read the published release from the Kitsune API")?;
     print_release(response).await
 }
 
