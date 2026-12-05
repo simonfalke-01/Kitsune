@@ -1,6 +1,8 @@
 //! Owner-authorized TCP forwarding to a pinned Compose gateway.
 
 mod browser;
+#[cfg(unix)]
+mod docker;
 
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -97,6 +99,8 @@ struct Gateway {
     directory: PathBuf,
     client: reqwest::Client,
     engine: ComposeEngine,
+    #[cfg(unix)]
+    docker: Option<docker::GatewayLookup>,
     connections: Arc<Semaphore>,
     shutdown: watch::Receiver<bool>,
 }
@@ -120,6 +124,12 @@ pub(super) async fn serve(
     let listener = TcpListener::bind(settings.listen)
         .await
         .context("bind the challenge relay listener")?;
+    #[cfg(unix)]
+    let docker = if matches!(engine, ComposeEngine::Docker) {
+        docker::GatewayLookup::discover().await
+    } else {
+        None
+    };
     let gateway = Arc::new(Gateway {
         api_origin: connection.api_origin.clone(),
         event: connection.event,
@@ -128,6 +138,8 @@ pub(super) async fn serve(
         directory: directory.into(),
         client,
         engine,
+        #[cfg(unix)]
+        docker,
         connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         shutdown: shutdown.clone(),
     });
@@ -235,18 +247,30 @@ impl Gateway {
             "invalid assigned relay destination"
         );
         let project = super::runtime::instance_project(instance);
-        let stack = PreviewStack {
-            directory: self.directory.join(&project),
-            project,
-            program: provider,
-        };
         let result: Result<_> = time::timeout(CONNECT_TIMEOUT, async {
-            let address = stack.endpoint(&target.service, target.port).await?;
+            let address = self.gateway_address(&project, target).await?;
             Ok(TcpStream::connect(address).await?)
         })
         .await
         .context("connect to the assigned challenge gateway")?;
         result
+    }
+
+    async fn gateway_address(
+        &self,
+        project: &str,
+        target: &AuthorizedService,
+    ) -> Result<SocketAddr> {
+        #[cfg(unix)]
+        if let Some(docker) = &self.docker {
+            return docker.address(project, &target.service, target.port).await;
+        }
+        let stack = PreviewStack {
+            directory: self.directory.join(project),
+            project: project.into(),
+            program: self.engine.provider().as_str(),
+        };
+        stack.endpoint(&target.service, target.port).await
     }
 
     async fn watch_access(&self, instance: Uuid, ticket: &str, browser: bool) {
