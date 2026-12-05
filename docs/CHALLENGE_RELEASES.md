@@ -152,9 +152,9 @@ declared service port and HTTP or TCP readiness rule, then removes the
 containers, network, and volumes. If cleanup fails, the CLI reports where
 it retained the preview files.
 
-In the multi-service example below, the CLI probes the challenge's Caddy
-container on its private address. The preview has its own Compose project
-and publishes no host ports.
+For a multi-service workload, the CLI probes the declared gateway on its
+private address. The preview has its own Compose project and publishes no
+host ports.
 
 ```mermaid
 flowchart TB
@@ -385,6 +385,32 @@ flowchart LR
     relay -->|"Check current ownership"| api
     relay -->|"Pinned service and port"| service["Private instance gateway"]
 ```
+
+### Check a multi-service workload
+
+Declare Caddy as the gateway, forwarding to the Next.js service by its
+Compose service name. Have the app connect to PostgreSQL and Redis by their
+Compose service names. Pin all four images by digest and give the two stores
+separate project-local named volumes. Enable Redis persistence if its state
+should survive a restart. Use an app readiness route that checks both stores
+and declare that path in `delivery.readiness` so Kitsune probes it through
+Caddy.
+
+Publish the release, then import it with publication enabled. Rehearse with
+two registered competitors and a pool that allows two active leases.
+
+1. Start both leases and open a separate `kit orchestrate instance connect`
+   session for each owner. Check that each session reaches its own app through
+   Caddy. Write a value through the first app and confirm that the second app
+   still sees its original PostgreSQL and Redis values.
+2. Use **Admin → Challenges → Instances** or `kit orchestrate challenge
+   instances` to confirm that both leases are ready. On the challenge host,
+   restart the test services with the existing project volumes attached.
+   Confirm that both stores retain the first lease's state after readiness
+   recovers.
+3. Stop the leases and check that the agent reports them stopped before you
+   start another. Stop removes the project's containers, network, and volumes.
+   A new lease starts with freshly initialized stores.
 
 ## Inspect and stop managed instances
 

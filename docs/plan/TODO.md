@@ -313,6 +313,9 @@ or scaffolding alone.
   - [x] Recheck running Compose gateways from the assigned challenge agent.
         Verify that relay access pauses on degraded health and returns on the
         same instance after recovery while preserving its capacity reservation.
+  - [x] Run the Caddy, Next.js, PostgreSQL, and Redis workload through managed
+        Docker Compose. Verify per-lease gateway access, isolated stores,
+        persistence through service restarts, and cleanup after stop.
 - [ ] Expose demand and capacity signals for Kubernetes HPA/KEDA and Nomad
       Autoscaler. Keep ownership, admission, and lifecycle decisions in Kitsune.
   - [x] Publish bounded per-pool recommendations through the private

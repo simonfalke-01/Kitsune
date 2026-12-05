@@ -127,12 +127,21 @@ Updated: 2026-12-05 (Asia/Singapore)
 - Interaction review: toast insertion is browser-verified at zero and
   intermediate frames with a 260 ms translate/opacity transition; rapid queue
   updates retain three visible toasts without runtime errors.
-- Next for challenge deployment: verify the multi-service acceptance workload
-  and complete browser routing. Runtime resource measurements, native provider
-  connections, autoscaler verification, and the cross-route accessibility audit
-  remain open.
+- Next for challenge deployment: complete direct browser routing and measure
+  runtime resource use under load. Native provider connections, native
+  autoscaler verification, and the cross-route accessibility audit remain open.
 
 ## Verified
+
+- Published a pinned Docker Compose release with Caddy, Next.js, PostgreSQL,
+  and Redis through the challenge agent's CLI. Two participants used the relay
+  to reach separate gateways with independent networks, databases, and caches.
+  Repeated starts reused the same lease and a participant without a lease
+  could not open one through the relay. Restarting the app and stores kept
+  each lease's data. Stopping removed each project's containers, network, and
+  volumes, and a replacement lease initialized empty stores. An idle Docker
+  sample measured about 129–131 MiB of memory across the four services per
+  stack on the rehearsal machine.
 
 - Authenticated challenge solve counts, paginated standings, and competitor
   placement come from the solve ledger. PostgreSQL tests cover ordering,
