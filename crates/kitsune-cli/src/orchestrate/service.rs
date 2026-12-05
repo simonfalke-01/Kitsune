@@ -135,7 +135,12 @@ pub(crate) fn bandwidth(options: &BandwidthOptions) -> Result<()> {
     Ok(())
 }
 
-fn run_remote(destination: &str, action: &str, directory: &Path, arguments: &[&str]) -> Result<()> {
+pub(super) fn run_remote(
+    destination: &str,
+    action: &str,
+    directory: &Path,
+    arguments: &[&str],
+) -> Result<()> {
     ensure!(
         !destination.is_empty()
             && !destination.starts_with('-')

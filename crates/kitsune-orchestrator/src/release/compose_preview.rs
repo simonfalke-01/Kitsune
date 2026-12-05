@@ -29,6 +29,7 @@ const SERVICE_FIELDS: &[&str] = &[
     "init",
     "stop_grace_period",
     "expose",
+    "secrets",
 ];
 
 #[derive(Deserialize, Serialize)]
@@ -46,6 +47,8 @@ pub struct ComposePreview {
     pub readiness: Readiness,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub browser: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
     pub workload: Value,
 }
 
@@ -84,13 +87,6 @@ impl ComposePreview {
                 "this preview command requires a Compose provider",
             ));
         }
-        if !runtime.secrets.is_empty() {
-            return Err(ReleaseError::at(
-                &source.manifest,
-                "delivery",
-                "use preview configuration without protected runtime secrets",
-            ));
-        }
         if images.len() != runtime.builds.len()
             || !runtime.builds.iter().all(|build| {
                 images
@@ -107,7 +103,7 @@ impl ComposePreview {
         let path = resolve(&source.manifest, "delivery.workload", &runtime.workload)?;
         let revision = GitRevision::open(repository, &release.commit)?;
         let (contents, _) = revision.read_text(&path, MAX_WORKLOAD_BYTES)?;
-        let workload = compile(&path, &contents, &runtime.service, images)?;
+        let workload = compile(&path, &contents, &runtime.service, images, &runtime.secrets)?;
         Ok(Self {
             source_commit: release.commit,
             challenge_id: challenge.into(),
@@ -121,6 +117,7 @@ impl ComposePreview {
             port: runtime.port,
             readiness: runtime.readiness.clone(),
             browser: runtime.browser,
+            secrets: runtime.secrets.clone(),
             workload,
         })
     }
@@ -138,6 +135,7 @@ fn compile(
     source: &str,
     gateway: &str,
     images: &BTreeMap<String, String>,
+    secret_names: &[String],
 ) -> Result<Value, ReleaseError> {
     let mut document: Map<String, Value> = manifest::decode(path, source)?;
     if document
@@ -175,6 +173,7 @@ fn compile(
         ));
     }
     let mut used_images = BTreeSet::new();
+    let mut mounted_secrets = BTreeSet::new();
     for (name, definition) in services.iter_mut() {
         if !identifier(name) {
             return Err(ReleaseError::at(
@@ -194,6 +193,9 @@ fn compile(
             service.insert("image".into(), json!(reference));
         }
         validate_service(path, &field, service, volumes)?;
+        if let Some(mounts) = service.get("secrets") {
+            validate_secrets(path, &field, mounts, secret_names, &mut mounted_secrets)?;
+        }
         for value in service.values_mut() {
             escape_interpolation(value);
         }
@@ -221,9 +223,53 @@ fn compile(
             "each build must be used as a service image",
         ));
     }
-    Ok(
-        json!({"services": services, "volumes": volumes, "networks": {"default": {"internal": true}}}),
-    )
+    if let Some(name) = secret_names
+        .iter()
+        .find(|name| !mounted_secrets.contains(*name))
+    {
+        return Err(ReleaseError::at(
+            path,
+            "services",
+            format!("mount the declared secret {name} in at least one service"),
+        ));
+    }
+    let mut workload = json!({
+        "services": services, "volumes": volumes, "networks": {"default": {"internal": true}}
+    });
+    if !secret_names.is_empty() {
+        workload["secrets"] = Value::Object(
+            secret_names
+                .iter()
+                .map(|name| (name.clone(), json!({"file": format!("./secrets/{name}")})))
+                .collect(),
+        );
+    }
+    Ok(workload)
+}
+
+fn validate_secrets(
+    path: &str,
+    service: &str,
+    mounts: &Value,
+    declared: &[String],
+    used: &mut BTreeSet<String>,
+) -> Result<(), ReleaseError> {
+    let error = || {
+        ReleaseError::at(
+            path,
+            &format!("{service}.secrets"),
+            "list unique secret names declared in delivery.secrets",
+        )
+    };
+    let mut names = BTreeSet::new();
+    for mount in mounts.as_array().ok_or_else(error)? {
+        let name = mount.as_str().ok_or_else(error)?;
+        if !declared.iter().any(|declared| declared == name) || !names.insert(name) {
+            return Err(error());
+        }
+        used.insert(name.to_owned());
+    }
+    Ok(())
 }
 
 fn validate_service(
@@ -330,7 +376,7 @@ mod tests {
     const IMAGE: &str = "example.test/service@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     fn compile(path: &str, source: &str, gateway: &str) -> Result<Value, ReleaseError> {
-        super::compile(path, source, gateway, &BTreeMap::new())
+        super::compile(path, source, gateway, &BTreeMap::new(), &[])
     }
 
     #[test]
@@ -353,14 +399,15 @@ mod tests {
     fn substitutes_only_used_digest_pinned_build_images() {
         let source = "services:\n  gateway:\n    image: built-gateway\n";
         let images = BTreeMap::from([("built-gateway".into(), IMAGE.into())]);
-        let workload = super::compile("compose.yml", source, "gateway", &images).unwrap();
+        let workload = super::compile("compose.yml", source, "gateway", &images, &[]).unwrap();
         assert_eq!(workload["services"]["gateway"]["image"], IMAGE);
         assert!(
             super::compile(
                 "compose.yml",
                 source,
                 "gateway",
-                &BTreeMap::from([("built-gateway".into(), "bad:latest".into())])
+                &BTreeMap::from([("built-gateway".into(), "bad:latest".into())]),
+                &[],
             )
             .is_err()
         );
@@ -369,7 +416,62 @@ mod tests {
                 "compose.yml",
                 &source.replace("built-gateway", IMAGE),
                 "gateway",
-                &images
+                &images,
+                &[],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn compiles_only_service_mounts_of_declared_secret_files() {
+        let source = format!(
+            "services:\n  gateway:\n    image: {IMAGE}\n    secrets: [WORKLOAD_KEY]\n  data:\n    image: {IMAGE}\n"
+        );
+        let declared = ["WORKLOAD_KEY".into()];
+        let artifact = super::compile(
+            "compose.yml",
+            &source,
+            "gateway",
+            &BTreeMap::new(),
+            &declared,
+        )
+        .unwrap();
+        assert_eq!(
+            artifact["secrets"]["WORKLOAD_KEY"]["file"],
+            "./secrets/WORKLOAD_KEY"
+        );
+        assert_eq!(
+            artifact["services"]["gateway"]["secrets"],
+            json!(["WORKLOAD_KEY"])
+        );
+        assert!(artifact["services"]["data"].get("secrets").is_none());
+        for mounts in [
+            "[]",
+            "[OTHER_KEY]",
+            "[WORKLOAD_KEY, WORKLOAD_KEY]",
+            "[{source: WORKLOAD_KEY, target: /var/run/key}]",
+        ] {
+            let invalid = source.replace("[WORKLOAD_KEY]", mounts);
+            assert!(
+                super::compile(
+                    "compose.yml",
+                    &invalid,
+                    "gateway",
+                    &BTreeMap::new(),
+                    &declared
+                )
+                .is_err()
+            );
+        }
+        let host_file = format!("{source}secrets: {{WORKLOAD_KEY: {{file: /var/run/key}}}}\n");
+        assert!(
+            super::compile(
+                "compose.yml",
+                &host_file,
+                "gateway",
+                &BTreeMap::new(),
+                &declared
             )
             .is_err()
         );

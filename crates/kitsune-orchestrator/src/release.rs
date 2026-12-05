@@ -467,6 +467,13 @@ fn validate_managed(
             "expected an HTTP path on the player-facing service",
         ));
     }
+    if runtime.secrets.len() > 32 {
+        return Err(ReleaseError::at(
+            path,
+            "delivery.secrets",
+            "declare at most 32 workload secrets",
+        ));
+    }
     let mut secret_names = BTreeSet::new();
     for (index, name) in runtime.secrets.iter().enumerate() {
         if !valid_secret_name(name) || !secret_names.insert(name) {
@@ -577,6 +584,12 @@ fn identifier(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         && !value.ends_with('-')
+}
+
+/// Check whether a name can be used as a challenge identifier.
+#[must_use]
+pub fn valid_challenge_id(value: &str) -> bool {
+    identifier(value)
 }
 
 /// Check whether a name can be used in a release secret reference.

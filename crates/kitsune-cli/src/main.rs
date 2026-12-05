@@ -150,6 +150,11 @@ enum OrchestrateCommand {
     Run(orchestrate::publisher::PublisherOptions),
     /// Read or set the challenge relay's bandwidth ceiling per direction and connection.
     Bandwidth(orchestrate::service::BandwidthOptions),
+    /// Manage protected preview and runtime values on the challenge host.
+    Secret {
+        #[command(subcommand)]
+        command: orchestrate::secrets::SecretCommand,
+    },
     /// Build committed challenge images on an isolated builder and publish their digests.
     Build(orchestrate::build::BuildOptions),
     /// Inspect challenge agents and their container engine status. Pipe an event token with instance_manage on stdin.
@@ -171,6 +176,9 @@ enum OrchestrateCommand {
     },
     /// Run and clean up a disposable Compose preview of a pinned challenge.
     Preview {
+        /// Select the publisher holding this challenge's preview secrets.
+        #[arg(long)]
+        directory: Option<PathBuf>,
         #[arg(long, default_value = ".")]
         repository: PathBuf,
         #[arg(long)]
@@ -367,6 +375,7 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
             OrchestrateCommand::Bandwidth(options) => orchestrate::service::bandwidth(&options)?,
+            OrchestrateCommand::Secret { command } => orchestrate::secrets::run(command)?,
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
             OrchestrateCommand::Agents(options) => {
                 orchestrate::runtime::agents::list(&options).await?;
@@ -379,6 +388,7 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Pool { command } => orchestrate::pools::run(command).await?,
             OrchestrateCommand::Preview {
+                directory,
                 repository,
                 commit,
                 challenge,
@@ -391,6 +401,7 @@ async fn main() -> Result<()> {
                     &challenge,
                     wait_seconds,
                     built_images.as_deref(),
+                    directory.as_deref(),
                 )
                 .await?;
             }

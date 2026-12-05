@@ -614,7 +614,16 @@ async fn preview_claim(
             return Ok(Outcome::PreviewFailed { lease: claim.lease });
         }
     };
-    let stack = PreviewStack::prepare(&definition, workspace)?;
+    let stack = match PreviewStack::prepare(&definition, workspace) {
+        Ok(stack) => stack,
+        Err(error) => {
+            eprintln!(
+                "Publication {} could not prepare its preview. {error:#}",
+                claim.id
+            );
+            return Ok(Outcome::PreviewFailed { lease: claim.lease });
+        }
+    };
     let result = tokio::select! {
         result = stack.verify(&definition, wait_seconds) => Some(result),
         _ = shutdown.wait_for(|requested| *requested) => None,
@@ -702,16 +711,23 @@ pub(super) async fn recover_previews(workspace: &Path) -> Result<()> {
         let Some(project) = name.to_str() else {
             continue;
         };
-        if !entry.file_type()?.is_dir()
-            || !project
-                .strip_prefix("kitsune-preview-")
-                .is_some_and(|suffix| {
-                    Uuid::parse_str(suffix).is_ok_and(|id| id.simple().to_string() == suffix)
-                })
-        {
+        if !entry.file_type()?.is_dir() {
             continue;
         }
+        let generated_name = |prefix| {
+            project.strip_prefix(prefix).is_some_and(|suffix| {
+                Uuid::parse_str(suffix).is_ok_and(|id| id.simple().to_string() == suffix)
+            })
+        };
         let directory = entry.path();
+        if generated_name(".compose-") {
+            fs::remove_dir_all(directory)
+                .context("remove an interrupted project staging directory")?;
+            continue;
+        }
+        if !generated_name("kitsune-preview-") {
+            continue;
+        }
         let program = match fs::read_to_string(directory.join("engine")) {
             Ok(engine) if engine == "docker" => "docker",
             Ok(engine) if engine == "podman" => "podman",

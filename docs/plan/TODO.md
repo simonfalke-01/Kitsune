@@ -346,6 +346,10 @@ or scaffolding alone.
       default in `kit.toml` with `kit config set-origin` for workstations and
       new agents. Orchestration uses the saved URL for setup and runtime commands.
 - [x] Configure signed push delivery and protected answers through the CLI.
+- [x] Configure separate Compose preview and runtime secret values with
+      `kit orchestrate secret`. Mount them only in declared services, keep
+      values out of published releases and log snapshots, and remove project
+      copies during cleanup.
 - [ ] Implement the `kit orchestrate` command group to configure and verify
       Kubernetes, Docker/Podman, and Nomad connections, runtime pools,
       player-facing routing, and runtime secret references without editing

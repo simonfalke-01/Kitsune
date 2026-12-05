@@ -6,6 +6,7 @@ pub(crate) mod pools;
 pub(crate) mod publisher;
 mod relay;
 pub(crate) mod runtime;
+pub(crate) mod secrets;
 pub(crate) mod service;
 
 use std::{
@@ -58,10 +59,22 @@ pub(crate) async fn preview(
     challenge: &str,
     seconds: u32,
     built_images: Option<&Path>,
+    directory: Option<&Path>,
 ) -> Result<()> {
     let images = build::read_receipt(built_images, commit, challenge)?;
     let definition = ComposePreview::load_with_images(repository, commit, challenge, &images)?;
-    run_preview(&definition, seconds, &std::env::temp_dir()).await?;
+    if let Some(directory) = directory {
+        let (directory, _) = publisher::Connection::read(directory)?;
+        let _lock = publisher::lock(&directory)?;
+        publisher::recover_previews(&directory).await?;
+        run_preview(&definition, seconds, &directory).await?;
+    } else {
+        ensure!(
+            definition.secrets.is_empty(),
+            "Use --directory to select the publisher holding this challenge's preview secrets."
+        );
+        run_preview(&definition, seconds, &std::env::temp_dir()).await?;
+    }
     println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
     Ok(())
 }
@@ -199,17 +212,24 @@ impl PreviewStack {
             _ => bail!("preview requires a Compose provider"),
         };
         let project = format!("kitsune-preview-{}", Uuid::new_v4().simple());
-        Self::prepare_project(root, project, program, &definition.workload)
+        Self::prepare_project(
+            root,
+            project,
+            program,
+            definition,
+            Some(secrets::Stage::Preview),
+        )
     }
 
     fn prepare_project(
         root: &Path,
         project: String,
         program: &'static str,
-        workload: &serde_json::Value,
+        definition: &ComposePreview,
+        stage: Option<secrets::Stage>,
     ) -> Result<Self> {
         let directory = root.join(&project);
-        let encoded = serde_json::to_vec(workload)?;
+        let encoded = serde_json::to_vec(&definition.workload)?;
         if directory.exists() {
             ensure!(
                 std::fs::read(directory.join("compose.json"))? == encoded
@@ -229,6 +249,14 @@ impl PreviewStack {
             std::fs::write(staging.join("compose.json"), encoded)?;
             std::fs::write(staging.join(".env"), "")?;
             std::fs::write(staging.join("engine"), program)?;
+            if let Some(stage) = stage {
+                secrets::Source {
+                    directory: root,
+                    definition,
+                    stage,
+                }
+                .snapshot(&staging)?;
+            }
             std::fs::rename(&staging, &directory)?;
             Ok(())
         })();

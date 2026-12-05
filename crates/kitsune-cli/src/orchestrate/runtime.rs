@@ -20,6 +20,7 @@ use crate::{instance, source};
 use super::{
     EventTarget, PreviewStack, checked_response, print_release,
     publisher::{Connection, PublisherOptions},
+    secrets,
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -324,7 +325,8 @@ async fn operate(
                 workspace,
                 project,
                 provider.as_str(),
-                &work.artifact.workload,
+                &work.artifact,
+                None,
             )?
         };
         stack.clean().await?;
@@ -349,7 +351,8 @@ async fn operate(
         workspace,
         project,
         provider.as_str(),
-        &work.artifact.workload,
+        &work.artifact,
+        Some(secrets::Stage::Runtime),
     )?;
     stack.verify(&work.artifact, wait_seconds).await?;
     Ok(Outcome::Ready)

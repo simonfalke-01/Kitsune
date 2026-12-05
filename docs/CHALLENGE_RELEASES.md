@@ -197,12 +197,12 @@ kit orchestrate preview --commit "$commit" --challenge relay
 
 Use image references with SHA-256 digests and project-local named volumes.
 Give the services disposable test data and explicit environment values.
-Preview currently accepts prebuilt images and has no access to production
-secret references. It rejects host mounts, published ports, external networks,
-and privileged containers. The CLI starts a fresh Compose project, checks the
-declared service port and HTTP or TCP readiness rule, then removes the
-containers, network, and volumes. If cleanup fails, the CLI reports where
-it retained the preview files.
+Preview uses pinned images and [its own secret values](#configure-compose-workload-secrets).
+It rejects host mounts, published ports, external networks, and privileged
+containers. The CLI starts a fresh Compose project, checks the declared
+service port and HTTP or TCP readiness rule, then removes the containers,
+network, and volumes. If cleanup fails, the CLI reports where it retained
+the preview files.
 
 For a multi-service workload, the CLI probes the declared gateway on its
 private address. The preview has its own Compose project and publishes no
@@ -223,6 +223,48 @@ flowchart TB
     end
     kit -->|"HTTP or TCP readiness check"| gateway
 ```
+
+## Configure Compose workload secrets
+
+Declare the names under `delivery.secrets` in `challenge.yml`. List each name
+under `secrets` on the Compose services that use it. Kitsune creates the
+top-level Compose secret definitions and mounts each file read-only at
+`/run/secrets/<NAME>` in those services. This service uses a declaration of
+`delivery.secrets: [RELAY_KEY]`.
+
+```yaml
+services:
+  gateway:
+    image: gateway
+    secrets: [RELAY_KEY]
+```
+
+Here `image: gateway` is the build key from `delivery.builds`. The service
+reads `/run/secrets/RELAY_KEY`. Choose a distinct test value for previews.
+Run these commands on the challenge host, or add `--ssh user@challenge-host`
+and pass its publisher path from the platform host.
+
+```sh
+kit orchestrate secret set --directory ./publisher --challenge relay \
+  --name RELAY_KEY --preview < "$test_value_file"
+kit orchestrate secret set --directory ./publisher --challenge relay \
+  --name RELAY_KEY < "$runtime_value_file"
+kit orchestrate secret list --directory ./publisher --challenge relay
+```
+
+Each value is a single nonblank UTF-8 line of up to 4,096 bytes. For a manual
+preview, stop the resident agent if it is using the publisher and pass
+`--directory ./publisher` to `kit orchestrate preview`. Manual and automatic
+publication use the same preview store. Each agent that runs the challenge
+needs its runtime values. The release stored by the API contains the
+references. The agent copies the values into the private Compose project
+and removes those copies when it cleans up the project. Before sending a
+log snapshot to Kitsune, the agent redacts exact matches of mounted values.
+
+Replace a value by running `set` again or remove it with `secret remove`.
+For previews, use `--preview` with either operation. Newly created projects
+use the updated store. Existing projects retain the values they started with
+until they stop, including warm standbys already provisioned.
 
 ## Publish a Compose workload
 
@@ -1118,7 +1160,7 @@ an HTTP or TCP readiness check. Docker and Podman use `compose.yml` or
 | `readiness`   | `{ type: tcp }` or `{ type: http, path: /health }`. The HTTP path begins with a single slash and excludes whitespace, backslashes, control characters, and fragments                                                                              |
 | `browser`     | Optional Boolean, defaults to `false`. Enable a dedicated per-instance browser hostname with `true` and HTTP readiness                                                                                                                            |
 | `builds`      | Each item has a unique lowercase `image` key, committed `context` directory, and `dockerfile` path relative to that context. `context: .` means the challenge directory                                                                           |
-| `secrets`     | Unique protected names using the same syntax as `verification.secret`                                                                                                                                                                             |
+| `secrets`     | Up to 32 unique protected names using the same syntax as `verification.secret`. Compose workloads mount each declared secret in at least one service                                                                                              |
 
 Use forward-slash paths up to 512 bytes. Avoid absolute paths, `.` or `..`
 segments, `.git`, backslashes, and colons. The build-context value `.` is an

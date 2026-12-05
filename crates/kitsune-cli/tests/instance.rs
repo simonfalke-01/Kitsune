@@ -308,7 +308,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let ssh = commands.0.join("ssh");
     fs::write(
         &ssh,
-        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
+        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*|*'agent@challenge.example.test kit orchestrate secret '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
     )
     .unwrap();
     let remote_kit = commands.0.join("kit");
@@ -439,6 +439,63 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     );
     assert!(bandwidth(&[]).starts_with("64 KiB/s"));
     assert!(bandwidth(&["--unlimited"]).starts_with("Unlimited bandwidth"));
+
+    let secret = |action: &str, arguments: &[&str], input: Option<&[u8]>| {
+        let mut command = command();
+        command
+            .args(["orchestrate", "secret", action, "--directory"])
+            .arg(&publisher.0)
+            .args(["--challenge", "relay"])
+            .args(arguments)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        if let Some(input) = input {
+            child.stdin.take().unwrap().write_all(input).unwrap();
+        }
+        let result = child.wait_with_output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    secret(
+        "set",
+        &["--name", "WORKLOAD_KEY"],
+        Some(b"private fixture\n"),
+    );
+    secret(
+        "set",
+        &[
+            "--ssh",
+            "agent@challenge.example.test",
+            "--preview",
+            "--name",
+            "WORKLOAD_KEY",
+        ],
+        Some(b"preview fixture\n"),
+    );
+    assert_eq!(secret("list", &[], None), "WORKLOAD_KEY\n");
+    assert_eq!(secret("list", &["--preview"], None), "WORKLOAD_KEY\n");
+    assert_eq!(
+        fs::read(
+            publisher
+                .0
+                .join("workload-secrets/relay/preview/WORKLOAD_KEY")
+        )
+        .unwrap(),
+        b"preview fixture"
+    );
+    secret("remove", &["--name", "WORKLOAD_KEY"], None);
+    assert!(secret("list", &[], None).is_empty());
+    assert_eq!(secret("list", &["--preview"], None), "WORKLOAD_KEY\n");
 
     let environment = instance.0.join(".env");
     let contents = fs::read_to_string(&environment).unwrap();

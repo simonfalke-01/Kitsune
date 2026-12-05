@@ -274,6 +274,14 @@ Updated: 2026-12-06 (Asia/Singapore)
   stayed paced. A 1 MiB HTTP upload finished in 32.04 s at 32 KiB/s.
   Stopping the lease closed the WebSocket and cut a 1 MiB HTTP response off
   after 128 KiB.
+- A checksummed CLI archive configured separate Compose preview and runtime
+  secrets. A non-root service read the assigned file. A running lease kept
+  its original value after a change and the next lease received the update.
+  The agent redacted the exact value in captured logs. A missing runtime
+  secret failed startup, released capacity, and removed the project files.
+  A signed push with a missing preview value recorded `preview_failed` and
+  kept the previous release. Restoring the preview value let the next signed
+  push publish a release containing only the secret references.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.
