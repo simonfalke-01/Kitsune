@@ -386,6 +386,7 @@ pub struct ReadinessResponse {
         submissions::score_history,
         profiles::competitor_profile,
         submissions::list_hints,
+        submissions::standings::list,
         submissions::unlock_hint,
         submissions::manual_review_queue,
         submissions::review_manual_submission,
@@ -506,6 +507,7 @@ pub struct ReadinessResponse {
         submissions::SubmissionResponse,
         submissions::ScoreboardRowResponse,
         submissions::ScoreboardResponse,
+        submissions::standings::StandingsResponse,
         submissions::ScoreHistoryPointResponse,
         submissions::ScoreHistorySeriesResponse,
         submissions::ScoreHistoryResponse,
@@ -980,6 +982,10 @@ pub fn router(state: AppState) -> Router {
             get(submissions::list_hints),
         )
         .route(
+            "/api/v1/events/{event_id}/challenges/{challenge_id}/solves",
+            get(submissions::standings::list),
+        )
+        .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/hints/{hint_id}/unlock",
             post(submissions::unlock_hint),
         )
@@ -1355,6 +1361,99 @@ mod tests {
         assert_eq!(saved["operator_limits"], limits);
         let reset = authorized_json_request(&app, "DELETE", &path, &admin, None).await;
         assert!(reset["operator_limits"].is_null());
+    }
+
+    #[sqlx::test(migrator = "MIGRATOR")]
+    async fn challenge_standings_follow_the_public_ledger(pool: PgPool) {
+        let app = router(test_state(pool.clone()));
+        let admin = setup_test_admin(
+            &app,
+            "Standings test",
+            "standings",
+            "First entrant",
+            "first@standings.test",
+        )
+        .await;
+        let event = create_test_event(&app, &admin, "Standings", "standings").await;
+        let event = event["id"].as_str().unwrap();
+        let event_id = event.parse::<Uuid>().unwrap();
+        let user_id = admin.user_id.parse::<Uuid>().unwrap();
+        let challenge = Uuid::new_v4();
+        sqlx::query("INSERT INTO challenges (id,event_id,name,description,category,kind,state,scoring,visibility,created_at,updated_at)
+            VALUES ($1,$2,'Challenge','','Testing','{\"type\":\"static_flag\"}','published','{\"kind\":\"static\",\"points\":10}',
+                '{\"division_ids\":[],\"prerequisites\":[]}',now(),now())")
+            .bind(challenge).bind(event_id).execute(&pool).await.unwrap();
+        let catalogue = format!("/api/v1/events/{event}/challenges");
+        let path = format!("{catalogue}/{challenge}/solves");
+        let read = |uri: String| {
+            let app = &app;
+            let admin = &admin;
+            async move { authorized_json_request(app, "GET", &uri, admin, None).await }
+        };
+        assert_eq!(read(catalogue.clone()).await[0]["solve_count"], 0);
+        assert_eq!(read(path.clone()).await["total_solves"], 0);
+        sqlx::query("INSERT INTO users (id,organization_id,email,email_normalized,display_name,created_at,updated_at)
+            SELECT gen_random_uuid(),organization_id,n || '@standings.test',n || '@standings.test','Entrant ' || n,now(),now()
+            FROM events CROSS JOIN generate_series(1,26) AS n WHERE events.id = $1")
+            .bind(event_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO score_entries(event_id,sequence,user_id,points,reason,occurred_at,hidden_by_freeze)
+            SELECT $1,row_number() OVER (ORDER BY u.email),u.id,10,$3,now(),u.id = $2
+            FROM users u JOIN events e ON e.organization_id = u.organization_id WHERE e.id = $1")
+            .bind(event_id).bind(user_id)
+            .bind(serde_json::json!({"solve":{"challenge_id":challenge}})).execute(&pool).await.unwrap();
+        let first = read(path.clone()).await;
+        assert_eq!(first["total_solves"], 27);
+        assert_eq!(first["entries"].as_array().unwrap().len(), 25);
+        assert_eq!(first["next_after"], 25);
+        assert_eq!(first["self_entry"]["rank"], 27);
+        let second = read(format!("{path}?after=25")).await;
+        assert_eq!(second["entries"][1]["is_self"], true);
+        assert_eq!(second["entries"][1]["rank"], 27);
+        assert!(second["next_after"].is_null());
+
+        sqlx::query(
+            "INSERT INTO score_entries(event_id,sequence,user_id,points,reason,occurred_at)
+            VALUES ($1,28,$2,-10,'{\"reversal\":{\"entry_sequence\":1}}',now())",
+        )
+        .bind(event_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE events SET scoreboard_frozen = true WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let frozen = read(path.clone()).await;
+        assert_eq!(frozen["total_solves"], 25);
+        assert_eq!(frozen["frozen"], true);
+        assert!(frozen["self_entry"].is_null());
+        assert_eq!(read(catalogue.clone()).await[0]["solve_count"], 25);
+        sqlx::query("UPDATE events SET scoreboard_hidden = true WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let hidden = read(path.clone()).await;
+        assert_eq!(hidden["hidden"], true);
+        assert!(hidden["total_solves"].is_null());
+        assert_eq!(hidden["entries"], serde_json::json!([]));
+        assert!(read(catalogue).await[0].get("solve_count").is_none());
+        sqlx::query("UPDATE challenges SET state = 'draft' WHERE id = $1")
+            .bind(challenge)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let request = Request::builder()
+            .uri(path)
+            .header(header::COOKIE, &admin.cookies)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

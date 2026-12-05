@@ -682,6 +682,14 @@
             "$ref": "#/components/schemas/ScoringInput",
             "description": "Scoring schema."
           },
+          "solve_count": {
+            "description": "Count of solves visible on the public board. Null when results are hidden or unauthorized.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "solved": {
             "description": "Whether the authenticated competitor has already solved it.",
             "type": "boolean"
@@ -4849,6 +4857,89 @@
           "maximum",
           "ready",
           "serving"
+        ],
+        "type": "object"
+      },
+      "StandingEntry": {
+        "properties": {
+          "competitor_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "competitor_name": {
+            "type": "string"
+          },
+          "first_solved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "is_self": {
+            "type": "boolean"
+          },
+          "rank": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "solved_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "competitor_id",
+          "competitor_name",
+          "solved_at",
+          "first_solved_at",
+          "is_self"
+        ],
+        "type": "object"
+      },
+      "StandingsResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/StandingEntry"
+            },
+            "type": "array"
+          },
+          "frozen": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "next_after": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "self_entry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StandingEntry",
+                "description": "The caller's visible placement, including when it is outside the returned page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_solves": {
+            "description": "Visible solve count. Null when the board is hidden.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "hidden",
+          "frozen",
+          "entries"
         ],
         "type": "object"
       },
@@ -11012,6 +11103,84 @@
         "summary": "Set the desired size of a shared challenge. Requires instance_manage.",
         "tags": [
           "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/solves": {
+      "get": {
+        "operationId": "list_challenge_solves",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rank from next_after in the preceding page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read one page of visible solves in score ledger order.",
+        "tags": [
+          "scoreboard"
         ]
       }
     },

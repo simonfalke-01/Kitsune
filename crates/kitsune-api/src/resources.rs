@@ -378,6 +378,9 @@ pub struct ChallengeResponse {
     /// Delivery of the current managed release. Omitted for unmanaged challenges.
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime_delivery: Option<ManagedDelivery>,
+    /// Count of solves visible on the public board. Null when results are hidden or unauthorized.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solve_count: Option<i64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -937,6 +940,7 @@ pub(crate) async fn list_challenges(
             event_id,
             manager,
             Utc::now(),
+            actor.can("scoreboard_read"),
         )
         .await
         .map_err(ApiError::from)?;
@@ -983,6 +987,7 @@ pub(crate) async fn visible_challenge_ids(
             event_id,
             manager,
             Utc::now(),
+            false,
         )
         .await
         .map_err(ApiError::from)?;
@@ -1296,6 +1301,7 @@ impl ChallengeResponse {
             position: row.position,
             survey: row.survey,
             solved,
+            solve_count: row.solve_count,
             runtime_delivery: match row.runtime_delivery.as_deref() {
                 Some("on_demand") => Some(ManagedDelivery::OnDemand),
                 Some("shared") => Some(ManagedDelivery::Shared),

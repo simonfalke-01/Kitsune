@@ -167,6 +167,8 @@ pub struct ChallengeRecord {
     pub survey: Value,
     /// Managed delivery of the current published release, if any.
     pub runtime_delivery: Option<String>,
+    /// Visible solves under the public scoreboard controls.
+    pub solve_count: Option<i64>,
 }
 
 /// Player context used to evaluate division and prerequisite visibility.
@@ -858,7 +860,7 @@ impl ResourceRepository {
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)
             RETURNING id,event_id,name,category,description,kind,state,scoring,
                       visibility,tags,max_attempts,writeups_enabled,position,survey,
-                      NULL::text AS runtime_delivery
+                      NULL::text AS runtime_delivery,NULL::bigint AS solve_count
             "#,
             challenge.id.0,
             challenge.event_id.0,
@@ -935,6 +937,7 @@ impl ResourceRepository {
         event_id: EventId,
         include_unpublished: bool,
         now: DateTime<Utc>,
+        include_solves: bool,
     ) -> DomainResult<Vec<ChallengeRecord>> {
         sqlx::query_as!(
             ChallengeRecord,
@@ -944,7 +947,12 @@ impl ResourceRepository {
                    c.position,c.survey,
                    CASE WHEN release.artifact->>'delivery' = 'on_demand' AND c.kind->>'type' = 'dynamic_instance'
                              AND c.kind->>'template' IS DISTINCT FROM g.source_id THEN NULL
-                        ELSE release.artifact->>'delivery' END AS runtime_delivery
+                        ELSE release.artifact->>'delivery' END AS runtime_delivery,
+                   CASE WHEN $5 AND NOT e.scoreboard_hidden THEN (
+                       SELECT count(*) FROM challenge_standing_entries se
+                       WHERE se.event_id = e.id AND se.challenge_id = c.id::text
+                         AND (NOT e.scoreboard_frozen OR NOT se.hidden_by_freeze)
+                   ) END AS solve_count
             FROM challenges c
             JOIN events e ON e.id = c.event_id
             LEFT JOIN challenge_git_imports g ON g.challenge_id = c.id AND g.event_id = e.id
@@ -965,6 +973,7 @@ impl ResourceRepository {
             organization_id.0,
             include_unpublished,
             now,
+            include_solves,
         )
         .fetch_all(&self.pool)
         .await

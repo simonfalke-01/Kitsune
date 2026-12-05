@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id,c.event_id,c.name,c.category,c.description,c.kind,c.state,\n                   c.scoring,c.visibility,c.tags,c.max_attempts,c.writeups_enabled,\n                   c.position,c.survey,\n                   CASE WHEN release.artifact->>'delivery' = 'on_demand' AND c.kind->>'type' = 'dynamic_instance'\n                             AND c.kind->>'template' IS DISTINCT FROM g.source_id THEN NULL\n                        ELSE release.artifact->>'delivery' END AS runtime_delivery\n            FROM challenges c\n            JOIN events e ON e.id = c.event_id\n            LEFT JOIN challenge_git_imports g ON g.challenge_id = c.id AND g.event_id = e.id\n            LEFT JOIN managed_challenge_releases release ON release.event_id = e.id\n               AND release.challenge_source_id = g.source_id\n               AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer\n                   WHERE newer.event_id = e.id AND newer.challenge_source_id = g.source_id\n                     AND newer.previous_id = release.id)\n            WHERE c.event_id = $1 AND e.organization_id = $2\n              AND ($3 OR (\n                c.state IN ('published','scheduled')\n                AND (c.visibility->>'visible_from' IS NULL OR (c.visibility->>'visible_from')::timestamptz <= $4)\n                AND (c.visibility->>'visible_until' IS NULL OR (c.visibility->>'visible_until')::timestamptz > $4)\n              ))\n            ORDER BY c.category,c.position,c.created_at\n            ",
+  "query": "\n            INSERT INTO challenges (\n                id,event_id,name,category,description,kind,state,scoring,visibility,\n                tags,max_attempts,writeups_enabled,position,created_by,created_at,\n                updated_at,survey\n            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)\n            RETURNING id,event_id,name,category,description,kind,state,scoring,\n                      visibility,tags,max_attempts,writeups_enabled,position,survey,\n                      NULL::text AS runtime_delivery,NULL::bigint AS solve_count\n            ",
   "describe": {
     "columns": [
       {
@@ -77,14 +77,31 @@
         "ordinal": 14,
         "name": "runtime_delivery",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 15,
+        "name": "solve_count",
+        "type_info": "Int8"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
         "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Jsonb",
+        "Jsonb",
+        "TextArray",
+        "Int4",
         "Bool",
-        "Timestamptz"
+        "Int4",
+        "Uuid",
+        "Timestamptz",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -102,8 +119,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "24b6c6ccb06bc0aa8a035d709d29bd46ee450743fbcf91021c8995870c3c84bf"
+  "hash": "2d0aa91d5f1b2dab7521e37cd28508a7e08b856286105fe47e06e5e3a3f25f23"
 }

@@ -1087,6 +1087,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/challenges/{challenge_id}/solves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one page of visible solves in score ledger order. */
+        get: operations["list_challenge_solves"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/challenges/{challenge_id}/submissions": {
         parameters: {
             query?: never;
@@ -2017,6 +2034,11 @@ export interface components {
             runtime_delivery?: components["schemas"]["ManagedDelivery"] | null;
             /** @description Scoring schema. */
             scoring: components["schemas"]["ScoringInput"];
+            /**
+             * Format: int64
+             * @description Count of solves visible on the public board. Null when results are hidden or unauthorized.
+             */
+            solve_count?: number | null;
             /** @description Whether the authenticated competitor has already solved it. */
             solved: boolean;
             /** @description Lifecycle. */
@@ -3662,6 +3684,31 @@ export interface components {
              * @description Release currently assigned to the player route.
              */
             serving_release_id?: string | null;
+        };
+        StandingEntry: {
+            /** Format: uuid */
+            competitor_id: string;
+            competitor_name: string;
+            /** Format: date-time */
+            first_solved_at: string;
+            is_self: boolean;
+            /** Format: int64 */
+            rank: number;
+            /** Format: date-time */
+            solved_at: string;
+        };
+        StandingsResponse: {
+            entries: components["schemas"]["StandingEntry"][];
+            frozen: boolean;
+            hidden: boolean;
+            /** Format: int64 */
+            next_after?: number | null;
+            self_entry?: components["schemas"]["StandingEntry"] | null;
+            /**
+             * Format: int64
+             * @description Visible solve count. Null when the board is hidden.
+             */
+            total_solves?: number | null;
         };
         /** @description Email-first, passwordless login input. */
         StartPasskeyLoginRequest: {
@@ -8224,6 +8271,55 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_challenge_solves: {
+        parameters: {
+            query?: {
+                /** @description Rank from next_after in the preceding page. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandingsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

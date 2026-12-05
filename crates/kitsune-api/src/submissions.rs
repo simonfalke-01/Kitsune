@@ -1,5 +1,7 @@
 //! Challenge submission and scoreboard HTTP resources.
 
+pub(crate) mod standings;
+
 use std::time::Duration;
 
 use axum::{

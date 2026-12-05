@@ -1,5 +1,8 @@
 //! Atomic challenge submissions and public scoreboard projections.
 
+mod standings;
+pub use standings::{ChallengeStandingEntry, ChallengeStandings};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
