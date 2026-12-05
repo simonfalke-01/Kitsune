@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::{config::api_origin, instance, source};
 
 use super::{
-    PreviewStack,
+    EventTarget, PreviewStack,
     build::{self, BuildSettings},
     checked_response, platform_origin, print_release, relay, runtime,
 };
@@ -545,15 +545,45 @@ async fn wait_for_shutdown() -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn recent(directory: Option<&Path>, event: Uuid) -> Result<()> {
-    let url = jobs_url(&platform_origin(directory)?, event);
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PublicationCommand {
+    /// List recent publication jobs. Pipe an event token with challenge_manage on stdin.
+    List(EventTarget),
+    /// Inspect a job by ID, including the failure or published release.
+    Status {
+        #[command(flatten)]
+        target: EventTarget,
+        #[arg(long)]
+        job: Uuid,
+    },
+    /// Requeue an eligible failure. Pipe an event token with challenge_manage and instance_manage on stdin.
+    Retry {
+        #[command(flatten)]
+        target: EventTarget,
+        #[arg(long)]
+        job: Uuid,
+    },
+}
+
+pub(crate) async fn publication(command: PublicationCommand) -> Result<()> {
+    let (target, suffix, method) = match command {
+        PublicationCommand::List(target) => (target, String::new(), reqwest::Method::GET),
+        PublicationCommand::Status { target, job } => {
+            (target, format!("/{job}"), reqwest::Method::GET)
+        }
+        PublicationCommand::Retry { target, job } => {
+            (target, format!("/{job}/retry"), reqwest::Method::POST)
+        }
+    };
+    let origin = platform_origin(target.directory.as_deref())?;
+    let url = format!("{}{suffix}", jobs_url(&origin, target.event));
     let token = source::secrets::read_secret()?;
     let response = instance::client()?
-        .get(url)
+        .request(method, url)
         .bearer_auth(token.expose_secret())
         .send()
         .await
-        .context("read publication jobs from the Kitsune API")?;
+        .context("reach the Kitsune publication API")?;
     print_release(response).await
 }
 

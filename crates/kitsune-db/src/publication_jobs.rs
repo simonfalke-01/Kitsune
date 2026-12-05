@@ -3,13 +3,15 @@
 use chrono::{DateTime, Utc};
 use kitsune_core::{
     DomainError, DomainResult,
+    events::{DomainEvent, EventEnvelope},
     identity::{EventId, OrganizationId, UserId},
 };
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Executor, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use crate::{
-    releases::{Publication, PublishRelease, append_release, require_event},
+    releases::{Publication, PublishRelease, append_release, current_release, require_event},
+    resources::persist_audit_event,
     unavailable,
 };
 
@@ -32,6 +34,7 @@ pub struct PublicationJob {
     pub challenge_source_id: String,
     pub source_commit: String,
     pub attempts: i32,
+    pub retry_of: Option<Uuid>,
     pub queued_at: DateTime<Utc>,
     pub claimed_until: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
@@ -81,19 +84,19 @@ impl<'a> PublicationJobs<'a> {
         .map_err(unavailable)?;
         let job = sqlx::query_as::<_, PublicationJob>(
             "WITH candidate AS (
-                SELECT job.id, sync.source_commit, sync.queued_at
+                SELECT job.id, sync.source_commit
                 FROM challenge_publication_jobs job JOIN challenge_git_syncs sync ON sync.id = job.sync_id
                 WHERE sync.event_id = $1 AND sync.repository_id = $2 AND sync.branch = $3
                   AND job.finished_at IS NULL
                   AND (job.claimed_until IS NULL OR job.claimed_until <= clock_timestamp())
-                ORDER BY sync.queued_at DESC, job.id LIMIT 1 FOR UPDATE OF job SKIP LOCKED
+                ORDER BY job.queued_at DESC, job.id LIMIT 1 FOR UPDATE OF job SKIP LOCKED
              )
              UPDATE challenge_publication_jobs job SET
                 attempts = attempts + 1, claim_token = $4, claimed_by = $5,
                 claimed_until = clock_timestamp() + interval '10 minutes'
              FROM candidate WHERE candidate.id = job.id
              RETURNING job.id, job.challenge_source_id, candidate.source_commit, job.attempts,
-                       candidate.queued_at, job.claimed_until, job.finished_at, job.release_id, job.failure",
+                       job.retry_of, job.queued_at, job.claimed_until, job.finished_at, job.release_id, job.failure",
         )
         .bind(publisher.event.0)
         .bind(repository_id)
@@ -116,9 +119,9 @@ impl<'a> PublicationJobs<'a> {
         require_event(&mut tx, organization, event).await?;
         let jobs = sqlx::query_as::<_, PublicationJob>(
             "SELECT job.id, job.challenge_source_id, sync.source_commit, job.attempts,
-                    sync.queued_at, job.claimed_until, job.finished_at, job.release_id, job.failure
+                    job.retry_of, job.queued_at, job.claimed_until, job.finished_at, job.release_id, job.failure
              FROM challenge_publication_jobs job JOIN challenge_git_syncs sync ON sync.id = job.sync_id
-             WHERE sync.event_id = $1 ORDER BY sync.queued_at DESC, job.id DESC LIMIT 30",
+             WHERE sync.event_id = $1 ORDER BY job.queued_at DESC, job.id DESC LIMIT 30",
         )
         .bind(event.0)
         .fetch_all(&mut *tx)
@@ -126,6 +129,103 @@ impl<'a> PublicationJobs<'a> {
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(jobs)
+    }
+
+    pub async fn get(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        id: Uuid,
+    ) -> DomainResult<PublicationJob> {
+        find_job(self.0, organization, event, id).await
+    }
+
+    /// Queue a fresh attempt for the current source without modifying the original job or release.
+    pub async fn retry(
+        &self,
+        publisher: Publisher,
+        original: Uuid,
+        repository_id: i64,
+        branch: &str,
+        tip: &str,
+    ) -> DomainResult<(PublicationJob, Option<EventEnvelope>)> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, publisher.organization, publisher.event).await?;
+        let job = find_job(&mut *tx, publisher.organization, publisher.event, original).await?;
+        if let Some(retry) = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM challenge_publication_jobs WHERE retry_of = $1",
+        )
+        .bind(original)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        {
+            let existing =
+                find_job(&mut *tx, publisher.organization, publisher.event, retry).await?;
+            tx.commit().await.map_err(unavailable)?;
+            return Ok((existing, None));
+        }
+        if !matches!(
+            job.failure.as_deref(),
+            Some("build_failed" | "preview_failed" | "publication_rejected" | "interrupted")
+        ) {
+            return Err(DomainError::Conflict(
+                "Only failed publication jobs can be retried. Inspect the job and the current Git revision."
+                    .into(),
+            ));
+        }
+        if current_release(&mut tx, publisher.event, &job.challenge_source_id)
+            .await?
+            .is_some_and(|release| release.source_commit == job.source_commit)
+        {
+            return Err(DomainError::Conflict(
+                "This revision has already been published.".into(),
+            ));
+        }
+        let retry = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO challenge_publication_jobs (id,sync_id,challenge_source_id,retry_of)
+             SELECT $6, parent.sync_id, parent.challenge_source_id, parent.id
+             FROM challenge_publication_jobs parent
+             JOIN challenge_git_syncs sync ON sync.id = parent.sync_id
+             WHERE parent.id = $1 AND sync.event_id = $2 AND sync.repository_id = $3
+               AND sync.branch = $4 AND sync.source_commit = $5
+             RETURNING id",
+        )
+        .bind(original)
+        .bind(publisher.event.0)
+        .bind(repository_id)
+        .bind(branch)
+        .bind(tip)
+        .bind(Uuid::now_v7())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| DomainError::Conflict(
+            "The job is no longer for the current mirrored release branch tip. Refresh the mirror and inspect the current publication."
+                .into(),
+        ))?;
+        let retry = find_job(&mut *tx, publisher.organization, publisher.event, retry).await?;
+        let change = EventEnvelope::new(
+            publisher.organization,
+            Some(publisher.event),
+            Some(publisher.user),
+            retry.id,
+            retry.queued_at,
+            DomainEvent::PublicationRetryQueued {
+                job_id: retry.id,
+                retry_of: original,
+            },
+        );
+        persist_audit_event(
+            &mut tx,
+            &change,
+            "challenge.publication.retry",
+            "challenge_publication_job",
+            &retry.id.to_string(),
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok((retry, Some(change)))
     }
 
     pub async fn leased(
@@ -204,6 +304,28 @@ impl<'a> PublicationJobs<'a> {
         tx.commit().await.map_err(unavailable)?;
         Ok(())
     }
+}
+
+async fn find_job<'e>(
+    connection: impl Executor<'e, Database = Postgres>,
+    organization: OrganizationId,
+    event: EventId,
+    id: Uuid,
+) -> DomainResult<PublicationJob> {
+    sqlx::query_as(
+        "SELECT job.id, job.challenge_source_id, sync.source_commit, job.attempts,
+                job.retry_of, job.queued_at, job.claimed_until, job.finished_at, job.release_id, job.failure
+         FROM challenge_publication_jobs job JOIN challenge_git_syncs sync ON sync.id = job.sync_id
+         JOIN events event ON event.id = sync.event_id
+         WHERE sync.event_id = $1 AND job.id = $2 AND event.organization_id = $3",
+    )
+    .bind(event.0)
+    .bind(id)
+    .bind(organization.0)
+    .fetch_optional(connection)
+    .await
+    .map_err(unavailable)?
+    .ok_or(DomainError::NotFound)
 }
 
 async fn leased_job(

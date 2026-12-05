@@ -282,6 +282,12 @@ Updated: 2026-12-06 (Asia/Singapore)
   A signed push with a missing preview value recorded `preview_failed` and
   kept the previous release. Restoring the preview value let the next signed
   push publish a release containing only the secret references.
+- A Docker recovery rehearsal retried the same failed Git revision with
+  `kit orchestrate publication retry` from both initialized directories.
+  Restoring the preview value let the agent publish the revision while the
+  original lease remained reachable on its pinned release. The API test
+  verifies permissions, stale revisions, and a single audited retry when two
+  requests arrive together.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

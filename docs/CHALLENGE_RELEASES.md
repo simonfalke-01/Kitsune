@@ -381,7 +381,8 @@ A signed push whose exact commit validates at the mirrored tip queues previews
 for the Compose challenges declared in that revision. The publisher checks
 readiness and cleans up each preview before Kitsune records the release.
 If the branch advances or a preview fails, the current release stays available.
-Push a corrected commit or use `kit challenge publish` to retry the current tip.
+Push a corrected commit when the source needs changes. For a failure you can
+fix on the host, retry the job from the CLI after applying the fix.
 
 Keep the same publisher directory and local runtime on restart so the agent can
 remove an interrupted preview. Once an abandoned claim expires, the API can
@@ -389,7 +390,7 @@ lease the job again. For a foreground run, use `kit orchestrate run`. Pass
 `--once` to process at most one job.
 
 ```sh
-kit challenge publication-jobs --directory ./my-event --event "$event_id" \
+kit orchestrate publication list --directory ./my-event --event "$event_id" \
   < "$operator_token_file"
 kit challenge release --directory ./my-event --event "$event_id" \
   --challenge relay < "$operator_token_file"
@@ -399,6 +400,27 @@ Job history includes the commit, challenge ID, attempts, and either the release
 ID or a failure reason. Match `source_commit` to the pushed commit and confirm
 that the job's `release_id` matches the ID returned by `kit challenge release`.
 
+### Retry a failed publication
+
+From either initialized directory, use the event UUID and the failed job ID
+from `kit orchestrate publication list`. Use an event token with
+`challenge_manage` and `instance_manage`.
+
+```sh
+kit orchestrate publication status --event "$event_id" --job "$failed_job" \
+  < "$operator_token_file"
+kit orchestrate publication retry --event "$event_id" --job "$failed_job" \
+  < "$operator_token_file"
+kit orchestrate publication status --event "$event_id" --job "$retry_job" \
+  < "$operator_token_file"
+```
+
+Use the ID returned by `retry` as `retry_job`. The new job points back to the
+failed job in `retry_of`. Repeating the command with the original ID returns
+the same retry. The running agent takes the retry through the normal build
+and preview checks. The job must match the configured repository and the
+mirrored release branch tip. Active player leases keep their pinned release.
+
 | Symptom                          | Check                                                                                                                                    |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub reports `401`             | Check the repository's numeric ID, the shared signing secret, and that `kit up` applied the webhook configuration                        |
@@ -406,9 +428,9 @@ that the job's `release_id` matches the ID returned by `kit challenge release`.
 | Validation cannot see the commit | Run `kit challenge source refresh`, check the remote credentials, and compare the reported commit from `kit challenge source check`      |
 | The publisher reports `403`      | Check the token's event restriction and its `challenge_manage` and `instance_manage` scopes                                              |
 | `preview_failed`                 | Read the publisher log, confirm the runtime can pull the pinned images, and reproduce the readiness check with `kit orchestrate preview` |
-| `build_failed`                   | Read the agent log. Check Buildx and the registry credentials under the agent account, then push a corrected commit or publish manually  |
+| `build_failed`                   | Check Buildx and registry credentials in the agent log. Fix the host problem and retry the job, or push a commit that corrects the build. |
 
-The API reference covers [job history, claims, and outcomes](API_ENDPOINTS.md).
+The API reference covers [job history, retries, claims, and outcomes](API_ENDPOINTS.md).
 
 ## Rehearse an on-demand instance
 

@@ -65,6 +65,8 @@ pub struct PublicationJobResponse {
     challenge: String,
     source_commit: String,
     attempts: i32,
+    /// Failed job this retry was created from.
+    retry_of: Option<Uuid>,
     queued_at: DateTime<Utc>,
     claimed_until: Option<DateTime<Utc>>,
     finished_at: Option<DateTime<Utc>>,
@@ -79,6 +81,7 @@ impl From<PublicationJob> for PublicationJobResponse {
             challenge: job.challenge_source_id,
             source_commit: job.source_commit,
             attempts: job.attempts,
+            retry_of: job.retry_of,
             queued_at: job.queued_at,
             claimed_until: job.claimed_until,
             finished_at: job.finished_at,
@@ -111,6 +114,81 @@ pub(crate) async fn recent(
         .recent(actor.session.account.organization_id, EventId(event))
         .await?;
     Ok(Json(jobs.into_iter().map(Into::into).collect()))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}",
+    operation_id = "publication_job_status",
+    tag = "challenges",
+    params(("event_id" = Uuid, Path), ("job" = Uuid, Path)),
+    responses(
+        (status = 200, body = PublicationJobResponse), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody)
+    )
+)]
+pub(crate) async fn status(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, job)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<PublicationJobResponse>> {
+    actor.require("challenge_manage")?;
+    let job = PublicationJobs::new(state.db.pool())
+        .get(actor.session.account.organization_id, EventId(event), job)
+        .await?;
+    Ok(Json(job.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}/retry",
+    operation_id = "retry_publication_job",
+    tag = "challenges",
+    params(("event_id" = Uuid, Path), ("job" = Uuid, Path)),
+    responses(
+        (status = 200, description = "Queued retry or previously queued retry", body = PublicationJobResponse),
+        (status = 401, body = ErrorBody), (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody), (status = 503, body = ErrorBody)
+    )
+)]
+pub(crate) async fn retry(
+    State(state): State<AppState>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path((event, original)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<PublicationJobResponse>> {
+    let publisher = authenticate(&actor, &headers, event)?;
+    let jobs = PublicationJobs::new(state.db.pool());
+    jobs.get(publisher.organization, publisher.event, original)
+        .await?;
+    let source = state.challenge_sync_sources.get(&event).ok_or_else(|| {
+        DomainError::Conflict(
+            "Set up signed push delivery for this event before retrying a job.".into(),
+        )
+    })?;
+    let lookup = source.tip.clone();
+    let tip = tokio::task::spawn_blocking(move || lookup())
+        .await
+        .map_err(|_| {
+            DomainError::Unavailable("Could not read the mirrored release branch.".into())
+        })??;
+    let (job, change) = jobs
+        .retry(
+            publisher,
+            original,
+            source.repository_id,
+            &source.branch,
+            &tip,
+        )
+        .await?;
+    if let Some(change) = change
+        && let Err(error) = state.event_bus.publish(change).await
+    {
+        tracing::warn!(%error, "retry queued; realtime update will be delivered from the outbox");
+    }
+    Ok(Json(job.into()))
 }
 
 #[utoipa::path(

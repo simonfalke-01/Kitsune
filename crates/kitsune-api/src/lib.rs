@@ -372,6 +372,8 @@ pub struct ReadinessResponse {
         challenge_source::publication::claim,
         challenge_source::publication::complete,
         challenge_source::publication::recent,
+        challenge_source::publication::status,
+        challenge_source::publication::retry,
         challenge_source::release::current_release,
         challenge_source::release::publish_release,
         challenge_source::sync::receive_push,
@@ -841,8 +843,13 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}",
-            axum::routing::put(challenge_source::publication::complete)
+            get(challenge_source::publication::status)
+                .put(challenge_source::publication::complete)
                 .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/challenge-source/publication-jobs/{job}/retry",
+            post(challenge_source::publication::retry),
         )
         .route(
             "/api/v1/events/{event_id}/challenges/{challenge_id}/instance",
@@ -2116,12 +2123,17 @@ mod tests {
         let event = event["id"].as_str().unwrap();
         let commit = "a".repeat(40);
         let previous = "b".repeat(40);
+        let mirrored_tip = Arc::new(std::sync::Mutex::new(commit.clone()));
         let state = state.with_challenge_sync_sources(BTreeMap::from([(
             event.parse().unwrap(),
             GitSyncSource {
                 repository_id: 123,
                 branch: "release".into(),
                 secret: SECRET.into(),
+                tip: Arc::new({
+                    let tip = Arc::clone(&mirrored_tip);
+                    move || Ok(tip.lock().unwrap().clone())
+                }),
                 validate: Arc::new({
                     let commit = commit.clone();
                     let previous = previous.clone();
@@ -2300,6 +2312,14 @@ mod tests {
         );
         let job = lease["id"].as_str().unwrap();
         let complete = format!("{jobs_path}/{job}");
+        let retry_path = format!("{complete}/retry");
+        assert_eq!(
+            request("POST", &retry_path, Body::empty())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
         let invalid = Body::from(
             serde_json::json!({
                 "outcome": "preview_failed", "lease": Uuid::new_v4(),
@@ -2332,6 +2352,69 @@ mod tests {
         assert_eq!(jobs[0]["failure"], "preview_failed");
         assert_eq!(jobs[0]["attempts"], 2);
         assert!(jobs[0]["release_id"].is_null());
+        assert_eq!(
+            authorized_json_request(&app, "GET", &complete, &admin, None).await,
+            jobs[0]
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post(&retry_path)
+                        .header(header::COOKIE, &admin.cookies)
+                        .body(Body::empty())
+                        .unwrap()
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post(&retry_path)
+                        .header(header::COOKIE, &player.cookies)
+                        .header("x-csrf-token", &player.csrf)
+                        .body(Body::empty())
+                        .unwrap()
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        *mirrored_tip.lock().unwrap() = "d".repeat(40);
+        assert_eq!(
+            request("POST", &retry_path, Body::empty())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        *mirrored_tip.lock().unwrap() = commit.clone();
+        let retry = || authorized_json_request(&app, "POST", &retry_path, &admin, None);
+        let (first_retry, duplicate_retry) = tokio::join!(retry(), retry());
+        assert_eq!(first_retry, duplicate_retry);
+        assert_eq!(first_retry["retry_of"], job);
+        assert_eq!(first_retry["source_commit"], commit);
+        assert_eq!(first_retry["attempts"], 0);
+        assert!(first_retry["failure"].is_null());
+        assert_eq!(
+            authorized_json_request(&app, "GET", &complete, &admin, None).await,
+            jobs[0]
+        );
+        let claimed_retry = authorized_json_request(&app, "POST", &claim_path, &admin, None).await;
+        assert_eq!(claimed_retry["id"], first_retry["id"]);
+        assert_eq!(claimed_retry["source_commit"], commit);
+        assert_ne!(claimed_retry["lease"], retried["lease"]);
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE event_id = $1 AND action = 'challenge.publication.retry'",
+        )
+        .bind(parsed)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audited, 1);
     }
 
     #[sqlx::test(migrator = "MIGRATOR")]

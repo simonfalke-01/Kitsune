@@ -507,6 +507,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     .unwrap();
     let challenge = Uuid::new_v4();
     let managed = Uuid::new_v4();
+    let failed_job = Uuid::new_v4();
     let api_event = event.clone();
     let reviewed = second.clone();
     let api = std::thread::spawn(move || {
@@ -544,7 +545,17 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
             (
                 format!("GET /api/v1/events/{event}/challenge-source/publication-jobs HTTP/1.1"),
                 "200 OK",
-                r#"{"jobs":[]}"#.into(),
+                "[]".into(),
+            ),
+            (
+                format!("GET /api/v1/events/{event}/challenge-source/publication-jobs/{failed_job} HTTP/1.1"),
+                "200 OK",
+                serde_json::json!({"id":failed_job,"failure":"preview_failed"}).to_string(),
+            ),
+            (
+                format!("POST /api/v1/events/{event}/challenge-source/publication-jobs/{failed_job}/retry HTTP/1.1"),
+                "200 OK",
+                serde_json::json!({"retry_of":failed_job,"attempts":0}).to_string(),
             ),
             (
                 format!("GET /api/v1/events/{event}/challenge-import HTTP/1.1"),
@@ -709,15 +720,43 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let mut entry = command();
     entry
         .args([
-            "challenge",
-            "publication-jobs",
+            "orchestrate",
+            "publication",
+            "list",
             "--event",
             &event,
             "--directory",
         ])
         .arg(&instance.0);
     let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
-    assert_eq!(response["jobs"], serde_json::json!([]));
+    assert_eq!(response, serde_json::json!([]));
+    for (operation, working_directory, field, value) in [
+        (
+            "status",
+            &instance.0,
+            "failure",
+            serde_json::json!("preview_failed"),
+        ),
+        (
+            "retry",
+            &publisher.0,
+            "retry_of",
+            serde_json::json!(failed_job),
+        ),
+    ] {
+        let mut entry = command();
+        entry.current_dir(working_directory).args([
+            "orchestrate",
+            "publication",
+            operation,
+            "--event",
+            &event,
+            "--job",
+            &failed_job.to_string(),
+        ]);
+        let response: serde_json::Value = serde_json::from_slice(&with_token(entry)).unwrap();
+        assert_eq!(response[field], value);
+    }
     let mut entry = command();
     entry
         .current_dir(&instance.0)

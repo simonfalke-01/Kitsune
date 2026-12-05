@@ -205,9 +205,12 @@ impl<'a> SyncRepository<'a> {
                 .map(|_| Uuid::now_v7())
                 .collect::<Vec<_>>();
             sqlx::query(
-                "INSERT INTO challenge_publication_jobs (id,sync_id,challenge_source_id)
-                 SELECT id, $1, challenge FROM unnest($2::uuid[], $3::text[]) AS pending(id,challenge)
-                 ON CONFLICT (sync_id,challenge_source_id) DO NOTHING",
+                "INSERT INTO challenge_publication_jobs (id,sync_id,challenge_source_id,queued_at)
+                 SELECT pending.id, sync.id, pending.challenge, sync.queued_at
+                 FROM challenge_git_syncs sync
+                 CROSS JOIN unnest($2::uuid[], $3::text[]) AS pending(id,challenge)
+                 WHERE sync.id = $1
+                 ON CONFLICT (sync_id,challenge_source_id) WHERE retry_of IS NULL DO NOTHING",
             )
             .bind(job)
             .bind(ids)

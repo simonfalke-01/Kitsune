@@ -36,6 +36,7 @@ pub struct GitSyncSource {
     pub branch: String,
     pub secret: SecretString,
     pub validate: GitSyncValidator,
+    pub tip: Arc<dyn Fn() -> DomainResult<String> + Send + Sync>,
 }
 
 #[derive(Deserialize, ToSchema)]

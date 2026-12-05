@@ -259,7 +259,8 @@ impl RealtimeAudience {
             DomainEvent::ChallengeChanged { .. } | DomainEvent::HintUnlocked { .. } => {
                 "challenge_read"
             }
-            DomainEvent::ManagedReleasePublished { .. } => "challenge_manage",
+            DomainEvent::ManagedReleasePublished { .. }
+            | DomainEvent::PublicationRetryQueued { .. } => "challenge_manage",
             DomainEvent::WriteupChanged { .. }
             | DomainEvent::SurveySubmitted { .. }
             | DomainEvent::SubmissionReceived { .. }

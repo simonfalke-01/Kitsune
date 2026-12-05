@@ -292,6 +292,9 @@ or scaffolding alone.
 - [x] Queue publication for the validated Compose release branch tip after a
       signed push. Resume abandoned jobs and remove orphaned preview resources
       when the host publisher restarts.
+- [x] Inspect and retry an eligible publication job with `kit orchestrate`
+      from either VPS. Verify that duplicate requests queue one retry and
+      preserve the old job and active leases.
 - [x] Build challenge images from committed Dockerfiles and contexts with an
       isolated builder, upload them, and report pullable OCI digests.
 - [x] Pass built image digests through Compose preview into the immutable

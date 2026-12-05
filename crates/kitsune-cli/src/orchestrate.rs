@@ -37,7 +37,7 @@ fn platform_origin(directory: Option<&Path>) -> Result<String> {
 }
 
 #[derive(Debug, clap::Args)]
-struct EventTarget {
+pub(crate) struct EventTarget {
     /// Use the platform URL saved in a specific platform or challenge host directory.
     #[arg(long)]
     directory: Option<PathBuf>,

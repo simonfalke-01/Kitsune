@@ -145,6 +145,8 @@ pub enum DomainEvent {
         release_id: Uuid,
         challenge_source_id: String,
     },
+    /// An operator queued another attempt for a failed managed publication.
+    PublicationRetryQueued { job_id: Uuid, retry_of: Uuid },
     /// A competitor revealed a hint and paid its one-time cost.
     HintUnlocked {
         challenge_id: ChallengeId,
@@ -264,6 +266,7 @@ impl DomainEvent {
             Self::EventRegistrationChanged { .. } => "event.registration.changed",
             Self::ChallengeChanged { .. } => "challenge.changed",
             Self::ManagedReleasePublished { .. } => "challenge.release.published",
+            Self::PublicationRetryQueued { .. } => "challenge.publication.retry_queued",
             Self::HintUnlocked { .. } => "challenge.hint.unlocked",
             Self::WriteupChanged { .. } => "challenge.writeup.changed",
             Self::SurveySubmitted { .. } => "challenge.survey.submitted",

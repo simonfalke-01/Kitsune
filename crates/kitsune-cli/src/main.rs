@@ -148,6 +148,11 @@ enum OrchestrateCommand {
     },
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
+    /// Inspect and retry signed-push publication jobs from either host.
+    Publication {
+        #[command(subcommand)]
+        command: orchestrate::publisher::PublicationCommand,
+    },
     /// Read or set the challenge relay's bandwidth ceiling per direction and connection.
     Bandwidth(orchestrate::service::BandwidthOptions),
     /// Manage protected preview and runtime values on the challenge host.
@@ -259,14 +264,6 @@ enum ChallengeCommand {
         #[arg(long)]
         challenge: String,
     },
-    /// List recent automatic publication jobs from either host. Pipe a scoped API token on stdin.
-    PublicationJobs {
-        /// Use the platform URL saved in this platform or challenge host directory.
-        #[arg(long)]
-        directory: Option<PathBuf>,
-        #[arg(long)]
-        event: Uuid,
-    },
     /// Validate the event and challenge declarations at an exact Git commit.
     Validate {
         /// Local Git checkout or bare repository.
@@ -374,6 +371,9 @@ async fn main() -> Result<()> {
                 orchestrate::publisher::doctor(&directory).await?;
             }
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Publication { command } => {
+                orchestrate::publisher::publication(command).await?;
+            }
             OrchestrateCommand::Bandwidth(options) => orchestrate::service::bandwidth(&options)?,
             OrchestrateCommand::Secret { command } => orchestrate::secrets::run(command)?,
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
@@ -487,9 +487,6 @@ async fn main() -> Result<()> {
                 challenge,
             } => {
                 orchestrate::current_release(directory.as_deref(), event, &challenge).await?;
-            }
-            ChallengeCommand::PublicationJobs { directory, event } => {
-                orchestrate::publisher::recent(directory.as_deref(), event).await?;
             }
             ChallengeCommand::Source { command } => match command {
                 SourceCommand::Link {

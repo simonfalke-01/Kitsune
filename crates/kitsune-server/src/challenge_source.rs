@@ -91,11 +91,13 @@ fn bind_webhook(
         secret.len() >= 32 && secret.len() <= 4096 && secret == secret.trim(),
         "set {key} to a webhook secret of 32 to 4096 bytes without surrounding whitespace"
     );
+    let validate_source = source.clone();
     Ok(GitSyncSource {
         repository_id,
         branch: source.branch.clone(),
         secret: secret.into(),
-        validate: Arc::new(move |commit, previous| source.validate_push(commit, previous)),
+        validate: Arc::new(move |commit, previous| validate_source.validate_push(commit, previous)),
+        tip: Arc::new(move || source.tip()),
     })
 }
 

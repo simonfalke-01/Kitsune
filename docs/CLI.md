@@ -57,7 +57,6 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit challenge import`                             | Preview the event's Git import or apply a reviewed commit. Pass `--publish` to make eligible entries visible. Reads a `challenge_manage` token from standard input |
 | `kit challenge publish`                            | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
 | `kit challenge release`                            | Read the current published workload receipt. Reads an API token from standard input                                                                   |
-| `kit challenge publication-jobs`                   | Read the most recent automatic publication jobs and their outcomes. Reads an API token from standard input                                            |
 | `kit challenge source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
 | `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
 | `kit orchestrate init --browser-origin <url>`      | Set the dedicated HTTPS base for wildcard browser connections. `--browser-listen` selects the loopback upstream                                      |
@@ -67,6 +66,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 | `kit orchestrate up`                               | Start and enable the resident challenge agent. Reads an API token on first start. Supports `--ssh` from the platform host                             |
 | `kit orchestrate down`                             | Stop and disable the agent while retaining its configuration. Supports `--ssh` from the platform host                                                 |
 | `kit orchestrate run`                              | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
+| `kit orchestrate publication list`, `status`, `retry` | Inspect publication jobs or requeue an eligible failure from either VPS. `status` and `retry` take `--job`. Reads a scoped API token from standard input |
 | `kit orchestrate agents --event <uuid>`            | List challenge agents, last check-ins, and engine availability. Reads an event token with `instance_manage` from standard input                        |
 | `kit orchestrate build`                            | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
 | `kit orchestrate instance start`, `status`, `stop` | Request, inspect, or stop your own on-demand lease through the platform API. Reads your event token from standard input                               |
@@ -97,13 +97,12 @@ their API tokens separately.
 api_origin = "https://ctf.example.org"
 ```
 
-`kit orchestrate init`, `agents`, `instance`, `challenge`, and `pool` read the
+`kit orchestrate init`, `agents`, `instance`, `challenge`, `publication`, and `pool` read the
 URL from the current initialized Kitsune directory first, then from the user
 config. Use `--directory` with runtime commands to select a specific platform
 or challenge host directory. Agent initialization saves the resolved URL in
 the new directory, where the resident service reads it on every start.
-`kit challenge import`, `kit challenge release`, and `kit challenge
-publication-jobs` use the same URL lookup.
+`kit challenge import` and `kit challenge release` use the same URL lookup.
 
 For example, validate the local `release` branch and check a linked event
 after refreshing its mirror.
