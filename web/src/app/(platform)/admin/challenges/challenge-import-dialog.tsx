@@ -24,6 +24,7 @@ type Preview = components['schemas']['GitChallengePreview'];
 const statuses = {
   new: { label: 'New', tone: 'accent' },
   imported: { label: 'Imported', tone: 'neutral' },
+  ready_to_publish: { label: 'Ready to publish', tone: 'success' },
   blocked: { label: 'Blocked', tone: 'warning' }
 } as const;
 
@@ -80,6 +81,14 @@ export function ChallengeImportDialog({
   const [publish, setPublish] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const pending = isOpen && source === null && error === null && isConfigured;
+  const newCount = source?.challenges.filter(({ status }) => status === 'new').length ?? 0;
+  const readyCount =
+    source?.challenges.filter(({ status }) => status === 'ready_to_publish').length ?? 0;
+  const onlyDrafts = newCount === 0 && readyCount > 0;
+  const blocked = source?.challenges.some(({ status }) => status === 'blocked') ?? false;
+  const files = source?.challenges.some(
+    ({ attachment_count, status }) => attachment_count > 0 && status === 'new'
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,7 +122,7 @@ export function ChallengeImportDialog({
     setRequest((value) => value + 1);
   }
 
-  async function importChallenges() {
+  async function applyPreview() {
     if (!source || !session?.csrf_token) return;
     setIsImporting(true);
     setError(null);
@@ -121,36 +130,42 @@ export function ChallengeImportDialog({
       const result = await api.POST('/api/v1/events/{event_id}/challenge-import', {
         params: { path: { event_id: eventId } },
         headers: { 'x-csrf-token': session.csrf_token },
-        body: { commit: source.commit, publish }
+        body: { commit: source.commit, publish: onlyDrafts || publish }
       });
       if (!result.data) {
         if (result.response.status === 409) setSource(null);
         setError(errorMessage(result.error, 'Challenges could not be imported.'));
         return;
       }
-      const { imported } = result.data;
+      const { imported, published_drafts: published } = result.data;
+      if (onlyDrafts && published === 0) {
+        setSource(null);
+        setError('No drafts were published. Refresh the preview to check the current release.');
+        return;
+      }
+      const changes = [];
+      if (imported > 0)
+        changes.push(`${imported} ${imported === 1 ? 'challenge' : 'challenges'} imported`);
+      if (published > 0)
+        changes.push(`${published} ${published === 1 ? 'draft' : 'drafts'} published`);
       showToast({
-        title:
-          imported === 0
-            ? 'Challenges already imported'
-            : `${imported} ${imported === 1 ? 'challenge' : 'challenges'} imported`,
+        title: changes.join(', ') || 'Challenges already imported',
         tone: 'success'
       });
       setIsOpen(false);
       await onImported();
     } catch {
-      setError('The import could not be confirmed. Refresh the Git preview and retry.');
+      setError('The update could not be confirmed. Refresh the Git preview and retry.');
     } finally {
       setIsImporting(false);
     }
   }
 
-  const newCount = source?.challenges.filter((challenge) => challenge.status === 'new').length ?? 0;
-  const blocked = source?.challenges.some((challenge) => challenge.status === 'blocked') ?? false;
-  const files =
-    source?.challenges.some(
-      (challenge) => challenge.attachment_count > 0 && challenge.status !== 'imported'
-    ) ?? false;
+  const action = onlyDrafts
+    ? `Publish ${readyCount} ${readyCount === 1 ? 'draft' : 'drafts'}`
+    : publish && readyCount > 0
+      ? 'Import and publish'
+      : `Import ${newCount} ${newCount === 1 ? 'challenge' : 'challenges'}`;
 
   return (
     <DialogTrigger
@@ -169,15 +184,15 @@ export function ChallengeImportDialog({
       <Button tone="secondary">Import from Git</Button>
       <Dialog
         actions={
-          source && newCount > 0 ? (
+          source && (newCount > 0 || onlyDrafts) ? (
             <Button
               isDisabled={blocked || !session?.csrf_token}
               isLoading={isImporting}
               onPress={() => {
-                void importChallenges();
+                void applyPreview();
               }}
             >
-              Import {newCount} {newCount === 1 ? 'challenge' : 'challenges'}
+              {action}
             </Button>
           ) : undefined
         }
@@ -253,7 +268,9 @@ export function ChallengeImportDialog({
               {newCount > 0 && !blocked ? (
                 <div className="grid gap-1">
                   <Checkbox isDisabled={isImporting} isSelected={publish} onChange={setPublish}>
-                    Publish eligible challenges on import
+                    {readyCount > 0
+                      ? 'Publish eligible challenges and ready drafts'
+                      : 'Publish eligible challenges on import'}
                   </Checkbox>
                   <p className="m-0 text-sm text-text-muted">
                     Managed workloads need a verified release for this commit. Plugin-scored

@@ -276,7 +276,9 @@ describe('ChallengeAdminView', () => {
         ]
       }
     });
-    mocks.post.mockResolvedValue({ data: { imported: 1, skipped: 0, commit } });
+    mocks.post.mockResolvedValue({
+      data: { imported: 1, published_drafts: 0, skipped: 0, commit }
+    });
     render(<ChallengeAdminView />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Import from Git' }));
@@ -287,6 +289,41 @@ describe('ChallengeAdminView', () => {
     expect(mocks.post).toHaveBeenCalledWith(
       '/api/v1/events/{event_id}/challenge-import',
       expect.objectContaining({ body: { commit, publish: false } })
+    );
+  });
+
+  it('publishes a ready draft when the preview contains no new challenges', async () => {
+    const commit = '1234567890abcdef1234567890abcdef12345678';
+    mocks.get.mockResolvedValue({
+      data: {
+        branch: 'release',
+        commit,
+        challenges: [
+          {
+            source_id: 'relay',
+            name: 'Relay station',
+            manifest: 'relay/challenge.yml',
+            status: 'ready_to_publish',
+            delivery: 'shared',
+            provider: 'docker',
+            attachment_count: 0
+          }
+        ]
+      }
+    });
+    mocks.post.mockResolvedValue({
+      data: { imported: 0, published_drafts: 1, skipped: 0, commit }
+    });
+    render(<ChallengeAdminView />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Git' }));
+    const publishButton = await screen.findByRole('button', { name: 'Publish 1 draft' });
+    expect(screen.getByText('Ready to publish')).toBeVisible();
+    fireEvent.click(publishButton);
+    await waitFor(() => expect(mocks.refreshChallenges).toHaveBeenCalledTimes(1));
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/events/{event_id}/challenge-import',
+      expect.objectContaining({ body: { commit, publish: true } })
     );
   });
 

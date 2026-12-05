@@ -133,7 +133,9 @@ Click **Import challenges** to add the new IDs as drafts. To make eligible
 challenges player-visible on their manifest schedule, select **Publish
 eligible challenges on import** before confirming. Managed workloads need a
 verified release for the commit being imported. Plugin-scored challenges
-stay drafts. Import preserves
-existing records, including drafts. To check the result, search the catalog
+stay drafts. After publishing a managed release, refresh the Git preview.
+Drafts from the same commit show **Ready to publish**. Choose **Publish
+drafts** when that is the only action, or enable publication when importing
+new entries in the same review. To check the result, search the catalog
 by name, category, or tag and filter by lifecycle state. Select a row to
 inspect its Markdown prompt or open **Player preview**.
