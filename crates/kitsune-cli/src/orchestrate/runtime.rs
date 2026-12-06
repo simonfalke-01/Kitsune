@@ -71,11 +71,11 @@ pub(crate) enum ChallengeCommand {
         #[arg(long, value_parser = clap::value_parser!(i16).range(1..=i64::from(MAX_SHARED_REPLICAS)))]
         count: i16,
     },
-    /// Stop a shared challenge or a specific private instance. Pipe an organizer token on stdin.
+    /// Stop a shared challenge, one shared replica, or a private instance. Pipe an organizer token on stdin.
     Stop {
         #[command(flatten)]
         target: InstanceTarget,
-        /// Private instance UUID. Omit to stop the challenge's shared stack.
+        /// Instance UUID. One stopped replica leaves the shared target active. Omit to stop the entire shared stack.
         #[arg(long)]
         instance: Option<Uuid>,
     },

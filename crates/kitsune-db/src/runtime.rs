@@ -613,7 +613,7 @@ impl<'a> RuntimeRepository<'a> {
         require_event(&mut tx, organization, event).await?;
         sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM instances WHERE id = $1 AND event_id = $2 AND challenge_id = $3
-             AND release_id IS NOT NULL AND NOT shared AND NOT runtime_warm",
+             AND release_id IS NOT NULL AND NOT runtime_warm",
         )
         .bind(id)
         .bind(event.0)

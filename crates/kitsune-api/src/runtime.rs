@@ -483,6 +483,7 @@ pub(crate) async fn statistics(
     Ok(Json(snapshot.into()))
 }
 
+/// Stop a private instance or one shared replica. A shared target is reapplied after cleanup.
 #[utoipa::path(
     delete, path = "/api/v1/events/{event_id}/challenges/{challenge_id}/instances/{instance_id}", tag = "challenges",
     params(("event_id" = Uuid, Path), ("challenge_id" = Uuid, Path), ("instance_id" = Uuid, Path)),

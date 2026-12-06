@@ -237,6 +237,12 @@ Updated: 2026-12-06 (Asia/Singapore)
   the web with the keyboard, and preserved the old route while a live pool
   cap prevented full replacement. Lowering the target and stopping the
   challenge removed the corresponding Docker projects.
+- A local Docker rehearsal stopped one of two serving replicas from the
+  archived CLI, then stopped another from the organizer web interface. In both
+  cases the stopped replica's ticket was revoked, the sibling's ticket and
+  container stayed usable, and the agent restored the target after cleanup.
+  The confirmation was checked with keyboard open, Escape, focus restoration,
+  and submit, with light and dark screenshots at 360px and 1440px.
 - A Docker rehearsal with a checksummed `kit` archive configured an unassigned
   standby from the CLI. The relay and scoring API accepted the assigned owner
   and rejected another participant. With a zero backlog limit, another

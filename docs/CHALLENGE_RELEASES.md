@@ -89,7 +89,7 @@ event-scoped tokens supplied on standard input.
 | A release stopped publishing | Use `publication list` and `publication status` under `kit orchestrate`. Fix the reported build or preview issue. Use `publication retry` if the failed commit is still at the release tip. | Match the successful job's `release_id` and `source_commit` to `release status`. Check an existing player connection. |
 | An agent stopped checking in | Use `kit orchestrate agents` to identify the host. Check its journal with `kit orchestrate logs`, then use `doctor` and `restart` on that host. | Look for `connected` in `agents` and reconnect to the original lease. |
 | The agent reports `engine_unreachable` | Use `kit orchestrate doctor` on the affected host. Restore the engine, then use `challenge instances` to check queued work. | Confirm the agent returns to `connected` and check that the original lease IDs are ready. |
-| A gateway reports `unhealthy` | Use `kit orchestrate challenge instances` to find the instance ID, then run `challenge logs`. After the gateway recovers, check `challenge stats`. | Check the same lease for readiness. A failed shared replica can be retried with `challenge start` after cleanup. |
+| A gateway reports `unhealthy` | Use `kit orchestrate challenge instances` to find the instance ID, then run `challenge logs`. For a shared replica that needs replacement, use `challenge stop --instance` with its ID. | Check `challenge stats` for recovery or for a replacement to become ready. |
 | A stopped instance reports `cleanup_failed` | Use `kit orchestrate logs` on the assigned challenge host and fix the reported cleanup error. The agent retries after a short delay. | Confirm the instance reaches its terminal state and the pool frees its slot. |
 | A pool is saturated | Use `kit orchestrate challenge stats` and `pool limits`. If the pool has spare host capacity, adjust `pool set` or change the shared target with `challenge replicas`. | Compare reserved slots and queue depth with the effective limits. A stopping workload keeps its slot through cleanup. |
 
@@ -959,6 +959,23 @@ Registered players who can see the live challenge can use
 `kit orchestrate instance connect` with their participant tokens. The agent
 cleans up when an organizer stops the challenge, the release retires, or
 the event ends.
+
+### Stop one shared replica
+
+In **Admin → Challenges → Instances**, select **Stop replica** on the affected
+row. From either VPS, list the replicas with `kit orchestrate challenge instances`
+and copy the affected instance's UUID. Use an event token with `instance_manage`.
+
+```sh
+kit orchestrate challenge stop --event "$event_id" --challenge "$challenge_id" \
+  --instance "$instance_id" < "$operator_token_file"
+```
+
+Kitsune revokes access to that replica and keeps ready siblings serving.
+The assigned agent deletes its containers and data before releasing its slot.
+While the challenge remains eligible for automatic startup, the scheduler
+uses the saved target and the latest release to replace missing capacity.
+Stopping the only ready replica interrupts the challenge until another is ready.
 
 ### Set the shared replica count
 

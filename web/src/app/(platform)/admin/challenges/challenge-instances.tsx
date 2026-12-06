@@ -144,28 +144,54 @@ function RuntimeStatistics({ statistics }: { statistics: Statistics }) {
   );
 }
 
+type StopAction =
+  { kind: 'instance' | 'replica'; id: string; owner: string } | { kind: 'stack' | 'pause' };
+
+const stopActions = {
+  instance: {
+    label: 'Stop instance',
+    cancel: 'Keep instance',
+    description:
+      'The owner loses access immediately. The challenge host removes the workload and its data.'
+  },
+  replica: {
+    label: 'Stop replica',
+    cancel: 'Keep replica',
+    description:
+      'Players lose access to this replica and its data is removed. Kitsune starts a replacement if needed to meet the target.'
+  },
+  stack: {
+    label: 'Stop shared stack',
+    cancel: 'Keep stack',
+    description:
+      'Players lose access immediately. The challenge host removes the shared workload and its data.'
+  },
+  pause: {
+    label: 'Pause shared startup',
+    cancel: 'Cancel',
+    description: 'The shared stack stays off until an organizer starts it.'
+  }
+};
+
 function StopInstance({
-  id,
-  owner,
+  action,
   target,
-  onStopped,
-  pauseOnly = false
+  onStopped
 }: {
-  id?: string;
-  owner: string;
+  action: StopAction;
   target: Target;
   onStopped: () => void;
-  pauseOnly?: boolean;
 }) {
   const { session } = useSession();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = id ? 'Stop instance' : pauseOnly ? 'Pause shared startup' : 'Stop shared stack';
+  const { label, cancel, description } = stopActions[action.kind];
+  const title = action.kind === 'replica' ? `Stop ${action.owner.toLowerCase()}` : label;
 
   async function stop() {
     if (!session?.csrf_token) {
-      setError('Your session has expired. Sign in again to stop this instance.');
+      setError('Your session has expired. Sign in again and retry.');
       return;
     }
     setPending(true);
@@ -175,18 +201,22 @@ function StopInstance({
         headers: { 'x-csrf-token': session.csrf_token },
         signal: AbortSignal.timeout(10000)
       };
-      const { response, error } = id
-        ? await api.DELETE(`${listPath}/{instance_id}`, {
-            ...options,
-            params: { path: { ...target, instance_id: id } }
-          })
-        : await api.DELETE(sharedPath, { ...options, params: { path: target } });
+      const { response, error } =
+        'id' in action
+          ? await api.DELETE(`${listPath}/{instance_id}`, {
+              ...options,
+              params: { path: { ...target, instance_id: action.id } }
+            })
+          : await api.DELETE(sharedPath, { ...options, params: { path: target } });
       if (!response.ok) {
-        setError(errorMessage(error, 'Could not stop the instance. Try again.'));
+        setError(errorMessage(error, 'The request failed. Refresh and try again.'));
         return;
       }
       setOpen(false);
-      showToast({ title: pauseOnly ? 'Shared startup paused' : 'Stop requested', tone: 'success' });
+      showToast({
+        title: action.kind === 'pause' ? 'Shared startup paused' : 'Stop requested',
+        tone: 'success'
+      });
       onStopped();
     } catch {
       setError('Could not confirm the stop request. Check your connection and try again.');
@@ -205,7 +235,7 @@ function StopInstance({
       }}
     >
       <Button
-        aria-label={id ? `Stop instance for ${owner}` : label}
+        aria-label={action.kind === 'instance' ? `${label} for ${action.owner}` : title}
         size="small"
         tone="quiet-danger"
       >
@@ -215,21 +245,15 @@ function StopInstance({
         actions={
           <>
             <Button autoFocus isDisabled={pending} slot="close" tone="quiet">
-              {pauseOnly ? 'Cancel' : id ? 'Keep instance' : 'Keep stack'}
+              {cancel}
             </Button>
             <Button isLoading={pending} onPress={() => void stop()} tone="danger">
               {label}
             </Button>
           </>
         }
-        description={
-          pauseOnly
-            ? 'The shared stack stays off until an organizer starts it.'
-            : id
-              ? 'The owner loses access immediately. The challenge host removes the workload and its data.'
-              : 'Players lose access immediately. The challenge host removes the shared workload and its data.'
-        }
-        title={`${label}?`}
+        description={description}
+        title={`${title}?`}
       >
         {error ? <Alert title={error} tone="danger" /> : null}
       </AlertDialog>
@@ -251,7 +275,7 @@ function InstanceRow({
     ? `Replica ${instance.shared_replica ?? 1}`
     : (instance.owner_name ?? (instance.team_id ? 'Unknown team' : 'Unknown player'));
   const canReadLogs = logStates.has(instance.state);
-  const canStop = !instance.shared && status?.canStop;
+  const canStop = status?.canStop;
   const agent = canReadLogs ? instance.agent : null;
   const agentWarning = agent ? agentWarnings[agent.availability] : null;
   const serving = instance.shared_serving && instance.state === 'ready';
@@ -320,7 +344,11 @@ function InstanceRow({
               <InstanceLogs owner={owner} target={{ ...target, instance_id: instance.id }} />
             ) : null}
             {canStop ? (
-              <StopInstance id={instance.id} onStopped={onStopped} owner={owner} target={target} />
+              <StopInstance
+                action={{ kind: instance.shared ? 'replica' : 'instance', id: instance.id, owner }}
+                onStopped={onStopped}
+                target={target}
+              />
             ) : null}
           </div>
         ) : null}
@@ -452,10 +480,10 @@ export function ChallengeInstances({
             </Button>
           ) : null}
           {sharedState && states[sharedState]?.canStop ? (
-            <StopInstance onStopped={afterStop} owner="Shared stack" target={target} />
+            <StopInstance action={{ kind: 'stack' }} onStopped={afterStop} target={target} />
           ) : null}
           {isShared && !sharedState && !statistics.shared_paused ? (
-            <StopInstance onStopped={afterStop} owner="Shared stack" pauseOnly target={target} />
+            <StopInstance action={{ kind: 'pause' }} onStopped={afterStop} target={target} />
           ) : null}
           <Button
             aria-label="Refresh instances"

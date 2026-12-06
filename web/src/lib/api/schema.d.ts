@@ -1044,6 +1044,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Stop a private instance or one shared replica. A shared target is reapplied after cleanup. */
         delete: operations["stop_managed"];
         options?: never;
         head?: never;

@@ -62,6 +62,8 @@ Caddyfile.
 - Recover through the CLI. Retry an eligible failed job, republish a verified
   revision, restart an agent, start or stop a challenge or instance, adjust
   replicas or pool limits, and verify readiness and cleanup after the change.
+  Stop an individual shared replica and verify that ready siblings continue
+  to serve while the scheduler restores the target.
   Give organizers the same per-challenge controls, statistics, and logs in
   the web interface. Keep role checks, audit history, lease ownership, and
   capacity limits in the platform API for both interfaces.

@@ -411,6 +411,8 @@ or scaffolding alone.
   - [x] Set a shared Compose challenge's replica target from both operator
         surfaces. Account for each replica in its pool, serve only ready
         replicas, and preserve the current release during staged cutover.
+  - [x] Stop an individual shared replica from both operator surfaces and
+        preserve its siblings and the release's desired replica count.
   - [x] Prefer ready shared replicas with fresh, successful engine reports
         for new connections. Count those replicas toward a release cutover
         and keep existing tickets pinned to their selected instance.

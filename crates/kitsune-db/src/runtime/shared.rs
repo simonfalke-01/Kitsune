@@ -691,6 +691,67 @@ mod tests {
         assert_eq!(stats.shared_replicas.unwrap().serving, 2);
         assert_eq!(stats.pools[0].reserved, 2);
         assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
+        // Stop one replica by its instance ID. The sibling stays routed during teardown.
+        let stop = || repo.stop_managed(org, event, challenge, operator, second.id);
+        let (one, two) = tokio::join!(stop(), stop());
+        assert_ne!(one.unwrap().is_some(), two.unwrap().is_some());
+        assert!(
+            repo.relay_target_for(player, Some(second.id))
+                .await
+                .is_err()
+        );
+        assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        let stats = repo.statistics(org, event, challenge).await.unwrap();
+        let replicas = stats.shared_replicas.unwrap();
+        assert_eq!((replicas.desired, replicas.serving), (2, 1));
+        assert_eq!(stats.pools[0].reserved, 2);
+        assert!(
+            repo.claim(agent, &["docker"], Uuid::new_v4(), false)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let cleanup = Uuid::new_v4();
+        assert_eq!(
+            repo.claim(east, &["docker"], cleanup, false)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            second.id
+        );
+        repo.complete(east, second.id, cleanup, RuntimeOutcome::Cleaned)
+            .await
+            .unwrap();
+        let retired = second;
+        let lease = Uuid::new_v4();
+        let second = repo
+            .claim(east, &["docker"], lease, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(second.id, retired.id);
+        repo.complete(
+            east,
+            second.id,
+            lease,
+            RuntimeOutcome::Ready {
+                connection: Some(&json!({"relay_origin":"https://relay.example.test"})),
+                flag: &SecretString::from("unused-fixture-value"),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            repo.statistics(org, event, challenge)
+                .await
+                .unwrap()
+                .shared_replicas
+                .unwrap()
+                .serving,
+            2
+        );
+        assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
         repo.heartbeat(east, "docker", None, false).await.unwrap();
         for _ in 0..8 {
             assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
