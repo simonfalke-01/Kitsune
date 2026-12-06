@@ -55,6 +55,7 @@ event-scoped tokens supplied on standard input.
 | An agent stopped checking in | Use `kit orchestrate agents` to identify the host. Check its journal with `kit orchestrate logs`, then use `doctor` and `restart` on that host. | Look for `connected` in `agents` and reconnect to the original lease. |
 | The agent reports `engine_unreachable` | Use `kit orchestrate doctor` on the affected host. Restore the engine, then use `challenge instances` to check queued work. | Confirm the agent returns to `connected` and check that the original lease IDs are ready. |
 | A gateway reports `unhealthy` | Use `kit orchestrate challenge instances` to find the instance ID, then run `challenge logs`. After the gateway recovers, check `challenge stats`. | Check the same lease for readiness. A failed shared replica can be retried with `challenge start` after cleanup. |
+| A stopped instance reports `cleanup_failed` | Use `kit orchestrate logs` on the assigned challenge host and fix the reported cleanup error. The agent retries after a short delay. | Confirm the instance reaches its terminal state and the pool frees its slot. |
 | A pool is saturated | Use `kit orchestrate challenge stats` and `pool limits`. If the pool has spare host capacity, adjust `pool set` or change the shared target with `challenge replicas`. | Compare reserved slots and queue depth with the effective limits. A stopping workload keeps its slot through cleanup. |
 
 ## Check a challenge pull request
@@ -692,7 +693,10 @@ Take the instance UUID from `instances[].id`. Pass `--before` with the
 succeeds, the platform denies new connections and flag submissions for that
 instance. The assigned challenge agent removes the workload and its data.
 The pool retains the capacity reservation until cleanup succeeds. Repeating
-the same stop request is safe.
+the same stop request is safe. When cleanup fails, inventory reports
+`cleanup_failed` for the stopping instance. Check the assigned agent's journal
+with `kit orchestrate logs`. The agent can retry after 15 seconds and uses the
+same workload assignment.
 
 The statistics response timestamps the database snapshot in `observed_at`.
 `pools[].accepts_requests` describes admission capacity under the current

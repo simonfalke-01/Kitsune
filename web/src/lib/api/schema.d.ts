@@ -2644,6 +2644,7 @@ export interface components {
             agent?: components["schemas"]["RuntimeAgentObservation"] | null;
             /** Format: date-time */
             expires_at?: string | null;
+            /** @description `cleanup_failed` means the assigned agent will retry teardown and the slot stays reserved. */
             failure?: string | null;
             /** Format: uuid */
             id: string;
@@ -3324,7 +3325,7 @@ export interface components {
             service: string;
         };
         /** @enum {string} */
-        Report: "ready" | "startup_failed" | "cleaned" | "interrupted";
+        Report: "ready" | "startup_failed" | "cleaned" | "cleanup_failed" | "interrupted";
         /** @description Organizer manual-verification decision. */
         ReviewManualSubmissionRequest: {
             /** @description Accept and score the submission when true; otherwise discard it. */

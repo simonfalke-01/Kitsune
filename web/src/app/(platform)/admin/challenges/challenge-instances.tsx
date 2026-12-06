@@ -256,7 +256,12 @@ function InstanceRow({
   const agentWarning = agent ? agentWarnings[agent.availability] : null;
   const serving = instance.shared_serving && instance.state === 'ready';
   const readyButUnconfirmed = agentWarning !== null && instance.state === 'ready';
-  const statusLabel = serving ? 'Serving' : (status?.label ?? 'Unknown');
+  const cleanupFailed = instance.failure === 'cleanup_failed';
+  const statusLabel = cleanupFailed
+    ? 'Cleanup failed'
+    : serving
+      ? 'Serving'
+      : (status?.label ?? 'Unknown');
 
   return (
     <li className="grid min-w-0 gap-2 py-3 ps-4">
@@ -290,6 +295,9 @@ function InstanceRow({
         ) : null}
       </dl>
       {agentWarning ? <StatusIndicator label={agentWarning} tone="warning" /> : null}
+      {cleanupFailed ? (
+        <p className="m-0 text-sm text-text-muted">The agent will retry. Check its journal.</p>
+      ) : null}
       {instance.state !== 'failed' && instance.failure === 'startup_failed' ? (
         <p className="m-0 text-sm text-danger-text">Startup failed</p>
       ) : null}

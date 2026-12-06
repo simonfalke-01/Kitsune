@@ -299,11 +299,11 @@ impl PreviewStack {
                 .status(),
         )
         .await
-        .context("Compose preview cleanup timed out")?
-        .with_context(|| format!("clean up {} Compose preview", self.program))?;
+        .context("Compose project cleanup timed out")?
+        .with_context(|| format!("clean up {} Compose project", self.program))?;
         ensure!(
             status.success(),
-            "Compose preview cleanup did not complete ({status})"
+            "Compose project cleanup did not complete ({status})"
         );
         Ok(())
     }
@@ -311,13 +311,13 @@ impl PreviewStack {
     async fn clean(&self) -> Result<()> {
         self.down().await.with_context(|| {
             format!(
-                "preview files retained at {} for cleanup",
+                "project files retained at {} for cleanup",
                 self.directory.display()
             )
         })?;
         tokio::fs::remove_dir_all(&self.directory)
             .await
-            .context("remove preview files")?;
+            .context("remove Compose project files")?;
         Ok(())
     }
 }

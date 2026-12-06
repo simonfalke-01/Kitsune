@@ -335,6 +335,8 @@ or scaffolding alone.
   - [x] Keep queued leases pending while the agent cannot reach its engine.
         Rehearse offline agents, engine outages, and unhealthy gateways from
         both CLI directories and verify recovery on the existing leases.
+  - [x] Report cleanup failures in the operator inventory and retry on the
+        assigned agent after a short delay. Keep the slot through cleanup.
   - [x] Run the Caddy, Next.js, PostgreSQL, and Redis workload through managed
         Docker Compose. Verify per-lease gateway access, isolated stores,
         persistence through service restarts, and cleanup after stop.

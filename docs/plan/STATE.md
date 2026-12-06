@@ -326,6 +326,13 @@ Updated: 2026-12-06 (Asia/Singapore)
   Scaling down during an engine outage keeps the reachable ready replica even
   when it started second. The retired replica retains its pool slot until the
   affected agent returns and completes cleanup.
+- A local Docker rehearsal with a checksummed CLI archive injected a Compose
+  teardown error while the agent and engine stayed connected. The CLI and
+  organizer inventory showed the failure while the container and its slot
+  stayed reserved. Once the error cleared, the same agent retried within 22
+  seconds, removed the project, and released the slot. Chromium verified
+  the inventory at 360px and 1440px in light and dark. PostgreSQL coverage
+  rejects cleanup reports from a different agent or a superseded claim.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

@@ -221,6 +221,7 @@ enum Outcome {
     Ready,
     StartupFailed,
     Cleaned,
+    CleanupFailed,
     Interrupted,
 }
 
@@ -297,9 +298,8 @@ pub(super) async fn run(
                 Outcome::StartupFailed
             }
             Err(error) => {
-                // Keep the work and its capacity reservation until cleanup succeeds.
                 eprintln!("Instance {} could not be cleaned up. {error:#}", work.id);
-                continue;
+                Outcome::CleanupFailed
             }
         };
         match client

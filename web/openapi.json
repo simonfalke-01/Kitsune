@@ -2201,6 +2201,7 @@
             ]
           },
           "failure": {
+            "description": "`cleanup_failed` means the assigned agent will retry teardown and the slot stays reserved.",
             "type": [
               "string",
               "null"
@@ -3847,6 +3848,7 @@
           "ready",
           "startup_failed",
           "cleaned",
+          "cleanup_failed",
           "interrupted"
         ],
         "type": "string"

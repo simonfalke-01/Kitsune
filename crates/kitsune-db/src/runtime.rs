@@ -175,6 +175,7 @@ pub enum RuntimeOutcome<'a> {
         flag: &'a SecretString,
     },
     Cleaned,
+    CleanupFailed,
     Failed,
     Interrupted,
 }
@@ -466,7 +467,8 @@ impl<'a> RuntimeRepository<'a> {
                     COALESCE(t.name,u.display_name) AS owner_name,i.shared,i.shared_replica,
                     COALESCE(route.release_id = i.release_id AND i.state = 'ready'
                         AND i.connection->>'relay_origin' IS NOT NULL AND i.expires_at > statement_timestamp(), false) AS shared_serving,
-                    i.state,i.runtime_failure AS failure,i.expires_at,i.runtime_agent_id AS agent_id,
+                    i.state,CASE WHEN i.runtime_cleanup_retry_at IS NOT NULL THEN 'cleanup_failed'
+                        ELSE i.runtime_failure END AS failure,i.expires_at,i.runtime_agent_id AS agent_id,
                     a.name AS agent_name,a.last_seen_at AS agent_last_seen_at,
                     a.provider_reachable AS agent_provider_reachable
              FROM instances i
@@ -663,7 +665,8 @@ impl<'a> RuntimeRepository<'a> {
                 SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
                 WHERE i.event_id = $1 AND i.orchestrator = ANY($2)
                   AND (i.runtime_claim_until IS NULL OR i.runtime_claim_until <= $4)
-                  AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3)
+                  AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3
+                        AND (i.runtime_cleanup_retry_at IS NULL OR i.runtime_cleanup_retry_at <= $4))
                     OR (i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
                         SELECT COALESCE((SELECT reserved FROM runtime_pool_occupancy usage
                           WHERE usage.event_id = i.event_id AND usage.pool_id = i.pool_id), 0)) < (
@@ -700,13 +703,22 @@ impl<'a> RuntimeRepository<'a> {
         let mut tx = self.0.begin().await.map_err(unavailable)?;
         require_event(&mut tx, agent.organization, agent.event).await?;
         let now = Utc::now();
-        if matches!(outcome, RuntimeOutcome::Interrupted) {
+        if matches!(
+            outcome,
+            RuntimeOutcome::Interrupted | RuntimeOutcome::CleanupFailed
+        ) {
+            let cleanup_failed = matches!(outcome, RuntimeOutcome::CleanupFailed);
             let instance = sqlx::query_as::<_, RuntimeInstance>(
-                "UPDATE instances SET runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
+                "UPDATE instances SET runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5,
+                        runtime_cleanup_retry_at = CASE WHEN $6 THEN $5 + interval '15 seconds'
+                            ELSE runtime_cleanup_retry_at END
                     WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
                       AND runtime_claim_until > $5 AND state IN ('provisioning','stopping')
-                    RETURNING id,challenge_id,release_id,pool_id,state,runtime_failure AS failure,connection,expires_at,shared",
-            ).bind(id).bind(agent.event.0).bind(agent.id).bind(token).bind(now)
+                      AND (NOT $6 OR state = 'stopping')
+                    RETURNING id,challenge_id,release_id,pool_id,state,
+                        CASE WHEN runtime_cleanup_retry_at IS NOT NULL THEN 'cleanup_failed' ELSE runtime_failure END AS failure,
+                        connection,expires_at,shared",
+            ).bind(id).bind(agent.event.0).bind(agent.id).bind(token).bind(now).bind(cleanup_failed)
                 .fetch_optional(&mut *tx).await.map_err(unavailable)?
                 .ok_or_else(|| DomainError::Conflict("The agent no longer owns this runtime operation.".into()))?;
             tx.commit().await.map_err(unavailable)?;
@@ -737,7 +749,9 @@ impl<'a> RuntimeRepository<'a> {
                 None,
                 Some("startup_failed"),
             ),
-            RuntimeOutcome::Interrupted => unreachable!("handled above"),
+            RuntimeOutcome::Interrupted | RuntimeOutcome::CleanupFailed => {
+                unreachable!("handled above")
+            }
         };
         let instance = sqlx::query_as::<_, RuntimeInstance>(
             "UPDATE instances SET state = CASE WHEN $7 = 'deleted' AND runtime_failure IS NOT NULL THEN 'failed' ELSE $7 END,
@@ -749,6 +763,7 @@ impl<'a> RuntimeRepository<'a> {
                  flag_rotated_at = CASE WHEN shared OR $9::bytea IS NULL THEN flag_rotated_at ELSE $5 END,
                  provider_id = CASE WHEN $7 = 'ready' THEN 'kitsune-instance-' || replace(id::text, '-', '') ELSE provider_id END,
                  runtime_failure = COALESCE($10, runtime_failure),
+                 runtime_cleanup_retry_at = NULL,
                  runtime_claim_token = NULL, runtime_claim_until = NULL, updated_at = $5
              WHERE id = $1 AND event_id = $2 AND runtime_agent_id = $3 AND runtime_claim_token = $4
                AND runtime_claim_until > $5 AND state = $6 AND ($7 <> 'ready' OR expires_at > $5)
@@ -1305,9 +1320,61 @@ mod tests {
             .unwrap();
         assert_eq!(work.id, one.id);
         assert_eq!(work.state, "stopping");
-        repo.complete(agent, work.id, cleanup, RuntimeOutcome::Cleaned)
+        assert!(
+            repo.complete(other_agent, work.id, cleanup, RuntimeOutcome::CleanupFailed)
+                .await
+                .is_err()
+        );
+        let failed_cleanup = repo
+            .complete(agent, work.id, cleanup, RuntimeOutcome::CleanupFailed)
             .await
             .unwrap();
+        assert_eq!(
+            failed_cleanup.instance.failure.as_deref(),
+            Some("cleanup_failed")
+        );
+        assert!(matches!(
+            repo.complete(agent, work.id, cleanup, RuntimeOutcome::Cleaned)
+                .await,
+            Err(DomainError::Conflict(_))
+        ));
+        let inventory = repo
+            .inventory(organization, event, challenge, None)
+            .await
+            .unwrap();
+        let row = inventory
+            .instances
+            .iter()
+            .find(|entry| entry.id == work.id)
+            .unwrap();
+        assert_eq!(row.failure.as_deref(), Some("cleanup_failed"));
+        assert_eq!(stats().await.unwrap().pools[0].reserved, 1);
+        assert!(
+            repo.claim(agent, &["docker"], Uuid::new_v4(), false)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        sqlx::query("UPDATE instances SET runtime_cleanup_retry_at = now() WHERE id = $1")
+            .bind(work.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let retry = Uuid::new_v4();
+        assert_eq!(
+            repo.claim(agent, &["docker"], retry, false)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            work.id
+        );
+        let completed = repo
+            .complete(agent, work.id, retry, RuntimeOutcome::Cleaned)
+            .await
+            .unwrap();
+        assert_eq!(completed.instance.state, "deleted");
+        assert!(completed.instance.failure.is_none());
         assert!(repo.current(player(teammate)).await.unwrap().is_none());
         let cleaned = stats().await.unwrap();
         assert_eq!(

@@ -62,6 +62,7 @@ pub struct ManagedInventoryEntry {
     /// This release owns the player route once the event is open.
     shared_serving: bool,
     state: String,
+    /// `cleanup_failed` means the assigned agent will retry teardown and the slot stays reserved.
     failure: Option<String>,
     expires_at: Option<DateTime<Utc>>,
     /// Assigned challenge host, including the last check-in. Null for unassigned requests.
@@ -302,6 +303,7 @@ enum Report {
     Ready,
     StartupFailed,
     Cleaned,
+    CleanupFailed,
     Interrupted,
 }
 
@@ -675,6 +677,7 @@ pub(crate) async fn complete(
         },
         Report::StartupFailed => RuntimeOutcome::Failed,
         Report::Cleaned => RuntimeOutcome::Cleaned,
+        Report::CleanupFailed => RuntimeOutcome::CleanupFailed,
         Report::Interrupted => RuntimeOutcome::Interrupted,
     };
     let mutation = RuntimeRepository::new(state.db.pool())
