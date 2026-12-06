@@ -1,6 +1,7 @@
 //! Local instance scaffolding and Compose lifecycle.
 
 pub(crate) mod metrics;
+pub(crate) mod profile;
 pub(crate) mod recovery;
 
 use std::{
@@ -89,7 +90,7 @@ pub(crate) struct LogsOptions {
 
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum PerformanceProfile {
+pub(crate) enum PerformanceProfile {
     #[default]
     Lean,
     Scale,
@@ -300,7 +301,7 @@ fn scaffold(
         ),
     ];
     if matches!(profile, PerformanceProfile::Scale) {
-        files.push(("compose.scale.yaml", SCALE_COMPOSE, 0o644));
+        files.push((profile::OVERLAY, SCALE_COMPOSE, 0o644));
     }
     let metrics_overlay = metrics_port.map(metrics::overlay);
     if let Some(overlay) = metrics_overlay.as_deref() {
@@ -436,7 +437,13 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
                 "KIT_INSTANCE_CONFIG_SHA",
                 hex::encode(Sha256::digest(configuration)),
             )
-            .args(["up", "--detach", "--wait", "--wait-timeout"])
+            .args([
+                "up",
+                "--detach",
+                "--remove-orphans",
+                "--wait",
+                "--wait-timeout",
+            ])
             .arg(wait_seconds.to_string()),
         "start",
     )
@@ -445,7 +452,11 @@ pub(crate) fn up(directory: &Path, wait_seconds: u32) -> Result<()> {
 pub(crate) fn down(directory: &Path) -> Result<()> {
     let directory = instance_directory(directory)?;
     let _lock = lock_configuration(&directory)?;
-    run_compose(compose(&directory).arg("stop"), "stop")
+    let mut command = compose(&directory);
+    if let Some(overlay) = profile::old_scale_overlay(&directory) {
+        command.args(["--file", overlay]);
+    }
+    run_compose(command.arg("stop"), "stop")
 }
 
 pub(crate) fn status(directory: &Path) -> Result<()> {
@@ -459,6 +470,9 @@ pub(crate) fn status(directory: &Path) -> Result<()> {
 pub(crate) fn logs(options: LogsOptions) -> Result<()> {
     let directory = instance_directory(&options.directory)?;
     let mut command = compose(&directory);
+    if let Some(overlay) = profile::old_scale_overlay(&directory) {
+        command.args(["--file", overlay]);
+    }
     command
         .args(["logs", "--tail"])
         .arg(options.tail.to_string());
@@ -483,8 +497,8 @@ fn compose(directory: &Path) -> Command {
         .args(["compose", "--project-directory"])
         .arg(directory)
         .args(["--file", "compose.yaml", "--env-file", ".env"]);
-    if directory.join("compose.scale.yaml").is_file() {
-        command.args(["--file", "compose.scale.yaml"]);
+    if directory.join(profile::OVERLAY).is_file() {
+        command.args(["--file", profile::OVERLAY]);
     }
     if directory.join(metrics::OVERLAY).is_file() {
         command.args(["--file", metrics::OVERLAY]);

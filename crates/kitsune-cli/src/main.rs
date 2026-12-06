@@ -54,6 +54,11 @@ enum Command {
     },
     /// Read logs from a Kitsune instance.
     Logs(instance::LogsOptions),
+    /// Read or change a local installation's performance profile.
+    Profile {
+        #[command(subcommand)]
+        command: instance::profile::Command,
+    },
     /// Configure the private Prometheus listener for a Kitsune instance.
     Metrics {
         #[command(subcommand)]
@@ -272,6 +277,7 @@ async fn main() -> Result<()> {
         Command::Down { directory } => instance::down(&directory)?,
         Command::Status { directory } => instance::status(&directory)?,
         Command::Logs(options) => instance::logs(options)?,
+        Command::Profile { command } => instance::profile::run(command)?,
         Command::Metrics { command } => instance::metrics::run(command)?,
         Command::Backup { directory, output } => instance::recovery::backup(&directory, &output)?,
         Command::Restore(options) => instance::recovery::restore(options)?,

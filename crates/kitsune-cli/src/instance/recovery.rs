@@ -82,7 +82,7 @@ pub(crate) fn backup(directory: &Path, output: &Path) -> Result<()> {
         kitsune_version: env!("CARGO_PKG_VERSION").into(),
         api_image: image("KIT_INSTANCE_API_IMAGE")?,
         web_image: image("KIT_INSTANCE_WEB_IMAGE")?,
-        profile: if directory.join("compose.scale.yaml").is_file() {
+        profile: if directory.join(super::profile::OVERLAY).is_file() {
             PerformanceProfile::Scale
         } else {
             PerformanceProfile::Lean

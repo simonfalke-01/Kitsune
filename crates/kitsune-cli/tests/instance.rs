@@ -89,6 +89,41 @@ fn init_writes_a_private_instance_and_preserves_existing_files() {
 }
 
 #[test]
+fn profile_can_be_changed_between_lean_and_scale() {
+    let instance = Instance::new();
+    assert!(instance.init("kitsune-api:0.1.0").status.success());
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_kit"))
+            .arg("profile")
+            .args(args)
+            .arg("--directory")
+            .arg(&instance.0)
+            .output()
+            .unwrap()
+    };
+    let status = || {
+        let output = run(&["status"]);
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let environment = fs::read(instance.0.join(".env")).unwrap();
+    assert_eq!(status(), "lean\n");
+    assert!(run(&["set", "scale"]).status.success());
+    let overlay = instance.0.join("compose.scale.yaml");
+    let original = fs::read(&overlay).unwrap();
+    assert_eq!(status(), "scale\n");
+    assert!(run(&["set", "scale"]).status.success());
+    assert_eq!(fs::read(&overlay).unwrap(), original);
+    assert!(run(&["set", "lean"]).status.success());
+    assert!(!overlay.exists());
+    assert_eq!(status(), "lean\n");
+    assert!(run(&["set", "lean"]).status.success());
+    assert!(run(&["set", "scale"]).status.success());
+    assert_eq!(fs::read(overlay).unwrap(), original);
+    assert_eq!(fs::read(instance.0.join(".env")).unwrap(), environment);
+}
+
+#[test]
 fn scripted_init_can_select_scale_without_prompting() {
     let instance = Instance::new();
     let output = Command::new(env!("CARGO_BIN_EXE_kit"))
