@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::{instance, source};
 
 use super::{
-    EventTarget, PreviewStack, checked_response, print_release,
+    EventTarget, PreviewStack, checked_response, print_json,
     publisher::{Connection, PublisherOptions},
     secrets,
 };
@@ -113,7 +113,7 @@ pub(crate) async fn instance(command: InstanceCommand) -> Result<()> {
         println!("null");
         return Ok(());
     }
-    print_release(response).await
+    print_json(response).await
 }
 
 impl InstanceTarget {
@@ -173,7 +173,7 @@ pub(crate) async fn challenge(command: ChallengeCommand) -> Result<()> {
         println!("Stop requested");
         return Ok(());
     }
-    print_release(response).await
+    print_json(response).await
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, Deserialize, Serialize)]

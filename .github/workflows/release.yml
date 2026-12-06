@@ -122,9 +122,15 @@ jobs:
             --organization-name 'Release Smoke' --organization-slug release-smoke \
             --display-name 'Release Owner' --email release-owner@example.invalid < release-owner.password
           ./kit admin token create --directory release-smoke --organization release-smoke \
-            --email release-owner@example.invalid --name 'Release smoke' --scope event_read \
+            --email release-owner@example.invalid --name 'Release smoke' --scope event_read --scope event_manage \
             --expires-in-days 1 --output release-smoke.token < release-owner.password
           test "$(stat -c '%a' release-smoke.token)" = 600
+          event_id=$(./kit orchestrate event create --directory release-smoke --name 'Release rehearsal' \
+            --slug release-rehearsal < release-smoke.token | jq -er '.id')
+          ./kit orchestrate event list --directory release-smoke < release-smoke.token \
+            | jq -e --arg id "$event_id" 'any(.[]; .id == $id and .state == "draft")'
+          ./kit orchestrate event state --directory release-smoke --event "$event_id" \
+            --state live < release-smoke.token | jq -e '.state == "live"'
           token_id=$(./kit admin token list --directory release-smoke --organization release-smoke \
             --email release-owner@example.invalid < release-owner.password | jq -er '.[0].id')
           ./kit admin token revoke --directory release-smoke --organization release-smoke \

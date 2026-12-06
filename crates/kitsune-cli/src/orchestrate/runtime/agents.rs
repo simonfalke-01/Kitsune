@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{instance, source};
 
-use super::{ComposeEngine, Connection, EventTarget, checked_response, print_release};
+use super::{ComposeEngine, Connection, EventTarget, checked_response, print_json};
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct AgentList {
@@ -31,7 +31,7 @@ pub(crate) async fn list(options: &AgentList) -> Result<()> {
     if let Some(before) = options.before {
         request = request.query(&[("before", before)]);
     }
-    print_release(request.send().await.context("reach the event agents API")?).await
+    print_json(request.send().await.context("reach the event agents API")?).await
 }
 
 pub(crate) fn name(input: &str) -> Result<String> {

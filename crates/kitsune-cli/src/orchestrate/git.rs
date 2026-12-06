@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{instance, source};
 
 use super::{
-    EventTarget, build, platform_origin, print_release, publisher, run_preview, service::run_remote,
+    EventTarget, build, platform_origin, print_json, publisher, run_preview, service::run_remote,
 };
 
 #[derive(Debug, clap::Args)]
@@ -270,7 +270,7 @@ async fn publish(
         .bearer_auth(token.expose_secret())
         .json(&serde_json::json!({"source_commit": artifact.source_commit, "artifact_sha256": digest, "built_images": images}))
         .send().await.context("submit the previewed release to the Kitsune API")?;
-    print_release(response).await
+    print_json(response).await
 }
 
 async fn current_release(directory: Option<&Path>, event: Uuid, challenge: &str) -> Result<()> {
@@ -282,7 +282,7 @@ async fn current_release(directory: Option<&Path>, event: Uuid, challenge: &str)
         .send()
         .await
         .context("read the published release from the Kitsune API")?;
-    print_release(response).await
+    print_json(response).await
 }
 
 pub(crate) async fn import(options: ImportOptions) -> Result<()> {
@@ -300,7 +300,7 @@ pub(crate) async fn import(options: ImportOptions) -> Result<()> {
         .send()
         .await
         .context("reach the Kitsune Git import API")?;
-    print_release(response).await
+    print_json(response).await
 }
 
 fn release_url(origin: &str, event: Uuid, challenge: &str) -> Result<reqwest::Url> {

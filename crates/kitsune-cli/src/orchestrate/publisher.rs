@@ -21,7 +21,7 @@ use crate::{config::api_origin, instance, source};
 use super::{
     EventTarget, PreviewStack,
     build::{self, BuildSettings},
-    checked_response, platform_origin, print_release, relay, runtime,
+    checked_response, platform_origin, print_json, relay, runtime,
     service::{run_ssh, shell_words},
 };
 
@@ -728,7 +728,7 @@ pub(crate) async fn publication(command: PublicationCommand) -> Result<()> {
         .send()
         .await
         .context("reach the Kitsune publication API")?;
-    print_release(response).await
+    print_json(response).await
 }
 
 fn jobs_url(origin: &str, event: Uuid) -> String {
@@ -865,7 +865,7 @@ async fn report_outcome(
             checked_response(response).await?;
             Ok(())
         }
-        _ => print_release(response).await,
+        _ => print_json(response).await,
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod bandwidth;
 pub(crate) mod build;
+pub(crate) mod event;
 pub(crate) mod git;
 pub(crate) mod pools;
 pub(crate) mod publisher;
@@ -79,9 +80,9 @@ pub(crate) async fn preview(
     Ok(())
 }
 
-async fn print_release(response: reqwest::Response) -> Result<()> {
+async fn print_json(response: reqwest::Response) -> Result<()> {
     let response = checked_response(response).await?;
-    let result: serde_json::Value = response.json().await.context("read the release response")?;
+    let result: serde_json::Value = response.json().await.context("read the Kitsune response")?;
     println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())
 }

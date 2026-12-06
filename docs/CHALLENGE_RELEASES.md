@@ -2,7 +2,8 @@
 
 ## Set up challenge delivery
 
-Start Kitsune and create the destination event. Put the challenge definitions
+Start Kitsune and [create the destination event with `kit`](#create-the-event-and-agent-token).
+Put the challenge definitions
 in a Git repository you control and pick a release branch. Use the same
 repository and branch for local validation, the server's Git source, and
 GitHub push delivery.
@@ -20,9 +21,9 @@ GitHub push delivery.
    under **Admin → Challenges → Git validation**.
 5. For a Compose workload, [run a publisher](#publish-compose-workloads-from-pushes)
    or [publish the mirrored release branch on demand](#publish-a-compose-workload).
-6. Open **Admin → Challenges → Import from Git** and check the displayed
-   commit. Import the new records as drafts, or choose to publish eligible
-   challenges on import. Publish the workload release before importing a
+6. Use [the CLI import preview](#import-with-kit) to check the
+   mirrored commit. Import the records as drafts or pass `--publish` for
+   eligible challenges. Publish the workload release before importing a
    shared or on-demand challenge you want to make visible.
 
 | Goal                             | Delivery mode | What operators can do today                                                                                                                                  |
@@ -41,6 +42,40 @@ Native provider autoscalers are pending.
 Native Kubernetes and Nomad deployment remain planned. Use `external` for player-facing services you need to
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
+
+## Create the event and agent token
+
+Start a [platform instance](DEPLOYMENT.md#create-an-instance) and use
+`kit admin create` for its first administrator. Run these commands from the
+instance directory, or [save the platform URL](CLI.md#choose-the-platform-url)
+on your workstation. Set `credentials_file` to the private input file for
+your [local account](CLI.md#manage-api-tokens). Replace the organization and
+email in the examples with yours.
+
+```sh
+kit admin token create --organization foxden --email owner@example.org \
+  --name 'Event setup' --scope event_manage --expires-in-days 1 \
+  --output ./setup.token < "$credentials_file"
+kit orchestrate event create --name 'Foxden CTF' --slug foxden-ctf \
+  --participation team --mode jeopardy < ./setup.token
+```
+
+Copy `id` from the returned draft event into `event_id`. Issue the event token
+for the resident agent. Pass its private file to `kit orchestrate up` on the
+challenge VPS or to `up --ssh` from the platform VPS. For pool settings and
+other administrative changes, use a separate event token with `event_manage`.
+
+```sh
+kit admin token create --organization foxden --email owner@example.org \
+  --name 'Challenge host' --event "$event_id" --scope challenge_manage \
+  --scope instance_manage --expires-in-days 14 --output ./agent.token \
+  < "$credentials_file"
+```
+
+Revoke the setup token by the ID printed during creation if you will not use it
+again. When source, capacity, and routing checks pass, use `kit orchestrate
+event state --event "$event_id" --state live` with an event manager's token on
+standard input.
 
 ## Recover during an event
 
@@ -330,13 +365,13 @@ both hosts. Each host fetches its own mirror of the same release branch.
 
 ### On the platform VPS
 
-1. [Start Kitsune](DEPLOYMENT.md#create-an-instance) and create an event.
+1. [Start Kitsune and create an event](#create-the-event-and-agent-token).
 2. [Link the Git source](#link-a-git-source-with-kit) and [configure the GitHub
    webhook](#queue-validation-from-a-github-push). Use `kit up` to apply the
    source and signing secret. Start the platform mirror watcher under your
    service supervisor.
-3. Under **Account security → API tokens**, create a token restricted to the
-   event with `challenge_manage` and `instance_manage`. Store it privately.
+3. Use the [agent token](#create-the-event-and-agent-token) scoped to the event
+   with `challenge_manage` and `instance_manage`.
 
 ```sh
 kit orchestrate source watch --directory ./my-event --event "$event_id"

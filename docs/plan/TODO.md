@@ -301,6 +301,8 @@ or scaffolding alone.
 - [x] Put Git source setup, catalogue import, and release commands under
       `kit orchestrate`. Manage the source on the platform or publish on
       the challenge host over SSH from the other VPS.
+- [x] Create a draft event and change its lifecycle under `kit orchestrate`.
+      Issue the agent token through `kit admin token` before linking the source.
 - [x] Build challenge images from committed Dockerfiles and contexts with an
       isolated builder, upload them, and report pullable OCI digests.
 - [x] Pass built image digests through Compose preview into the immutable

@@ -313,6 +313,15 @@ Updated: 2026-12-06 (Asia/Singapore)
   stayed in a mode-0600 file, and the CLI refused to overwrite that path. The CLI
   closed each temporary session. With MFA enabled, password-only login failed
   and a recovery code on the second input line worked.
+- The same archived CLI created and listed draft events using the saved platform
+  address. An event-scoped token advanced its event through scheduled, live,
+  and paused states and could not change another event. The release workflow
+  exercises event creation, listing, and start with the packaged binary.
+- In a local split-directory Docker rehearsal, the archived CLI created the
+  owner, draft event, and event-scoped publisher token. The host initialized
+  through the SSH command fixture. With that token, the systemd agent served
+  the imported Compose release over the player relay and cleaned up the lease
+  after an organizer stop. Pool occupancy returned to zero.
 - A split-directory Docker rehearsal distinguished a missing agent check-in,
   an unreachable engine, and an unhealthy gateway using the CLI. A request
   queued during the engine outage and resumed with the same lease ID when

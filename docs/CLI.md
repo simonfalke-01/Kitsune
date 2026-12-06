@@ -77,6 +77,7 @@ selects the challenge VPS and `--directory` selects its publisher.
 | Command                                            | Use                                                                                                                                                   |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit challenge validate`                           | Resolve a local Git branch or exact commit, validate the event and challenge manifests, and print JSON. Pass `--previous-commit` to compare revisions |
+| `kit orchestrate event create`, `list`, `state`      | Create a draft, list events, or change the lifecycle. Read an API token on standard input and print JSON. [Set up an event](CHALLENGE_RELEASES.md#create-the-event-and-agent-token) |
 | `kit orchestrate source link`                        | Link a Git release branch to an event UUID. Accepts an HTTPS or SSH `--remote` or a local `--repository`                                              |
 | `kit orchestrate source refresh`                     | Fetch the selected branch from the linked repository into the instance mirror                                                                         |
 | `kit orchestrate source check`                       | Validate the mirrored branch and report its exact commit                                                                                              |
@@ -127,11 +128,11 @@ their API tokens separately.
 api_origin = "https://ctf.example.org"
 ```
 
-`kit orchestrate init`, `agents`, `instance`, `challenge`, `publication`, and `pool` read the
-URL from the current initialized Kitsune directory first, then from the user
-config. Use `--directory` with runtime commands to select a specific platform
-or challenge host directory. Agent initialization saves the resolved URL in
-the new directory, where the resident service reads it on every start.
+`kit admin token` and the `kit orchestrate` API commands read the URL from the
+current initialized Kitsune directory first, then from the user config. Use
+`--directory` to select a specific platform or challenge host directory.
+Agent initialization saves the resolved URL in the new directory, where the
+resident service reads it on every start.
 `kit orchestrate import` and `kit orchestrate release status` use the same URL lookup.
 
 For example, validate the local `release` branch and check a linked event

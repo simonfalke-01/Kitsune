@@ -147,6 +147,11 @@ enum OrchestrateCommand {
     Doctor(orchestrate::service::ServiceTarget),
     /// Process signed-push publication jobs on the challenge host. Pipe a scoped API token on stdin.
     Run(orchestrate::publisher::PublisherOptions),
+    /// Create an event or change its lifecycle using the saved platform URL.
+    Event {
+        #[command(subcommand)]
+        command: orchestrate::event::Command,
+    },
     /// Configure and inspect an event's Git source on the platform host.
     Source {
         #[command(subcommand)]
@@ -279,6 +284,7 @@ async fn main() -> Result<()> {
             }
             OrchestrateCommand::Doctor(target) => orchestrate::service::doctor(&target).await?,
             OrchestrateCommand::Run(options) => orchestrate::publisher::run(options).await?,
+            OrchestrateCommand::Event { command } => orchestrate::event::run(command).await?,
             OrchestrateCommand::Source { command } => orchestrate::git::source(command).await?,
             OrchestrateCommand::Import(options) => orchestrate::git::import(options).await?,
             OrchestrateCommand::Release { command } => orchestrate::git::release(command).await?,

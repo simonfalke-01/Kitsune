@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{instance, source};
 
-use super::{EventTarget, print_release};
+use super::{EventTarget, print_json};
 
 #[derive(Debug, clap::Subcommand)]
 pub(crate) enum PoolCommand {
@@ -130,5 +130,5 @@ async fn request(
         .send()
         .await
         .context("reach the Kitsune runtime pools API")?;
-    print_release(response).await
+    print_json(response).await
 }

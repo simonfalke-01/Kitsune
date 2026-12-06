@@ -50,7 +50,8 @@ quick fixes during a CTF. Commands use the saved platform and challenge-host
 connection. Run them from either VPS. Operators edit and reload their host
 Caddyfile.
 
-- Set up the Git release source, provider connection, agent, routing, secrets,
+- Create the draft event and issue a scoped agent token through `kit`. Set up
+  the Git release source, provider connection, agent, routing, secrets,
   pool limits, standby capacity, autoscaling, and per-connection bandwidth.
   Verify those settings before opening the event. Use SSH from the platform VPS
   for commands that act on the challenge host itself.

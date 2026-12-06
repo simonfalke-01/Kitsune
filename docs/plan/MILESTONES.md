@@ -94,8 +94,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   traffic. Verify concurrent connections each receive their own allowance and
   that stopping a lease still revokes access while transfers are limited.
 - [ ] 06.8 — [Live-event orchestration from one command group](PLAN.md#live-event-orchestration).
-  Using the installed `kit orchestrate` and the saved connection, set up and
-  verify a separate challenge VPS, inspect releases, agents, capacity, and
+  Create the draft event and its scoped agent token through the installed CLI.
+  Use `kit orchestrate` and the saved connection to verify a separate
+  challenge VPS, inspect releases, agents, capacity, and
   workload logs, and recover from either VPS. Rehearse a failed publication,
   a missed agent check-in, an unreachable engine, and an unhealthy gateway.
   Exercise publication retry, agent restart, per-challenge and instance start
