@@ -211,6 +211,26 @@ pub(super) fn run_remote(
     directory: &Path,
     arguments: &[&str],
 ) -> Result<()> {
+    let directory = directory
+        .to_str()
+        .context("the remote directory must be valid UTF-8")?;
+    let arguments = shell_words(std::iter::once(directory).chain(arguments.iter().copied()));
+    run_ssh(
+        destination,
+        action,
+        &format!("kit orchestrate {action} --directory {arguments}"),
+    )
+}
+
+pub(super) fn shell_words<'a>(arguments: impl IntoIterator<Item = &'a str>) -> String {
+    arguments
+        .into_iter()
+        .map(|argument| format!("'{}'", argument.replace('\'', "'\\''")))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(super) fn run_ssh(destination: &str, action: &str, remote_command: &str) -> Result<()> {
     ensure!(
         !destination.is_empty()
             && !destination.starts_with('-')
@@ -218,19 +238,11 @@ pub(super) fn run_remote(
                 || matches!(byte, b'.' | b'_' | b'-' | b'@' | b':' | b'[' | b']')),
         "provide an SSH host, user@host, or host alias"
     );
-    let directory = directory
-        .to_str()
-        .context("the remote directory must be valid UTF-8")?;
-    let arguments = std::iter::once(directory)
-        .chain(arguments.iter().copied())
-        .map(|argument| format!("'{}'", argument.replace('\'', "'\\''")))
-        .collect::<Vec<_>>()
-        .join(" ");
     let status = Command::new("ssh")
         .args(["-T", "-o", "BatchMode=yes", "--", destination])
-        .arg(format!("kit orchestrate {action} --directory {arguments}"))
+        .arg(remote_command)
         .status()
-        .context("connect to the challenge host over SSH")?;
+        .context("connect to the selected host over SSH")?;
     ensure!(
         status.success(),
         "kit orchestrate {action} on {destination} failed ({status})"

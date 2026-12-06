@@ -351,6 +351,8 @@ or scaffolding alone.
 - [x] Configure a resident Compose publisher on a separate challenge host.
       Manage its service with `kit orchestrate up` and `down` on the challenge
       host or through SSH from the platform host.
+- [x] Initialize a fresh challenge host over SSH with `kit orchestrate init`.
+      Use the saved platform URL and verify the generated publisher and mirror.
 - [x] Diagnose and restart an installed challenge agent through
       `kit orchestrate doctor`, `logs`, and `restart`. Reconnect to a ready
       lease on its original workload after the restart.

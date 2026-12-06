@@ -342,6 +342,24 @@ kit orchestrate doctor --directory ./publisher < "$operator_token_file"
 kit orchestrate up --directory ./publisher < "$operator_token_file"
 ```
 
+To initialize from the platform VPS, run `kit orchestrate init` from the
+initialized platform directory and add `--ssh`. It stores the platform's
+public URL in the new publisher on the challenge host. The challenge
+account needs the same `kit` version on its noninteractive `PATH`, Git
+credentials, and a running systemd user manager.
+
+```sh
+cd ./my-event
+kit orchestrate init /srv/kitsune/publisher --ssh kit@challenge.example.org \
+  --event "$event_id" --remote https://github.com/example/event-source.git \
+  --branch release --runtime-provider docker \
+  --relay-origin https://relay.example.org
+kit orchestrate doctor --directory /srv/kitsune/publisher \
+  --ssh kit@challenge.example.org < "$operator_token_file"
+kit orchestrate up --directory /srv/kitsune/publisher \
+  --ssh kit@challenge.example.org < "$operator_token_file"
+```
+
 `up` saves the event token in the agent's private directory and enables the user
 service. Use `up --replace-token` with a new token on standard input to rotate
 it. To manage the user service from the platform VPS, use `--ssh` with the

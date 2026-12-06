@@ -299,10 +299,15 @@ Updated: 2026-12-06 (Asia/Singapore)
   reviewed commit.
 - A live Docker rehearsal used `kit orchestrate release publish` over the
   SSH command path while the systemd agent served an existing lease. All
-  46 requests through that lease succeeded during the preview and publication.
+  67 requests through that lease succeeded during the packaged CLI run.
   The new revision became current and the lease retained its original release,
   container, and agent process. A regression test verifies preview cleanup
   leaves runtime staging untouched.
+- The packaged CLI initialized a fresh publisher over the SSH command path
+  from an initialized platform directory. The publisher used the saved
+  platform URL and cloned its own mirror. The fixture kept a separate
+  challenge-host user configuration directory and verified the agent
+  settings, relay listeners, bandwidth limit, and image build configuration.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

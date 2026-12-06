@@ -2,6 +2,7 @@
 
 use std::{
     collections::BTreeMap,
+    env,
     fs::{self, OpenOptions},
     net::SocketAddr,
     path::{Path, PathBuf},
@@ -21,6 +22,7 @@ use super::{
     EventTarget, PreviewStack,
     build::{self, BuildSettings},
     checked_response, platform_origin, print_release, relay, runtime,
+    service::{run_ssh, shell_words},
 };
 
 #[derive(Debug, clap::Args)]
@@ -44,11 +46,14 @@ pub(crate) struct PublisherOptions {
 
 #[derive(Debug, clap::Args)]
 #[command(
-    after_help = "Run kit config set-origin <url> to save the platform URL on this host before initializing an agent."
+    after_help = "Uses the platform URL saved in the current directory or with kit config set-origin <url>."
 )]
 pub(crate) struct InitOptions {
     /// New directory on the challenge host.
     directory: PathBuf,
+    /// Initialize the publisher on the challenge host over SSH.
+    #[arg(long)]
+    ssh: Option<String>,
     #[arg(long)]
     event: Uuid,
     /// HTTPS or SSH Git remote configured for the event on the platform.
@@ -100,8 +105,12 @@ pub(super) struct Connection {
 
 const CONFIG: &str = "publisher.json";
 const MIRROR: &str = "mirror.git";
+const INIT_ORIGIN: &str = "KIT_ORCHESTRATE_INIT_ORIGIN";
 
 pub(crate) fn init(options: InitOptions) -> Result<()> {
+    if let Some(destination) = options.ssh.as_deref() {
+        return init_over_ssh(&options, destination);
+    }
     let builds = options
         .build_builder
         .zip(options.build_registry)
@@ -109,7 +118,11 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
     if let Some(builds) = &builds {
         builds.validate()?;
     }
-    let origin = platform_origin(None)?;
+    let origin = match env::var(INIT_ORIGIN) {
+        Ok(origin) => api_origin(&origin).context("validate the forwarded platform URL"),
+        Err(env::VarError::NotPresent) => platform_origin(None),
+        Err(error) => Err(error).context("read the forwarded platform URL"),
+    }?;
     let connection = Connection {
         api_origin: origin.clone(),
         event: options.event,
@@ -172,6 +185,56 @@ pub(crate) fn init(options: InitOptions) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn init_over_ssh(options: &InitOptions, destination: &str) -> Result<()> {
+    source::remote_protocol(&options.remote)?;
+    let connection = format!("{INIT_ORIGIN}={}", platform_origin(None)?);
+    let directory = options
+        .directory
+        .to_str()
+        .context("the remote directory must be valid UTF-8")?;
+    let options = [
+        ("--event", Some(options.event.to_string())),
+        ("--remote", Some(options.remote.clone())),
+        ("--branch", Some(options.branch.clone())),
+        ("--build-builder", options.build_builder.clone()),
+        ("--build-registry", options.build_registry.clone()),
+        (
+            "--runtime-provider",
+            options
+                .runtime_provider
+                .map(|engine| engine.provider().as_str().to_owned()),
+        ),
+        ("--agent-name", options.agent_name.clone()),
+        ("--relay-origin", options.relay_origin.clone()),
+        (
+            "--relay-listen",
+            options.relay_listen.map(|listen| listen.to_string()),
+        ),
+        ("--browser-origin", options.browser_origin.clone()),
+        (
+            "--browser-listen",
+            options.browser_listen.map(|listen| listen.to_string()),
+        ),
+        (
+            "--bandwidth-kib-per-second",
+            options
+                .bandwidth_kib_per_second
+                .map(|limit| limit.to_string()),
+        ),
+    ];
+    let flags = options
+        .into_iter()
+        .filter_map(|(flag, value)| value.map(|value| format!("{flag}={value}")))
+        .collect::<Vec<_>>();
+    let flags = shell_words(flags.iter().map(String::as_str).chain(["--", directory]));
+    let connection = shell_words([connection.as_str()]);
+    run_ssh(
+        destination,
+        "init",
+        &format!("env {connection} kit orchestrate init {flags}"),
+    )
 }
 
 impl Connection {

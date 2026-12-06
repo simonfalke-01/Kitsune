@@ -219,7 +219,7 @@ fn read_configuration(path: &Path) -> Result<DocumentMut> {
         .map_err(|_| anyhow::anyhow!("kit.toml is not valid TOML"))
 }
 
-fn remote_protocol(input: &str) -> Result<&'static str> {
+pub(crate) fn remote_protocol(input: &str) -> Result<&'static str> {
     let url = reqwest::Url::parse(input).context("provide a full Git remote URL")?;
     let protocol = match url.scheme() {
         "https" if input.starts_with("https://") && url.username().is_empty() => "https",

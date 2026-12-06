@@ -308,7 +308,7 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let ssh = commands.0.join("ssh");
     fs::write(
         &ssh,
-        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*|*'agent@challenge.example.test kit orchestrate secret '*|*'operator@platform.example.test kit orchestrate source '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
+        "#!/bin/sh\ncase \"$*\" in\n  *'git@fixture.example.test git-upload-pack'*) exec git upload-pack \"$KIT_TEST_REMOTE_REPOSITORY\" ;;\n  *'agent@challenge.example.test env '* ) shift 5; XDG_CONFIG_HOME=\"$KIT_TEST_REMOTE_CONFIG_DIR\" exec sh -c \"$1\" ;;\n  *'agent@challenge.example.test kit orchestrate bandwidth '*|*'agent@challenge.example.test kit orchestrate secret '*|*'operator@platform.example.test kit orchestrate source '*) shift 5; exec sh -c \"$1\" ;;\n  *) exit 1 ;;\nesac\n",
     )
     .unwrap();
     let remote_kit = commands.0.join("kit");
@@ -319,12 +319,14 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     let path = std::env::join_paths(paths).unwrap();
     let event = Uuid::new_v4().to_string();
     let config = commands.0.join("config");
+    let remote_config = commands.0.join("remote-config");
     let command = || {
         let mut command = Command::new(&kit);
         command
             .current_dir(&commands.0)
             .env("PATH", &path)
             .env("XDG_CONFIG_HOME", &config)
+            .env("KIT_TEST_REMOTE_CONFIG_DIR", &remote_config)
             .env("KIT_TEST_REMOTE_REPOSITORY", &repository.0);
         command
     };
@@ -411,6 +413,62 @@ fn connects_a_separate_publisher_to_a_remote_source_and_api() {
     assert!(!publisher.0.join("compose.yaml").exists());
     assert!(publisher.0.join("mirror.git").is_dir());
     assert!(!init().status.success());
+
+    let remote_publisher = commands.0.join("challenge host's publisher");
+    let initialized = command()
+        .args(["orchestrate", "init"])
+        .arg(&remote_publisher)
+        .args([
+            "--ssh",
+            "agent@challenge.example.test",
+            "--event",
+            &event,
+            "--remote",
+            "ssh://git@fixture.example.test/release.git",
+            "--branch",
+            "release",
+            "--runtime-provider",
+            "docker",
+            "--agent-name",
+            "East host",
+            "--relay-origin",
+            "https://relay.example.test",
+            "--relay-listen",
+            "127.0.0.1:33102",
+            "--browser-origin",
+            "https://play.challenge.test",
+            "--browser-listen",
+            "127.0.0.1:33103",
+            "--bandwidth-kib-per-second",
+            "128",
+            "--build-builder",
+            "test-builder",
+            "--build-registry",
+            "registry.example.test/challenges",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        initialized.status.success(),
+        "{}",
+        String::from_utf8_lossy(&initialized.stderr)
+    );
+    let connection: serde_json::Value =
+        serde_json::from_slice(&fs::read(remote_publisher.join("publisher.json")).unwrap())
+            .unwrap();
+    assert_eq!(connection["api_origin"], origin);
+    assert_eq!(connection["event"], event);
+    assert_eq!(connection["agent_name"], "East host");
+    assert_eq!(connection["relay"]["listen"], "127.0.0.1:33102");
+    assert_eq!(connection["relay"]["browser"]["listen"], "127.0.0.1:33103");
+    assert_eq!(connection["builds"]["builder"], "test-builder");
+    assert_eq!(
+        fs::read_to_string(remote_publisher.join("bandwidth-kib-per-second")).unwrap(),
+        "128\n"
+    );
+    assert!(remote_publisher.join("mirror.git").is_dir());
+    assert!(!remote_config.exists());
+
     assert!(set_origin("https://unused.example.test").status.success());
 
     let bandwidth = |args: &[&str]| {

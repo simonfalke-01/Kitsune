@@ -62,7 +62,7 @@ selects the challenge VPS and `--directory` selects its publisher.
 | `kit orchestrate release publish`                  | Preview the exact linked commit and publish its pinned managed workload. Reads a scoped API token from standard input                                 |
 | `kit orchestrate release status`                   | Read the current published workload receipt. Reads an API token from standard input                                                                   |
 | `kit orchestrate source watch`                       | Keep an event's API-side Git mirror current on the platform host                                                                                      |
-| `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror                                                                         |
+| `kit orchestrate init`                             | Create the challenge host's private directory, API connection, and Git mirror. Supports `--ssh` from the platform host                             |
 | `kit orchestrate init --browser-origin <url>`      | Set the dedicated HTTPS base for wildcard browser connections. `--browser-listen` selects the loopback upstream                                      |
 | `kit orchestrate bandwidth`                        | Inspect or set the relay's KiB/s ceiling per direction per new connection. Supports `--ssh` from the platform host                                  |
 | `kit orchestrate secret set`, `list`, `remove`      | Manage protected Compose values by challenge. Use `--preview` for the preview store and `--ssh` from the platform host. `set` reads standard input    |
