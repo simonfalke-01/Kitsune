@@ -95,11 +95,14 @@ Each exit criterion requires passing focused tests and ledger evidence.
   that stopping a lease still revokes access while transfers are limited.
 - [ ] 06.8 — [Live-event orchestration from one command group](PLAN.md#live-event-orchestration).
   Using the installed `kit orchestrate` and the saved connection, set up and
-  verify a challenge host, inspect a failed build or active workload, and
-  take the appropriate recovery action from either VPS. Rehearse a failed
-  publication, an unreachable host or provider, and an unhealthy instance.
-  Verify any healthy serving release stays available during recovery and that
-  existing leases, access controls, and capacity limits are respected.
+  verify a separate challenge VPS, inspect releases, agents, capacity, and
+  workload logs, and recover from either VPS. Rehearse a failed publication,
+  a missed agent check-in, an unreachable engine, and an unhealthy gateway.
+  Exercise publication retry, agent restart, per-challenge and instance start
+  and stop, replica changes, and pool limit changes. Verify per-challenge
+  controls, statistics, and logs in the organizer web interface as well.
+  Verify healthy workloads keep serving, queued leases retain their IDs,
+  access checks remain enforced, and slots are released after cleanup.
 
 ## 10. Extensible plugin support
 

@@ -52,16 +52,21 @@ Caddyfile.
 
 - Set up the Git release source, provider connection, agent, routing, secrets,
   pool limits, standby capacity, autoscaling, and per-connection bandwidth.
-  Verify those settings before opening the event.
+  Verify those settings before opening the event. Use SSH from the platform VPS
+  for commands that act on the challenge host itself.
 - Trace a problem from the Git revision, build, and publication result down
   to the assigned agent, provider, pool, workload state, and recent logs.
-  Show which recovery commands apply to the reported state.
+  Distinguish a missed agent check-in, an unreachable engine, and an unhealthy
+  gateway. Show which recovery commands apply to each state.
 - Recover through the CLI. Retry an eligible failed job, republish a verified
   revision, restart an agent, start or stop a challenge or instance, adjust
   replicas or pool limits, and verify readiness and cleanup after the change.
-  Keep role checks, audit history, lease ownership, and capacity limits in
-  the platform API.
+  Give organizers the same per-challenge controls, statistics, and logs in
+  the web interface. Keep role checks, audit history, lease ownership, and
+  capacity limits in the platform API for both interfaces.
 
 Document and rehearse the workflows with the packaged binary against a
 separate challenge host. Cover both fresh setup and incident recovery during
-an active event.
+an active event. Verify that healthy workloads remain reachable during recovery,
+queued requests resume with their original lease IDs, and stopped workloads
+release their slots after cleanup.
