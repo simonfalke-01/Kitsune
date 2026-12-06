@@ -412,11 +412,14 @@ pub(super) async fn cutover(
          JOIN events e ON e.id = i.event_id
          JOIN challenges c ON c.id = i.challenge_id
          JOIN managed_challenge_releases r ON r.id = i.release_id
+         JOIN runtime_agents host
+           ON host.event_id = i.event_id AND host.id = i.runtime_agent_id AND host.provider = i.orchestrator
          LEFT JOIN shared_runtime_routes route ON route.challenge_id = c.id
          LEFT JOIN shared_runtime_targets target ON target.challenge_id = c.id
          WHERE i.event_id = $1 AND i.shared AND i.state = 'ready'
            AND route.release_id IS DISTINCT FROM i.release_id
            AND i.connection->>'relay_origin' IS NOT NULL
+           AND host.provider_reachable AND host.last_seen_at > $3
            AND e.state = 'live' AND (e.ends_at IS NULL OR e.ends_at > $2) AND i.expires_at > $2
            AND c.state IN ('published','scheduled')
            AND GREATEST(e.starts_at,(r.artifact->>'opens_at')::timestamptz,
@@ -426,7 +429,9 @@ pub(super) async fn cutover(
            AND NOT EXISTS (SELECT 1 FROM managed_challenge_releases newer WHERE newer.previous_id = r.id)
          GROUP BY i.challenge_id, i.release_id, route.release_id, target.replicas
          HAVING route.release_id IS NULL OR count(*) >= COALESCE(target.replicas, 1)",
-    ).bind(agent.event.0).bind(now).fetch_all(&mut **tx).await.map_err(unavailable)?;
+    ).bind(agent.event.0).bind(now)
+        .bind(now - super::Duration::seconds(super::RUNTIME_AGENT_OFFLINE_AFTER))
+        .fetch_all(&mut **tx).await.map_err(unavailable)?;
     for change in changes {
         if let Some(outgoing) = change.outgoing {
             let ids = sqlx::query_scalar::<_, Uuid>(
@@ -498,12 +503,15 @@ pub(super) async fn visible_shared(
                 CASE WHEN i.state = 'ready' AND route.release_id = i.release_id THEN i.connection END AS connection, i.expires_at,i.shared
          FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
          LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
+         LEFT JOIN runtime_agents host
+           ON host.event_id = i.event_id AND host.id = i.runtime_agent_id AND host.provider = i.orchestrator
          WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.shared AND i.expires_at > $3
            AND i.state IN ('requested','provisioning','ready','unhealthy','stopping')
            AND (r.artifact->>'opens_at' IS NULL OR (r.artifact->>'opens_at')::timestamptz <= $3)
            AND EXISTS (SELECT 1 FROM event_participants ep WHERE ep.event_id = i.event_id
                AND ep.user_id IS NOT DISTINCT FROM $4 AND ep.team_id IS NOT DISTINCT FROM $5)
          ORDER BY (route.release_id = i.release_id AND i.state = 'ready' AND i.connection->>'relay_origin' IS NOT NULL) DESC NULLS LAST,
+                  COALESCE(host.provider_reachable AND host.last_seen_at > $6, false) DESC,
                   (i.state = 'stopping'), (i.connection->>'browser_base' IS NOT NULL) DESC,
                   i.created_at DESC, i.id DESC LIMIT 1",
     )
@@ -512,6 +520,7 @@ pub(super) async fn visible_shared(
     .bind(now)
     .bind(user)
     .bind(team)
+    .bind(now - super::Duration::seconds(super::RUNTIME_AGENT_OFFLINE_AFTER))
     .fetch_optional(connection)
     .await
     .map_err(unavailable)
@@ -602,6 +611,12 @@ mod tests {
             user: operator,
             id: Uuid::new_v4(),
         };
+        let east = RuntimeAgent {
+            id: Uuid::new_v4(),
+            ..agent
+        };
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
+        repo.heartbeat(east, "docker", None, true).await.unwrap();
         let lease = Uuid::new_v4();
         assert!(
             repo.claim(agent, &["docker"], lease, false)
@@ -651,13 +666,13 @@ mod tests {
         assert!(set_target(2).await.unwrap().1.is_none());
         let scale_lease = Uuid::new_v4();
         let second = repo
-            .claim(agent, &["docker"], scale_lease, false)
+            .claim(east, &["docker"], scale_lease, false)
             .await
             .unwrap()
             .unwrap();
         assert_ne!(first.id, second.id);
         repo.complete(
-            agent,
+            east,
             second.id,
             scale_lease,
             RuntimeOutcome::Ready {
@@ -671,10 +686,17 @@ mod tests {
         assert_eq!(stats.shared_replicas.unwrap().serving, 2);
         assert_eq!(stats.pools[0].reserved, 2);
         assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
+        repo.heartbeat(east, "docker", None, false).await.unwrap();
+        for _ in 0..8 {
+            assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        }
+        assert_eq!(repo.current(player).await.unwrap().unwrap().id, first.id);
+        assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
+        repo.heartbeat(east, "docker", None, true).await.unwrap();
         set_target(1).await.unwrap();
         let scale_cleanup = Uuid::new_v4();
         let excess = repo
-            .claim(agent, &["docker"], scale_cleanup, false)
+            .claim(east, &["docker"], scale_cleanup, false)
             .await
             .unwrap()
             .unwrap();
@@ -685,7 +707,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
-        repo.complete(agent, excess.id, scale_cleanup, RuntimeOutcome::Cleaned)
+        repo.complete(east, excess.id, scale_cleanup, RuntimeOutcome::Cleaned)
             .await
             .unwrap();
         // Prepare a replacement ahead of its opening, without revoking the current route.
@@ -748,12 +770,12 @@ mod tests {
         set_target(2).await.unwrap();
         let next_lease = Uuid::new_v4();
         let candidate = repo
-            .claim(agent, &["docker"], next_lease, false)
+            .claim(east, &["docker"], next_lease, false)
             .await
             .unwrap()
             .unwrap();
         repo.complete(
-            agent,
+            east,
             candidate.id,
             next_lease,
             RuntimeOutcome::Ready {
@@ -793,6 +815,31 @@ mod tests {
         )
         .await
         .unwrap();
+        // The serving host checked in at opening. The first candidate missed its check-in.
+        sqlx::query("UPDATE runtime_agents SET last_seen_at = $3 WHERE event_id = $1 AND id = $2")
+            .bind(event.0)
+            .bind(agent.id)
+            .bind(opens)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        require_event(&mut tx, org, event).await.unwrap();
+        cutover(&mut tx, agent, opens).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
+        assert!(
+            repo.relay_target_for(player, Some(candidate.id))
+                .await
+                .is_err()
+        );
+        sqlx::query("UPDATE runtime_agents SET last_seen_at = $3 WHERE event_id = $1 AND id = $2")
+            .bind(event.0)
+            .bind(east.id)
+            .bind(opens)
+            .execute(&pool)
+            .await
+            .unwrap();
         let mut tx = pool.begin().await.unwrap();
         require_event(&mut tx, org, event).await.unwrap();
         cutover(&mut tx, agent, opens).await.unwrap();
@@ -849,7 +896,7 @@ mod tests {
         ));
         let cleanup = Uuid::new_v4();
         let mut deleted = Vec::new();
-        for lease in [cleanup, Uuid::new_v4()] {
+        for (agent, lease) in [(agent, cleanup), (east, Uuid::new_v4())] {
             let work = repo
                 .claim(agent, &["docker"], lease, false)
                 .await

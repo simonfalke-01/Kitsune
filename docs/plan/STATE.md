@@ -318,6 +318,11 @@ Updated: 2026-12-06 (Asia/Singapore)
   agent loses the engine or misses check-ins. A fresh report restores
   standby assignment, including concurrent requests for the same scoring
   identity.
+- A PostgreSQL test with two agent identities verifies that new shared
+  connections and instance lookups prefer a ready replica on the host with a
+  successful engine check. Tickets still revalidate their pinned replica.
+  A replacement on a stale host leaves the serving release in place until
+  the full replacement target has fresh, successful engine reports.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

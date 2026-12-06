@@ -17,7 +17,7 @@ use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
     events::DomainEvent,
     identity::{ChallengeId, EventId, InstanceId, OrganizationId, UserId},
-    instances::{Provider, RuntimePool, RuntimePoolLimits},
+    instances::{Provider, RUNTIME_AGENT_OFFLINE_AFTER, RuntimePool, RuntimePoolLimits},
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -258,6 +258,8 @@ impl<'a> RuntimeRepository<'a> {
                 i.connection->>'relay_origin' AS origin,i.connection->>'browser_base' AS browser_base
              FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
              JOIN users actor ON actor.id = $5 AND actor.organization_id = $6 AND NOT actor.disabled
+             LEFT JOIN runtime_agents agent
+               ON agent.event_id = i.event_id AND agent.id = i.runtime_agent_id AND agent.provider = i.orchestrator
              WHERE i.event_id = $1 AND i.challenge_id = $2
                 AND ((NOT i.shared AND NOT i.runtime_warm AND i.user_id IS NOT DISTINCT FROM $3 AND i.team_id IS NOT DISTINCT FROM $4)
                     OR (i.shared AND EXISTS (SELECT 1 FROM shared_runtime_routes route
@@ -272,9 +274,12 @@ impl<'a> RuntimeRepository<'a> {
                     i.connection->>'browser_base' IS NOT NULL AND r.artifact->'browser' = 'true'::jsonb
                     AND EXISTS (SELECT 1 FROM sessions session WHERE session.id = $9
                         AND session.user_id = actor.id AND session.revoked_at IS NULL AND session.expires_at > $7)))
-             ORDER BY i.shared, CASE WHEN i.shared AND $8::uuid IS NULL THEN random() END, i.id DESC LIMIT 1",
+             ORDER BY i.shared,
+               COALESCE(agent.provider_reachable AND agent.last_seen_at > $10, false) DESC,
+               CASE WHEN i.shared AND $8::uuid IS NULL THEN random() END, i.id DESC LIMIT 1",
         ).bind(player.event.0).bind(player.challenge.0).bind(user).bind(team).bind(player.user.0).bind(player.organization.0)
             .bind(now).bind(instance).bind(browser_session)
+            .bind(now - Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER))
             .fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or(DomainError::NotFound)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(target)

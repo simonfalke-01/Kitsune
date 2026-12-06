@@ -407,6 +407,9 @@ or scaffolding alone.
   - [x] Set a shared Compose challenge's replica target from both operator
         surfaces. Account for each replica in its pool, serve only ready
         replicas, and preserve the current release during staged cutover.
+  - [x] Prefer ready shared replicas with fresh, successful engine reports
+        for new connections. Count those replicas toward a release cutover
+        and keep existing tickets pinned to their selected instance.
 - [x] Document the public origin and upstream that operators put into their
       host-managed Caddyfile. Keep host Caddyfile edits and reloads with the
       operator.

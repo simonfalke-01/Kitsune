@@ -725,6 +725,12 @@ the same host with its capacity reservation. Cleanup must succeed before the
 platform frees the slot. Kitsune hands out warm instances only while their
 agent has a fresh check-in and can reach its engine.
 
+For a shared challenge, the relay prefers ready replicas on agents with a
+fresh, successful engine check for new connections. If every agent loses that
+status, the relay can still use a replica last reported ready. Existing
+connections and tickets remain pinned to their selected replicas and continue
+to use the workload's normal access and readiness checks.
+
 ## Set live pool limits
 
 Publish a managed release with a named pool in `event.yml`. Use a token scoped
@@ -926,10 +932,10 @@ replicas and pauses startup while retaining the target.
 
 Allow enough free pool slots to stage every replacement replica alongside the
 serving release. Kitsune keeps the current release serving until the new
-release opens and its full target is ready. Cutover revokes the old relay
-tickets and requests cleanup. If capacity is tight or a replacement replica
-fails, the current release keeps serving. Use **Retry replica** after cleanup
-to retry the failed startup.
+release opens and its full target is ready on agents with fresh, successful
+engine checks. Cutover revokes the old relay tickets and requests cleanup.
+If capacity is tight or a replacement replica fails, the current release
+keeps serving. Use **Retry replica** after cleanup to retry the failed startup.
 
 ## Run release validation
 
