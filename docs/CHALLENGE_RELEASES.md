@@ -42,6 +42,21 @@ Native Kubernetes and Nomad deployment remain planned. Use `external` for player
 run today. The [milestone ledger](plan/MILESTONES.md#06-declarative-challenge-deployment)
 tracks the managed setup path and its installed CLI commands.
 
+## Recover during an event
+
+Use the saved Kitsune URL from either the platform or challenge directory.
+For commands that act on the challenge host, run them there or pass `--ssh`
+and the publisher's absolute `--directory` on that host. API commands use
+event-scoped tokens supplied on standard input.
+
+| Observation | Command to run | Verify recovery |
+| --- | --- | --- |
+| A release stopped publishing | Use `publication list` and `publication status` under `kit orchestrate`. Fix the reported build or preview issue. Use `publication retry` if the failed commit is still at the release tip. | Match the successful job's `release_id` and `source_commit` to `release status`. Check an existing player connection. |
+| An agent stopped checking in | Use `kit orchestrate agents` to identify the host. Check its journal with `kit orchestrate logs`, then use `doctor` and `restart` on that host. | Look for `connected` in `agents` and reconnect to the original lease. |
+| The agent reports `engine_unreachable` | Use `kit orchestrate doctor` on the affected host. Restore the engine, then use `challenge instances` to check queued work. | Confirm the agent returns to `connected` and check that the original lease IDs are ready. |
+| A gateway reports `unhealthy` | Use `kit orchestrate challenge instances` to find the instance ID, then run `challenge logs`. After the gateway recovers, check `challenge stats`. | Check the same lease for readiness. A failed shared replica can be retried with `challenge start` after cleanup. |
+| A pool is saturated | Use `kit orchestrate challenge stats` and `pool limits`. If the pool has spare host capacity, adjust `pool set` or change the shared target with `challenge replicas`. | Compare reserved slots and queue depth with the effective limits. A stopping workload keeps its slot through cleanup. |
+
 ## Check a challenge pull request
 
 In the challenge repository, run `kit challenge validate` against the proposed

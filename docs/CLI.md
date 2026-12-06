@@ -49,6 +49,7 @@ available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restorati
 For platform-side source commands, pass `--ssh` and the platform instance
 path to operate from the challenge VPS. For `release publish`, `--ssh`
 selects the challenge VPS and `--directory` selects its publisher.
+[Live-event recovery runbook](CHALLENGE_RELEASES.md#recover-during-an-event)
 
 | Command                                            | Use                                                                                                                                                   |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
