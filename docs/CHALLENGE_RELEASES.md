@@ -941,8 +941,9 @@ own containers, network, and local volumes. Replicate workloads that can serve
 players independently. Local state stays with the replica that created it.
 New TCP connections go to a ready replica, and each established connection
 stays on the replica it selected. Lowering the target keeps ready replicas
-first and revokes access to the ones it removes. The agent deletes their local
-volumes and then releases their pool slots. **Stop shared stack** stops all
+first, giving priority to hosts with a fresh, successful engine check. It
+revokes access to removed replicas. The assigned agents delete their local
+volumes before the pool frees those slots. **Stop shared stack** stops all
 replicas and pauses startup while retaining the target.
 
 Allow enough free pool slots to stage every replacement replica alongside the

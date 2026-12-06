@@ -323,6 +323,9 @@ Updated: 2026-12-06 (Asia/Singapore)
   successful engine check. Tickets still revalidate their pinned replica.
   A replacement on a stale host leaves the serving release in place until
   the full replacement target has fresh, successful engine reports.
+  Scaling down during an engine outage keeps the reachable ready replica even
+  when it started second. The retired replica retains its pool slot until the
+  affected agent returns and completes cleanup.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

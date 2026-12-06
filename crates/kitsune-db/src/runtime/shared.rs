@@ -5,12 +5,12 @@ use super::{
     SharedReplicas, catalogue_source, current_release, persist_audit_event, pools::choose_pool,
     record_change, require_event, stop_instances, unavailable,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use kitsune_core::{
     DomainError, DomainResult, EventEnvelope,
     events::DomainEvent,
     identity::{ChallengeId, EventId, OrganizationId, UserId},
-    instances::MAX_SHARED_REPLICAS,
+    instances::{MAX_SHARED_REPLICAS, RUNTIME_AGENT_OFFLINE_AFTER},
 };
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -335,8 +335,12 @@ pub(super) async fn reconcile(
              SELECT i.id, i.release_id, i.state, route.release_id AS serving_release, COALESCE(target.replicas, 1) AS desired,
                     row_number() OVER (PARTITION BY i.challenge_id, i.release_id ORDER BY
                         CASE i.state WHEN 'ready' THEN 0 WHEN 'unhealthy' THEN 1 WHEN 'provisioning' THEN 2 ELSE 3 END,
-                        (i.connection->>'relay_origin' IS NOT NULL) DESC, i.shared_replica) AS priority
+                        (i.connection->>'relay_origin' IS NOT NULL) DESC,
+                        COALESCE(host.provider_reachable AND host.last_seen_at > $2, false) DESC,
+                        i.shared_replica) AS priority
              FROM instances i
+             LEFT JOIN runtime_agents host
+               ON host.event_id = i.event_id AND host.id = i.runtime_agent_id AND host.provider = i.orchestrator
              LEFT JOIN shared_runtime_routes route ON route.challenge_id = i.challenge_id
              LEFT JOIN shared_runtime_targets target ON target.challenge_id = i.challenge_id
              WHERE i.event_id = $1 AND i.shared AND i.state IN ('requested','provisioning','ready','unhealthy')
@@ -346,6 +350,7 @@ pub(super) async fn reconcile(
                SELECT 1 FROM managed_challenge_releases newer WHERE newer.event_id = $1 AND newer.previous_id = i.release_id))",
     )
     .bind(agent.event.0)
+    .bind(now - Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER))
     .fetch_all(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -430,7 +435,7 @@ pub(super) async fn cutover(
          GROUP BY i.challenge_id, i.release_id, route.release_id, target.replicas
          HAVING route.release_id IS NULL OR count(*) >= COALESCE(target.replicas, 1)",
     ).bind(agent.event.0).bind(now)
-        .bind(now - super::Duration::seconds(super::RUNTIME_AGENT_OFFLINE_AFTER))
+        .bind(now - Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER))
         .fetch_all(&mut **tx).await.map_err(unavailable)?;
     for change in changes {
         if let Some(outgoing) = change.outgoing {
@@ -520,7 +525,7 @@ pub(super) async fn visible_shared(
     .bind(now)
     .bind(user)
     .bind(team)
-    .bind(now - super::Duration::seconds(super::RUNTIME_AGENT_OFFLINE_AFTER))
+    .bind(now - Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER))
     .fetch_optional(connection)
     .await
     .map_err(unavailable)
@@ -693,23 +698,35 @@ mod tests {
         assert_eq!(repo.current(player).await.unwrap().unwrap().id, first.id);
         assert!(repo.relay_target_for(player, Some(second.id)).await.is_ok());
         repo.heartbeat(east, "docker", None, true).await.unwrap();
+        repo.heartbeat(agent, "docker", None, false).await.unwrap();
         set_target(1).await.unwrap();
+        // Reconciliation on the reachable host retains its replica even though it started second.
+        assert!(
+            repo.claim(east, &["docker"], Uuid::new_v4(), false)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(repo.relay_target_for(player, Some(first.id)).await.is_err());
+        assert_eq!(repo.relay_target(player).await.unwrap().instance, second.id);
+        let stats = repo.statistics(org, event, challenge).await.unwrap();
+        assert_eq!(stats.pools[0].reserved, 2);
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
         let scale_cleanup = Uuid::new_v4();
         let excess = repo
-            .claim(east, &["docker"], scale_cleanup, false)
+            .claim(agent, &["docker"], scale_cleanup, false)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((excess.id, excess.state.as_str()), (second.id, "stopping"));
-        assert!(
-            repo.relay_target_for(player, Some(second.id))
-                .await
-                .is_err()
-        );
-        assert_eq!(repo.relay_target(player).await.unwrap().instance, first.id);
-        repo.complete(east, excess.id, scale_cleanup, RuntimeOutcome::Cleaned)
+        assert_eq!((excess.id, excess.state.as_str()), (first.id, "stopping"));
+        repo.complete(agent, excess.id, scale_cleanup, RuntimeOutcome::Cleaned)
             .await
             .unwrap();
+        let stats = repo.statistics(org, event, challenge).await.unwrap();
+        assert_eq!(stats.pools[0].reserved, 1);
+        let serving_release_id = first.release_id;
+        let first = second;
+        let (agent, east) = (east, agent);
         // Prepare a replacement ahead of its opening, without revoking the current route.
         let opens = Utc::now().trunc_subsecs(6) + Duration::minutes(3);
         let replacement = json!({"provider":"docker", "delivery":"shared","service":"gateway","port":8080,
@@ -735,7 +752,7 @@ mod tests {
                     .id
             }
         };
-        let failed_release = publish("c", first.release_id).await;
+        let failed_release = publish("c", serving_release_id).await;
         let failed_lease = Uuid::new_v4();
         let failed = repo
             .claim(agent, &["docker"], failed_lease, false)
