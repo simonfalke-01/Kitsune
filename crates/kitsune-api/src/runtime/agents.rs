@@ -3,7 +3,7 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Duration, Utc};
 use kitsune_core::{identity::EventId, instances::RUNTIME_AGENT_OFFLINE_AFTER};
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{Actor, ApiResult, AppState, ErrorBody};
 
-use super::{ComposeProvider, agent};
+use super::{ComposeProvider, agent, publish_change};
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -78,9 +78,25 @@ pub(crate) struct ListQuery {
 #[derive(Serialize, ToSchema)]
 pub struct RuntimeAgentList {
     observed_at: DateTime<Utc>,
-    agents: Vec<RuntimeAgentObservation>,
+    agents: Vec<RuntimeAgentListEntry>,
     /// Cursor for the next page, or null at the end.
     next_before: Option<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RuntimeAgentListEntry {
+    #[serde(flatten)]
+    observation: RuntimeAgentObservation,
+    /// Whether this host can claim new workloads and hand out warm standbys.
+    accepts_placements: bool,
+    /// Slots on this host, including standbys and workloads awaiting cleanup.
+    active_assignments: i64,
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPlacement {
+    accepts_placements: bool,
 }
 
 /// Read challenge hosts that have checked in for this event. Requires instance_manage.
@@ -110,10 +126,44 @@ pub(crate) async fn list(
         agents: page
             .agents
             .into_iter()
-            .map(|agent| RuntimeAgentObservation::new(agent, page.observed_at))
+            .map(|agent| RuntimeAgentListEntry {
+                observation: RuntimeAgentObservation::new(agent.status, page.observed_at),
+                accepts_placements: agent.accepts_placements,
+                active_assignments: agent.active_assignments,
+            })
             .collect(),
         next_before: page.next_before,
     }))
+}
+
+/// Pause or resume new workload placement on a registered challenge host. Requires instance_manage.
+#[utoipa::path(
+    put, path = "/api/v1/events/{event_id}/runtime/agents/{agent_id}/placement", tag = "challenges",
+    operation_id = "set_runtime_agent_placement",
+    params(("event_id" = Uuid, Path), ("agent_id" = Uuid, Path)), request_body = AgentPlacement,
+    responses((status = 200, body = AgentPlacement), (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody))
+)]
+pub(crate) async fn set_placement(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((event, agent_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(placement): Json<AgentPlacement>,
+) -> ApiResult<Json<AgentPlacement>> {
+    actor.require("instance_manage")?;
+    actor.require_csrf(&headers)?;
+    let change = RuntimeRepository::new(state.db.pool())
+        .set_agent_placement(
+            actor.session.account.organization_id,
+            EventId(event),
+            actor.session.account.user_id,
+            agent_id,
+            placement.accepts_placements,
+        )
+        .await?;
+    publish_change(&state, change).await;
+    Ok(Json(placement))
 }
 
 /// Report the current provider connection from the resident challenge agent.

@@ -288,6 +288,7 @@ pub struct ReadinessResponse {
         runtime::health::report,
         runtime::agents::list,
         runtime::agents::heartbeat,
+        runtime::agents::set_placement,
         runtime::claim,
         runtime::complete,
         runtime::access,
@@ -920,6 +921,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/events/{event_id}/runtime/agents/{agent_id}",
             axum::routing::put(runtime::agents::heartbeat).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/v1/events/{event_id}/runtime/agents/{agent_id}/placement",
+            axum::routing::put(runtime::agents::set_placement).layer(DefaultBodyLimit::max(1024)),
         )
         .route(
             "/api/v1/events/{event_id}/runtime/{instance_id}",
@@ -1722,6 +1727,31 @@ mod tests {
         let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
         assert_eq!(current["agents"][0]["availability"], "connected");
         assert_eq!(current["agents"][0]["name"], "East host");
+        let placement = format!("{agent_path}/placement");
+        let pause = serde_json::json!({"accepts_placements":false});
+        for _ in 0..2 {
+            assert_eq!(
+                put(&placement, false, pause.clone())
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            put(&format!("{wrong}/placement"), true, pause)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE action = 'runtime.agent.placement.update'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audit_count, 1);
 
         let mut unreachable = status.clone();
         unreachable["provider_reachable"] = false.into();
@@ -1746,6 +1776,8 @@ mod tests {
         );
         let current = authorized_json_request(&app, "GET", &list_path, &admin, None).await;
         assert_eq!(current["agents"][0]["availability"], "connected");
+        assert_eq!(current["agents"][0]["accepts_placements"], false);
+        assert_eq!(current["agents"][0]["active_assignments"], 0);
         let other_path = format!("/api/v1/events/{other}/runtime/agents");
         assert_eq!(
             authorized_json_request(&app, "GET", &other_path, &admin, None).await["agents"],

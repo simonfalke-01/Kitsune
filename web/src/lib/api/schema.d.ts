@@ -1331,6 +1331,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{event_id}/runtime/agents/{agent_id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause or resume new workload placement on a registered challenge host. Requires instance_manage. */
+        put: operations["set_runtime_agent_placement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/{event_id}/runtime/claim": {
         parameters: {
             query?: never;
@@ -1826,6 +1843,9 @@ export interface components {
         };
         /** @enum {string} */
         AgentAvailability: "unknown" | "offline" | "engine_unreachable" | "connected";
+        AgentPlacement: {
+            accepts_placements: boolean;
+        };
         AnnouncementResponse: {
             /** Format: date-time */
             created_at: string;
@@ -3367,7 +3387,7 @@ export interface components {
             provider_reachable: boolean;
         };
         RuntimeAgentList: {
-            agents: components["schemas"]["RuntimeAgentObservation"][];
+            agents: components["schemas"]["RuntimeAgentListEntry"][];
             /**
              * Format: uuid
              * @description Cursor for the next page, or null at the end.
@@ -3375,6 +3395,15 @@ export interface components {
             next_before?: string | null;
             /** Format: date-time */
             observed_at: string;
+        };
+        RuntimeAgentListEntry: components["schemas"]["RuntimeAgentObservation"] & {
+            /** @description Whether this host can claim new workloads and hand out warm standbys. */
+            accepts_placements: boolean;
+            /**
+             * Format: int64
+             * @description Slots on this host, including standbys and workloads awaiting cleanup.
+             */
+            active_assignments: number;
         };
         RuntimeAgentObservation: {
             availability: components["schemas"]["AgentAvailability"];
@@ -9505,6 +9534,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_runtime_agent_placement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentPlacement"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPlacement"];
+                };
             };
             401: {
                 headers: {

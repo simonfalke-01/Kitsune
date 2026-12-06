@@ -24,7 +24,7 @@ pub(super) async fn assign(
             JOIN runtime_agents agent
               ON agent.event_id = i.event_id AND agent.id = i.runtime_agent_id AND agent.provider = i.orchestrator
             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id = $3 AND i.runtime_warm
-              AND agent.provider_reachable AND agent.last_seen_at > $8
+              AND agent.accepts_placements AND agent.provider_reachable AND agent.last_seen_at > $8
               AND (i.state = 'provisioning' OR (i.state = 'ready' AND i.connection->>'relay_origin' IS NOT NULL))
               AND i.expires_at > $6 AND policy.enabled AND policy.warm_capacity > 0
               AND usage.reserved - usage.warm_ready - usage.warm_starting + usage.queued < policy.max_active
@@ -57,6 +57,7 @@ pub(super) async fn reconcile(
                    LEAST(policy.max_active, demand.max_active) - usage.reserved
                      + usage.warm_ready + usage.warm_starting - usage.queued AS available,
                    (i.state = 'unhealthy' OR c.state NOT IN ('published','scheduled')
+                       OR NOT COALESCE(host.accepts_placements, true)
                        OR NOT COALESCE(policy.enabled, false)
                        OR (i.state = 'ready' AND i.connection->>'relay_origin' IS NULL)
                        OR COALESCE((c.visibility->>'visible_until')::timestamptz <= $2, false)
@@ -67,6 +68,7 @@ pub(super) async fn reconcile(
             LEFT JOIN runtime_release_pools policy ON policy.release_id = i.release_id AND policy.id = i.pool_id
             JOIN runtime_pool_occupancy usage ON usage.event_id = i.event_id AND usage.pool_id = i.pool_id
             LEFT JOIN demand ON demand.pool_id = i.pool_id
+            LEFT JOIN runtime_agents host ON host.event_id = i.event_id AND host.id = i.runtime_agent_id
             WHERE i.event_id = $1 AND i.runtime_warm AND i.state IN ('provisioning','ready','unhealthy')
          ), prioritized AS (
             SELECT *, row_number() OVER(PARTITION BY pool_id ORDER BY stale, (state = 'ready') DESC, id) AS priority
@@ -344,11 +346,11 @@ mod tests {
         );
         let connection = json!({"relay_origin":"https://relay.example.test"});
         let flag = SecretString::from("warm-replica-fixture-flag");
-        let ready = super::super::RuntimeOutcome::Ready {
+        let ready = || super::super::RuntimeOutcome::Ready {
             connection: Some(&connection),
             flag: &flag,
         };
-        repo.complete(agent, warm.id, lease, ready).await.unwrap();
+        repo.complete(agent, warm.id, lease, ready()).await.unwrap();
         assert!(repo.current(player(first)).await.unwrap().is_none());
         assert!(
             repo.relay_target_for(player(first), Some(warm.id))
@@ -384,6 +386,17 @@ mod tests {
         assert_eq!(stale.state, "requested");
         repo.stop(player(first), None).await.unwrap();
         repo.heartbeat(agent, "docker", None, true).await.unwrap();
+
+        repo.set_agent_placement(organization, event, agent.user, agent.id, false)
+            .await
+            .unwrap();
+        let queued = repo.request(player(first)).await.unwrap().instance;
+        assert_ne!(queued.id, warm.id);
+        assert_eq!(queued.state, "requested");
+        repo.stop(player(first), None).await.unwrap();
+        repo.set_agent_placement(organization, event, agent.user, agent.id, true)
+            .await
+            .unwrap();
 
         let (one, two) = tokio::join!(repo.request(player(first)), repo.request(player(first)));
         for result in [one, two] {
@@ -421,6 +434,43 @@ mod tests {
         )
         .await
         .unwrap();
+
+        let lease = Uuid::new_v4();
+        let standby = repo
+            .claim(agent, &["docker"], lease, true)
+            .await
+            .unwrap()
+            .unwrap();
+        repo.complete(agent, standby.id, lease, ready())
+            .await
+            .unwrap();
+        repo.set_agent_placement(organization, event, user, agent.id, false)
+            .await
+            .unwrap();
+        let cleanup = Uuid::new_v4();
+        let work = repo
+            .claim(agent, &["docker"], cleanup, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((work.id, work.state.as_str()), (standby.id, "stopping"));
+        repo.complete(
+            agent,
+            work.id,
+            cleanup,
+            super::super::RuntimeOutcome::Cleaned,
+        )
+        .await
+        .unwrap();
+        assert!(
+            repo.claim(agent, &["docker"], Uuid::new_v4(), true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        repo.set_agent_placement(organization, event, user, agent.id, true)
+            .await
+            .unwrap();
 
         let refill = Uuid::new_v4();
         let spare = repo

@@ -212,6 +212,11 @@ pub enum DomainEvent {
         pool_id: String,
         bounds: Option<RuntimeAutoscaleBounds>,
     },
+    /// An organizer paused or resumed new workloads for a challenge host.
+    RuntimeAgentPlacementChanged {
+        agent_id: Uuid,
+        accepts_placements: bool,
+    },
     /// An organizer changed the desired size of a shared challenge.
     SharedReplicasChanged {
         challenge_id: ChallengeId,
@@ -281,6 +286,7 @@ impl DomainEvent {
             Self::FlagRotated { .. } => "instance.flag_rotated",
             Self::RuntimePoolLimitsChanged { .. } => "runtime.pool.limits.changed",
             Self::RuntimePoolAutoscaleChanged { .. } => "runtime.pool.autoscale.changed",
+            Self::RuntimeAgentPlacementChanged { .. } => "runtime.agent.placement.changed",
             Self::SharedReplicasChanged { .. } => "challenge.shared.replicas.changed",
             Self::AutomationActivated { .. } => "automation.activated",
             Self::AutomationExecuted { .. } => "automation.executed",

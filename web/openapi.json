@@ -64,6 +64,18 @@
         ],
         "type": "string"
       },
+      "AgentPlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "accepts_placements": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepts_placements"
+        ],
+        "type": "object"
+      },
       "AnnouncementResponse": {
         "properties": {
           "created_at": {
@@ -3982,7 +3994,7 @@
         "properties": {
           "agents": {
             "items": {
-              "$ref": "#/components/schemas/RuntimeAgentObservation"
+              "$ref": "#/components/schemas/RuntimeAgentListEntry"
             },
             "type": "array"
           },
@@ -4004,6 +4016,31 @@
           "agents"
         ],
         "type": "object"
+      },
+      "RuntimeAgentListEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RuntimeAgentObservation"
+          },
+          {
+            "properties": {
+              "accepts_placements": {
+                "description": "Whether this host can claim new workloads and hand out warm standbys.",
+                "type": "boolean"
+              },
+              "active_assignments": {
+                "description": "Slots on this host, including standbys and workloads awaiting cleanup.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "accepts_placements",
+              "active_assignments"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "RuntimeAgentObservation": {
         "properties": {
@@ -12797,6 +12834,92 @@
           }
         },
         "summary": "Report the current provider connection from the resident challenge agent.",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/runtime/agents/{agent_id}/placement": {
+      "put": {
+        "operationId": "set_runtime_agent_placement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentPlacement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPlacement"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pause or resume new workload placement on a registered challenge host. Requires instance_manage.",
         "tags": [
           "challenges"
         ]

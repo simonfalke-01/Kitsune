@@ -1,10 +1,12 @@
 //! Keep the last reported engine check for each challenge host and event.
 
-use kitsune_core::instances::valid_runtime_agent_name;
+use kitsune_core::{
+    EventEnvelope, events::DomainEvent, identity::UserId, instances::valid_runtime_agent_name,
+};
 
 use super::{
     DateTime, DomainError, DomainResult, EventId, OrganizationId, RuntimeAgent, RuntimeRepository,
-    Utc, Uuid, unavailable,
+    Utc, Uuid, persist_audit_event, require_event, unavailable,
 };
 
 #[derive(sqlx::FromRow)]
@@ -18,8 +20,16 @@ pub struct RuntimeAgentStatus {
 
 pub struct RuntimeAgentPage {
     pub observed_at: DateTime<Utc>,
-    pub agents: Vec<RuntimeAgentStatus>,
+    pub agents: Vec<RuntimeAgentSummary>,
     pub next_before: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct RuntimeAgentSummary {
+    #[sqlx(flatten)]
+    pub status: RuntimeAgentStatus,
+    pub accepts_placements: bool,
+    pub active_assignments: i64,
 }
 
 impl RuntimeRepository<'_> {
@@ -82,9 +92,13 @@ impl RuntimeRepository<'_> {
         .await
         .map_err(unavailable)?
         .ok_or(DomainError::NotFound)?;
-        let mut agents = sqlx::query_as::<_, RuntimeAgentStatus>(
-            "SELECT id,provider,name,provider_reachable,last_seen_at FROM runtime_agents
-             WHERE event_id = $1 AND ($2::uuid IS NULL OR id < $2) ORDER BY id DESC LIMIT $3",
+        let mut agents = sqlx::query_as::<_, RuntimeAgentSummary>(
+            "SELECT a.id,a.provider,a.name,a.provider_reachable,a.last_seen_at,a.accepts_placements,
+                    (SELECT count(*) FROM instances i
+                     WHERE i.event_id = a.event_id AND i.runtime_agent_id = a.id AND i.release_id IS NOT NULL
+                       AND i.state IN ('provisioning','ready','unhealthy','stopping')) AS active_assignments
+             FROM runtime_agents a
+             WHERE a.event_id = $1 AND ($2::uuid IS NULL OR a.id < $2) ORDER BY a.id DESC LIMIT $3",
         )
         .bind(event.0)
         .bind(before)
@@ -95,7 +109,7 @@ impl RuntimeRepository<'_> {
         tx.commit().await.map_err(unavailable)?;
         let next_before = if agents.len() > usize::from(PAGE_SIZE) {
             agents.pop();
-            agents.last().map(|agent| agent.id)
+            agents.last().map(|agent| agent.status.id)
         } else {
             None
         };
@@ -104,5 +118,61 @@ impl RuntimeRepository<'_> {
             agents,
             next_before,
         })
+    }
+
+    /// Change admission under the same event lock that serializes workload claims.
+    pub async fn set_agent_placement(
+        &self,
+        organization: OrganizationId,
+        event: EventId,
+        operator: UserId,
+        agent_id: Uuid,
+        accepts_placements: bool,
+    ) -> DomainResult<Option<EventEnvelope>> {
+        let mut tx = self.0.begin().await.map_err(unavailable)?;
+        require_event(&mut tx, organization, event).await?;
+        let saved = sqlx::query_scalar::<_, bool>(
+            "SELECT accepts_placements FROM runtime_agents WHERE event_id = $1 AND id = $2",
+        )
+        .bind(event.0)
+        .bind(agent_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(DomainError::NotFound)?;
+        if saved == accepts_placements {
+            tx.commit().await.map_err(unavailable)?;
+            return Ok(None);
+        }
+        sqlx::query(
+            "UPDATE runtime_agents SET accepts_placements = $3 WHERE event_id = $1 AND id = $2",
+        )
+        .bind(event.0)
+        .bind(agent_id)
+        .bind(accepts_placements)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        let change = EventEnvelope::new(
+            organization,
+            Some(event),
+            Some(operator),
+            Uuid::now_v7(),
+            Utc::now(),
+            DomainEvent::RuntimeAgentPlacementChanged {
+                agent_id,
+                accepts_placements,
+            },
+        );
+        persist_audit_event(
+            &mut tx,
+            &change,
+            "runtime.agent.placement.update",
+            "runtime_agent",
+            &agent_id.to_string(),
+        )
+        .await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(change))
     }
 }

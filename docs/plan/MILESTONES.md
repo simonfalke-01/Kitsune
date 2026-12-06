@@ -100,8 +100,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   workload logs, and recover from either VPS. Rehearse a failed publication,
   a missed agent check-in, an unreachable engine, and an unhealthy gateway.
   Exercise publication retry, agent restart, per-challenge and instance start
-  and stop, single-replica replacement, and pool limit changes. Verify per-challenge
-  controls, statistics, and logs in the organizer web interface as well.
+  and stop, single-replica replacement, placement pause and resume, and pool
+  limit changes. Verify per-challenge controls, statistics, and logs in the
+  organizer web interface as well.
   Verify healthy workloads keep serving, queued leases retain their IDs,
   access checks remain enforced, and slots are released after cleanup.
 

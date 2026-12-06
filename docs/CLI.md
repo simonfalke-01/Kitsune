@@ -99,6 +99,7 @@ selects the challenge VPS and `--directory` selects its publisher.
 | `kit orchestrate run`                              | Process API jobs in the foreground. `--once` processes at most one job                                                                                |
 | `kit orchestrate publication list`, `status`, `retry` | Inspect publication jobs or requeue an eligible failure from either VPS. `status` and `retry` take `--job`. Reads a scoped API token from standard input |
 | `kit orchestrate agents --event <uuid>`            | List challenge agents, last check-ins, and engine availability. Reads an event token with `instance_manage` from standard input                        |
+| `kit orchestrate agent pause`, `resume`            | Set whether a host accepts new workloads. Takes `--agent` and `--event`. Reads an event token with `instance_manage` from standard input |
 | `kit orchestrate build`                            | Build and upload a challenge image from a pinned Git commit, then print immutable OCI references                                                      |
 | `kit orchestrate instance start`, `status`, `stop` | Request, inspect, or stop your own on-demand lease through the platform API. Reads your event token from standard input                               |
 | `kit orchestrate instance connect`                 | Open a local TCP port to your ready instance through its configured relay. Reads your event token from standard input                                 |

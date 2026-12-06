@@ -15,7 +15,7 @@ const adminGroups: readonly { label: string; sections: readonly AdminSection[] }
   {
     label: 'Event',
     sections: [
-      { href: '/admin', label: 'Live', permissions: ['event_manage'] },
+      { href: '/admin', label: 'Live', permissions: ['event_manage', 'instance_manage'] },
       { href: '/admin/events', label: 'Events', permissions: ['event_manage'] },
       { href: '/admin/challenges', label: 'Challenges', permissions: ['challenge_manage'] },
       { href: '/admin/announcements', label: 'Announcements', permissions: ['event_manage'] },

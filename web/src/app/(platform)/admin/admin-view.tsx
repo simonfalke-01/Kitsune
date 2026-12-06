@@ -17,6 +17,8 @@ import {
 } from '@/lib/api/client';
 import { eventPhaseLabel } from '@/lib/events';
 
+import { ChallengeHosts } from './challenge-hosts';
+
 interface AdminViewProps {
   initialError: string | null;
   initialHealth: HealthSummary | null;
@@ -253,8 +255,10 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
     }
   };
 
-  if (!can('event_manage')) {
-    return <Alert title="Live operations need event management access." tone="danger" />;
+  const canManageEvent = can('event_manage');
+  const canManageHosts = can('instance_manage');
+  if (!canManageEvent && !canManageHosts) {
+    return <Alert title="Live operations are unavailable for this account." tone="danger" />;
   }
 
   const checks = [
@@ -273,9 +277,12 @@ export function AdminView({ initialError, initialHealth, initialReadiness }: Adm
       />
 
       <div className="grid gap-12 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2">
+        <div className="grid min-w-0 content-start gap-12 xl:col-span-2" key={selectedEvent?.id}>
           {selectedEvent ? (
-            <EventControls event={selectedEvent} key={selectedEvent.id} />
+            <>
+              {canManageEvent ? <EventControls event={selectedEvent} /> : null}
+              {canManageHosts ? <ChallengeHosts eventId={selectedEvent.id} /> : null}
+            </>
           ) : (
             <EmptyState title="No event to operate" />
           )}

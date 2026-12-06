@@ -180,6 +180,11 @@ enum OrchestrateCommand {
     Build(orchestrate::build::BuildOptions),
     /// Inspect challenge agents and their container engine status. Pipe an event token with instance_manage on stdin.
     Agents(orchestrate::runtime::agents::AgentList),
+    /// Pause or resume new workload placement on a specific host.
+    Agent {
+        #[command(subcommand)]
+        command: orchestrate::runtime::agents::PlacementCommand,
+    },
     /// Request, inspect, or stop an on-demand instance as the owning competitor.
     Instance {
         #[command(subcommand)]
@@ -296,6 +301,9 @@ async fn main() -> Result<()> {
             OrchestrateCommand::Build(options) => orchestrate::build::run(options).await?,
             OrchestrateCommand::Agents(options) => {
                 orchestrate::runtime::agents::list(&options).await?;
+            }
+            OrchestrateCommand::Agent { command } => {
+                orchestrate::runtime::agents::placement(command).await?;
             }
             OrchestrateCommand::Instance { command } => {
                 orchestrate::runtime::instance(command).await?;

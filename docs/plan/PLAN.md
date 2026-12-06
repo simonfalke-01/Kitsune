@@ -64,6 +64,8 @@ Caddyfile.
   replicas or pool limits, and verify readiness and cleanup after the change.
   Stop an individual shared replica and verify that ready siblings continue
   to serve while the scheduler restores the target.
+  Pause new placements on a host during maintenance. Verify existing leases
+  stay assigned and check the remaining assignment count before stopping it.
   Give organizers the same per-challenge controls, statistics, and logs in
   the web interface. Keep role checks, audit history, lease ownership, and
   capacity limits in the platform API for both interfaces.

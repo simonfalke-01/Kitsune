@@ -785,6 +785,29 @@ status, the relay can still use a replica last reported ready. Existing
 connections and tickets remain pinned to their selected replicas and continue
 to use the workload's normal access and readiness checks.
 
+### Prepare a challenge host for maintenance
+
+Use the agent UUID from `kit orchestrate agents`. Run the commands from either
+VPS with an event token that has `instance_manage`.
+
+```sh
+kit orchestrate agent pause --event "$event_id" --agent "$agent_id" < "$operator_token_file"
+kit orchestrate agents --event "$event_id" < "$operator_token_file"
+kit orchestrate agent resume --event "$event_id" --agent "$agent_id" < "$operator_token_file"
+```
+
+In **Admin → Live → Challenge hosts**, turn **Accept new workloads** off or on
+for the same host. Refresh the host list to check its assignment count.
+
+While placement is paused, the host serves and cleans up existing leases.
+Idle standbys are retired and new requests go to another enabled host or wait
+within the pool's backlog. The assignment count includes standbys and workloads
+awaiting cleanup. Wait for `active_assignments` to reach zero before taking
+the host offline. For shared workloads, stop individual replicas after you
+have ready capacity on another host. Check publication jobs before stopping a
+publisher. The placement setting persists across restarts. Resume it after
+maintenance and confirm the host is `connected`.
+
 ## Set live pool limits
 
 Publish a managed release with a named pool in `event.yml`. Use a token scoped

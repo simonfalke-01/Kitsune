@@ -392,6 +392,8 @@ or scaffolding alone.
   - [x] Inspect resident challenge agents from either VPS. Distinguish an
         unreachable container engine from an agent that stopped checking in
         and show both in the organizer instance inventory.
+  - [x] Pause and resume new workload placement by host from the CLI and Live
+        Ops. Keep assigned workloads and report the remaining occupied slots.
 - [ ] Expose authorized, audited per-challenge start and stop, replica controls,
       runtime statistics, and logs in both `kit orchestrate` and the organizer web
       interface. Use the same API policy and capacity limits for both surfaces.

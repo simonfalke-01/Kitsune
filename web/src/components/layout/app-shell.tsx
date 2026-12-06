@@ -102,7 +102,7 @@ export function AppHeader({
   const { can, isAuthenticated, logout } = useSession();
   const { isDark, setPreference } = useTheme();
   const navigation = [...playerNavigation];
-  if (can('event_manage')) {
+  if (can('event_manage') || can('instance_manage')) {
     navigation.push({ href: '/admin', label: 'Admin' });
   }
   if (can('platform_manage')) {

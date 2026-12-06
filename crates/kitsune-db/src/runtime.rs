@@ -660,6 +660,14 @@ impl<'a> RuntimeRepository<'a> {
         }
         shared::reconcile(&mut tx, agent, providers, now).await?;
         warm::reconcile(&mut tx, agent, now).await?;
+        let placements_paused = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM runtime_agents WHERE event_id = $1 AND id = $2 AND NOT accepts_placements)",
+        )
+        .bind(agent.event.0)
+        .bind(agent.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         let work = sqlx::query_as::<_, RuntimeWork>(
             "WITH candidate AS (
                 SELECT i.id, r.artifact FROM instances i JOIN managed_challenge_releases r ON r.id = i.release_id
@@ -667,7 +675,7 @@ impl<'a> RuntimeRepository<'a> {
                   AND (i.runtime_claim_until IS NULL OR i.runtime_claim_until <= $4)
                   AND ((i.state IN ('stopping','provisioning') AND i.runtime_agent_id = $3
                         AND (i.runtime_cleanup_retry_at IS NULL OR i.runtime_cleanup_retry_at <= $4))
-                    OR (i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
+                    OR (NOT $6 AND i.state = 'requested' AND i.runtime_agent_id IS NULL AND (
                         SELECT COALESCE((SELECT reserved FROM runtime_pool_occupancy usage
                           WHERE usage.event_id = i.event_id AND usage.pool_id = i.pool_id), 0)) < (
                         SELECT pool.max_active FROM runtime_release_pools pool
@@ -682,9 +690,10 @@ impl<'a> RuntimeRepository<'a> {
                FROM candidate WHERE i.id = candidate.id
                RETURNING i.id,i.pool_id,i.state,candidate.artifact,i.expires_at,i.shared",
         ).bind(agent.event.0).bind(providers).bind(agent.id).bind(now).bind(token)
+            .bind(placements_paused)
             .fetch_optional(&mut *tx).await.map_err(unavailable)?;
         let work = match work {
-            None if relay_available => {
+            None if relay_available && !placements_paused => {
                 warm::claim_idle(&mut tx, agent, providers, token, now).await?
             }
             work => work,
@@ -1039,6 +1048,7 @@ mod tests {
             id: Uuid::new_v4(),
             ..agent
         };
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
         let token = Uuid::new_v4();
         assert!(
             repo.claim(agent, &["nomad"], token, false)
@@ -1055,6 +1065,12 @@ mod tests {
         repo.complete(agent, work.id, token, RuntimeOutcome::Interrupted)
             .await
             .unwrap();
+        assert!(
+            repo.set_agent_placement(organization, event, owner, agent.id, false)
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert!(
             repo.claim(other_agent, &["docker"], Uuid::new_v4(), false)
                 .await
@@ -1106,6 +1122,15 @@ mod tests {
         );
         let relay = repo.relay_target(player(teammate)).await.unwrap();
         assert_eq!(relay.instance, one.id);
+        let host = repo
+            .agents(organization, event, None)
+            .await
+            .unwrap()
+            .agents
+            .pop()
+            .unwrap();
+        assert!(!host.accepts_placements);
+        assert_eq!(host.active_assignments, 1);
         assert_eq!(relay.agent, agent.id);
         assert_eq!(relay.service, "gateway");
         assert_eq!(relay.port, 8080);
@@ -1418,6 +1443,16 @@ mod tests {
         let pressure = repo.pressure().await.unwrap().pop().unwrap();
         assert_eq!(pressure.reserved, 0);
         assert_eq!(pressure.stopping, 0);
+        assert!(
+            repo.claim(agent, &["docker"], Uuid::new_v4(), true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            repo.agents(organization, event, None).await.unwrap().agents[0].active_assignments,
+            0
+        );
 
         // A second challenge sharing the same pool should see its own zero activity
         // and the existing reservation demand from this event.

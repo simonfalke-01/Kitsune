@@ -22,6 +22,44 @@ pub(crate) struct AgentList {
     before: Option<Uuid>,
 }
 
+#[derive(Debug, clap::Subcommand)]
+pub(crate) enum PlacementCommand {
+    /// Pause new workloads without stopping assigned workloads. Pipe an instance_manage token on stdin.
+    Pause(AgentTarget),
+    /// Allow new workloads on the host again. Pipe an instance_manage token on stdin.
+    Resume(AgentTarget),
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct AgentTarget {
+    #[command(flatten)]
+    target: EventTarget,
+    /// Host UUID from kit orchestrate agents.
+    #[arg(long)]
+    agent: Uuid,
+}
+
+pub(crate) async fn placement(command: PlacementCommand) -> Result<()> {
+    let (target, accepts_placements) = match command {
+        PlacementCommand::Pause(target) => (target, false),
+        PlacementCommand::Resume(target) => (target, true),
+    };
+    let url = format!(
+        "{}/runtime/agents/{}/placement",
+        target.target.url()?,
+        target.agent
+    );
+    let token = source::secrets::read_secret()?;
+    let response = instance::client()?
+        .put(url)
+        .bearer_auth(token.expose_secret())
+        .json(&json!({"accepts_placements": accepts_placements}))
+        .send()
+        .await
+        .context("reach the agent placement API")?;
+    print_json(response).await
+}
+
 pub(crate) async fn list(options: &AgentList) -> Result<()> {
     let url = format!("{}/runtime/agents", options.target.url()?);
     let token = source::secrets::read_secret()?;

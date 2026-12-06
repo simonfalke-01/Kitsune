@@ -243,6 +243,13 @@ Updated: 2026-12-06 (Asia/Singapore)
   container stayed usable, and the agent restored the target after cleanup.
   The confirmation was checked with keyboard open, Escape, focus restoration,
   and submit, with light and dark screenshots at 360px and 1440px.
+- A local Docker rehearsal paused a registered host from the archived CLI.
+  Its existing container served the original lease while a new request
+  remained queued. A keyboard-driven resume in Live Ops started that same
+  queued lease. Pausing again let the host clean up both assignments and report
+  zero occupied slots. PostgreSQL tests cover in-flight work, idle standby
+  retirement, scoped authorization, and idempotent audit. Chromium checked
+  the placement controls at 360px and 1440px in light and dark.
 - A Docker rehearsal with a checksummed `kit` archive configured an unassigned
   standby from the CLI. The relay and scoring API accepted the assigned owner
   and rejected another participant. With a zero backlog limit, another
