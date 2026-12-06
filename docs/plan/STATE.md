@@ -314,6 +314,10 @@ Updated: 2026-12-06 (Asia/Singapore)
   the engine returned. Pausing one gateway preserved both reserved slots
   and the other player's connection. Bringing the gateway and then the
   systemd agent back restored access to the original containers.
+- PostgreSQL coverage verifies a warm standby stays unassigned when its
+  agent loses the engine or misses check-ins. A fresh report restores
+  standby assignment, including concurrent requests for the same scoring
+  identity.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

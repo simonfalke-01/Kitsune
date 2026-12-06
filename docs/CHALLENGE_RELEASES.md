@@ -722,7 +722,8 @@ agents.
 An agent with an unreachable engine waits before claiming more instance
 work. If the engine drops during provisioning, the operation can resume on
 the same host with its capacity reservation. Cleanup must succeed before the
-platform frees the slot.
+platform frees the slot. Kitsune hands out warm instances only while their
+agent has a fresh check-in and can reach its engine.
 
 ## Set live pool limits
 

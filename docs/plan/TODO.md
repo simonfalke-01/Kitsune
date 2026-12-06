@@ -381,6 +381,8 @@ or scaffolding alone.
   - [x] Maintain a configurable pool of one-use Compose standbys under the live
         slot cap. Reclaim idle standbys for queued demand and expose occupancy
         through the CLI, organizer web interface, and private metrics endpoint.
+  - [x] Assign standbys only on hosts with a fresh, successful engine check.
+        Keep reservations and queue new requests during an outage.
   - [x] Set, inspect, and disable audited pool autoscaling recommendations
         through `kit orchestrate pool autoscale` from either VPS.
   - [x] Inspect resident challenge agents from either VPS. Distinguish an

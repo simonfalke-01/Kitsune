@@ -1,5 +1,7 @@
 //! Provision unassigned stacks from spare capacity and transfer them once.
 
+use kitsune_core::instances::RUNTIME_AGENT_OFFLINE_AFTER;
+
 use super::{
     DateTime, DomainResult, PgConnection, PlayerRuntime, Postgres, RuntimeAgent, RuntimeInstance,
     RuntimeWork, Transaction, Utc, Uuid, record_change, stop_instances, unavailable,
@@ -19,7 +21,10 @@ pub(super) async fn assign(
             SELECT i.id FROM instances i
             JOIN runtime_release_pools policy ON policy.release_id = i.release_id AND policy.id = i.pool_id
             JOIN runtime_pool_occupancy usage ON usage.event_id = i.event_id AND usage.pool_id = i.pool_id
+            JOIN runtime_agents agent
+              ON agent.event_id = i.event_id AND agent.id = i.runtime_agent_id AND agent.provider = i.orchestrator
             WHERE i.event_id = $1 AND i.challenge_id = $2 AND i.release_id = $3 AND i.runtime_warm
+              AND agent.provider_reachable AND agent.last_seen_at > $8
               AND (i.state = 'provisioning' OR (i.state = 'ready' AND i.connection->>'relay_origin' IS NOT NULL))
               AND i.expires_at > $6 AND policy.enabled AND policy.warm_capacity > 0
               AND usage.reserved - usage.warm_ready - usage.warm_starting + usage.queued < policy.max_active
@@ -30,6 +35,7 @@ pub(super) async fn assign(
           RETURNING i.id,i.challenge_id,i.release_id,i.pool_id,i.state,i.runtime_failure AS failure,i.connection,i.expires_at,i.shared",
     )
     .bind(player.event.0).bind(player.challenge.0).bind(release).bind(user).bind(team).bind(now).bind(expires)
+    .bind(now - chrono::Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER))
     .fetch_optional(&mut **tx).await.map_err(unavailable)
 }
 
@@ -277,6 +283,7 @@ mod tests {
             user,
         };
         let repo = super::super::RuntimeRepository::new(&pool);
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
         assert!(repo.scaling_signals().await.unwrap().is_empty());
         let scale = RuntimeAutoscaleBounds {
             min_slots: 0,
@@ -355,6 +362,29 @@ mod tests {
                 .instances
                 .is_empty()
         );
+        repo.heartbeat(agent, "docker", None, false).await.unwrap();
+        let queued = repo.request(player(first)).await.unwrap().instance;
+        assert_ne!(queued.id, warm.id);
+        assert_eq!(queued.state, "requested");
+        assert!(queued.connection.is_none());
+        repo.stop(player(first), None).await.unwrap();
+
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
+        sqlx::query(
+            "UPDATE runtime_agents SET last_seen_at = clock_timestamp() - interval '46 seconds'
+             WHERE event_id = $1 AND id = $2",
+        )
+        .bind(event.0)
+        .bind(agent.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let stale = repo.request(player(first)).await.unwrap().instance;
+        assert_ne!(stale.id, warm.id);
+        assert_eq!(stale.state, "requested");
+        repo.stop(player(first), None).await.unwrap();
+        repo.heartbeat(agent, "docker", None, true).await.unwrap();
+
         let (one, two) = tokio::join!(repo.request(player(first)), repo.request(player(first)));
         for result in [one, two] {
             let instance = result.unwrap().instance;

@@ -8,6 +8,8 @@ use crate::{DomainError, DomainResult};
 pub const RUNTIME_LOG_BYTES: usize = 32 * 1024;
 /// Maximum number of gateway checks leased to a runtime agent at once.
 pub const RUNTIME_HEALTH_BATCH: usize = 16;
+/// Age in seconds at which a runtime agent's last heartbeat counts as offline.
+pub const RUNTIME_AGENT_OFFLINE_AFTER: i64 = 45;
 
 /// Agent names are optional operator labels carried in diagnostics.
 #[must_use]

@@ -6,7 +6,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Duration, Utc};
-use kitsune_core::identity::EventId;
+use kitsune_core::{identity::EventId, instances::RUNTIME_AGENT_OFFLINE_AFTER};
 use kitsune_db::runtime::{RuntimeAgentStatus, RuntimeRepository};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -51,7 +51,9 @@ pub struct RuntimeAgentObservation {
 impl RuntimeAgentObservation {
     pub(super) fn new(agent: RuntimeAgentStatus, observed_at: DateTime<Utc>) -> Self {
         let availability = match (agent.last_seen_at, agent.provider_reachable) {
-            (Some(last_seen), _) if observed_at - last_seen >= Duration::seconds(45) => {
+            (Some(last_seen), _)
+                if observed_at - last_seen >= Duration::seconds(RUNTIME_AGENT_OFFLINE_AFTER) =>
+            {
                 AgentAvailability::Offline
             }
             (Some(_), Some(true)) => AgentAvailability::Connected,
