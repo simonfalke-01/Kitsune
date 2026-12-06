@@ -352,7 +352,11 @@ async fn operate(
         project,
         provider.as_str(),
         &work.artifact,
-        Some(secrets::Stage::Runtime),
+        Some(secrets::Source {
+            directory: workspace,
+            definition: &work.artifact,
+            stage: secrets::Stage::Runtime,
+        }),
     )?;
     stack.verify(&work.artifact, wait_seconds).await?;
     Ok(Outcome::Ready)

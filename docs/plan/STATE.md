@@ -297,6 +297,12 @@ Updated: 2026-12-06 (Asia/Singapore)
   platform side and `kit orchestrate release publish --ssh` on the challenge
   side. The catalogue import used `kit orchestrate import` with the same
   reviewed commit.
+- A live Docker rehearsal used `kit orchestrate release publish` over the
+  SSH command path while the systemd agent served an existing lease. All
+  46 requests through that lease succeeded during the preview and publication.
+  The new revision became current and the lease retained its original release,
+  container, and agent process. A regression test verifies preview cleanup
+  leaves runtime staging untouched.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

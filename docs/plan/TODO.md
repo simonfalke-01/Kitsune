@@ -295,6 +295,9 @@ or scaffolding alone.
 - [x] Inspect and retry an eligible publication job with `kit orchestrate`
       from either VPS. Verify that duplicate requests queue one retry and
       preserve the old job and active leases.
+- [x] Publish a reviewed branch tip from `kit orchestrate release publish`
+      while the resident agent serves existing leases. Serialize previews and
+      keep interrupted preview cleanup separate from runtime provisioning.
 - [x] Put Git source setup, catalogue import, and release commands under
       `kit orchestrate`. Manage the source on the platform or publish on
       the challenge host over SSH from the other VPS.

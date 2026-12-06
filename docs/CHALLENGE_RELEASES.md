@@ -253,8 +253,7 @@ kit orchestrate secret list --directory ./publisher --challenge relay
 ```
 
 Each value is a single nonblank UTF-8 line of up to 4,096 bytes. For a manual
-preview, stop the resident agent if it is using the publisher and pass
-`--directory ./publisher` to `kit orchestrate preview`. Manual and automatic
+preview, pass `--directory ./publisher` to `kit orchestrate preview`. Manual and automatic
 publication use the same preview store. Each agent that runs the challenge
 needs its runtime values. The release stored by the API contains the
 references. The agent copies the values into the private Compose project
@@ -270,14 +269,14 @@ until they stop, including warm standbys already provisioned.
 
 Configure the [platform and challenge hosts](#publish-compose-workloads-from-pushes).
 Use a private event API token with `challenge_manage` and `instance_manage`.
-Stop the resident agent before a manual publication so it can use the publisher
-directory. Run the preview and publication on the challenge host.
+Run the preview and publication on the challenge host. The agent keeps
+serving ready leases during publication. Each publisher runs one preview
+or publication at a time. If the command reports a busy publisher, retry
+after the current preview or publication finishes.
 
 ```sh
-kit orchestrate down --directory ./publisher
 kit orchestrate release publish --directory ./publisher \
   --commit "$commit" --challenge relay < "$operator_token_file"
-kit orchestrate up --directory ./publisher
 ```
 
 Read the release from either host using its initialized directory. On a

@@ -65,15 +65,15 @@ pub(crate) async fn preview(
     let definition = ComposePreview::load_with_images(repository, commit, challenge, &images)?;
     if let Some(directory) = directory {
         let (directory, _) = publisher::Connection::read(directory)?;
-        let _lock = publisher::lock(&directory)?;
-        publisher::recover_previews(&directory).await?;
-        run_preview(&definition, seconds, &directory).await?;
+        let previews = publisher::PreviewWorkspace::open(&directory).await?;
+        previews.recover().await?;
+        run_preview(&definition, seconds, Some(&previews)).await?;
     } else {
         ensure!(
             definition.secrets.is_empty(),
             "Use --directory to select the publisher holding this challenge's preview secrets."
         );
-        run_preview(&definition, seconds, &std::env::temp_dir()).await?;
+        run_preview(&definition, seconds, None).await?;
     }
     println!("Preview passed for {challenge} at {commit}. The temporary stack has been removed.");
     Ok(())
@@ -98,8 +98,12 @@ async fn checked_response(response: reqwest::Response) -> Result<reqwest::Respon
     Ok(response)
 }
 
-async fn run_preview(definition: &ComposePreview, seconds: u32, directory: &Path) -> Result<()> {
-    let stack = PreviewStack::prepare(definition, directory)?;
+async fn run_preview(
+    definition: &ComposePreview,
+    seconds: u32,
+    workspace: Option<&publisher::PreviewWorkspace<'_>>,
+) -> Result<()> {
+    let stack = PreviewStack::prepare(definition, workspace)?;
     let result = tokio::select! {
         result = stack.verify(definition, seconds) => result,
         signal = tokio::signal::ctrl_c() => signal.context("wait for interrupt").and_then(|()| Err(anyhow::anyhow!("preview interrupted"))),
@@ -115,20 +119,32 @@ struct PreviewStack {
 }
 
 impl PreviewStack {
-    fn prepare(definition: &ComposePreview, root: &Path) -> Result<Self> {
+    fn prepare(
+        definition: &ComposePreview,
+        workspace: Option<&publisher::PreviewWorkspace<'_>>,
+    ) -> Result<Self> {
         let program = match definition.provider {
             Provider::Docker => "docker",
             Provider::Podman => "podman",
             _ => bail!("preview requires a Compose provider"),
         };
         let project = format!("kitsune-preview-{}", Uuid::new_v4().simple());
-        Self::prepare_project(
-            root,
-            project,
-            program,
-            definition,
-            Some(secrets::Stage::Preview),
-        )
+        if let Some(workspace) = workspace {
+            let source = secrets::Source {
+                directory: workspace.publisher,
+                definition,
+                stage: secrets::Stage::Preview,
+            };
+            Self::prepare_project(
+                &workspace.projects,
+                project,
+                program,
+                definition,
+                Some(source),
+            )
+        } else {
+            Self::prepare_project(&std::env::temp_dir(), project, program, definition, None)
+        }
     }
 
     fn prepare_project(
@@ -136,7 +152,7 @@ impl PreviewStack {
         project: String,
         program: &'static str,
         definition: &ComposePreview,
-        stage: Option<secrets::Stage>,
+        secrets: Option<secrets::Source<'_>>,
     ) -> Result<Self> {
         let directory = root.join(&project);
         let encoded = serde_json::to_vec(&definition.workload)?;
@@ -159,13 +175,8 @@ impl PreviewStack {
             std::fs::write(staging.join("compose.json"), encoded)?;
             std::fs::write(staging.join(".env"), "")?;
             std::fs::write(staging.join("engine"), program)?;
-            if let Some(stage) = stage {
-                secrets::Source {
-                    directory: root,
-                    definition,
-                    stage,
-                }
-                .snapshot(&staging)?;
+            if let Some(secrets) = secrets {
+                secrets.snapshot(&staging)?;
             }
             std::fs::rename(&staging, &directory)?;
             Ok(())

@@ -247,7 +247,7 @@ async fn publish(
     let (directory, connection) = publisher::Connection::read(directory)?;
     let url = release_url(&connection.api_origin, connection.event, challenge)?;
     let token = source::secrets::read_secret()?;
-    let _lock = publisher::lock(&directory)?;
+    let previews = publisher::PreviewWorkspace::open(&directory).await?;
     let repository = publisher::Connection::mirror(&directory);
     source::fetch_mirror(&repository, &connection.branch)?;
     let tip = ReleaseSource::branch_tip(&repository, &connection.branch)?;
@@ -258,8 +258,8 @@ async fn publish(
     let images = build::read_receipt(built_images, &tip, challenge)?;
     let artifact = ComposePreview::load_with_images(&repository, &tip, challenge, &images)?;
     let digest = artifact.digest()?;
-    publisher::recover_previews(&directory).await?;
-    run_preview(&artifact, seconds, &directory).await?;
+    previews.recover().await?;
+    run_preview(&artifact, seconds, Some(&previews)).await?;
     source::fetch_mirror(&repository, &connection.branch)?;
     ensure!(
         ReleaseSource::branch_tip(&repository, &connection.branch)? == tip,

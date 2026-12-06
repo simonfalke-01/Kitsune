@@ -342,34 +342,54 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     let relay_shutdown = shutdown_requested.clone();
     let publish = async {
         while !*shutdown_requested.borrow() {
-            let claim = match refresh_mirror(&mirror, branch).await {
-                Ok(()) if !*shutdown_requested.borrow() => {
-                    claim_job(&client, &url, &token, options.once).await?
-                }
-                Ok(()) => return Ok(()),
+            let previews = match PreviewWorkspace::try_open(&workspace) {
+                Ok(previews) => previews,
                 Err(error) if options.once => return Err(error),
                 Err(error) => {
-                    eprintln!("Could not refresh the release branch. Will try again. {error:#}");
+                    eprintln!(
+                        "Could not open the publication workspace. Will try again. {error:#}"
+                    );
                     None
                 }
             };
-            if let Some(claim) = claim {
-                let preview = preview_claim(
-                    &mirror,
-                    branch,
-                    &workspace,
-                    options.wait_seconds,
-                    connection.builds.as_ref(),
-                    &claim,
-                    &mut shutdown_requested,
-                );
-                let outcome = await_with_lease(preview, &client, &url, &token, &claim).await?;
-                report_outcome(&client, &url, &token, &claim, &outcome)
-                    .await
-                    .context("an unfinished claim can be reclaimed after its lease expires")?;
-                if matches!(outcome, Outcome::Interrupted { .. }) {
-                    return Ok(());
+            if let Some(previews) = previews {
+                let ready = async {
+                    previews.recover().await?;
+                    refresh_mirror(&mirror, branch).await
+                };
+                let claim = match ready.await {
+                    Ok(()) if !*shutdown_requested.borrow() => {
+                        claim_job(&client, &url, &token, options.once).await?
+                    }
+                    Ok(()) => return Ok(()),
+                    Err(error) if options.once => return Err(error),
+                    Err(error) => {
+                        eprintln!(
+                            "Could not prepare the publication workspace. Will try again. {error:#}"
+                        );
+                        None
+                    }
+                };
+                if let Some(claim) = claim {
+                    let preview = preview_claim(
+                        &mirror,
+                        branch,
+                        &previews,
+                        options.wait_seconds,
+                        connection.builds.as_ref(),
+                        &claim,
+                        &mut shutdown_requested,
+                    );
+                    let outcome = await_with_lease(preview, &client, &url, &token, &claim).await?;
+                    report_outcome(&client, &url, &token, &claim, &outcome)
+                        .await
+                        .context("an unfinished claim can be reclaimed after its lease expires")?;
+                    if matches!(outcome, Outcome::Interrupted { .. }) {
+                        return Ok(());
+                    }
                 }
+            } else if options.once {
+                bail!("another preview or publication is running. Retry after it finishes");
             }
             if options.once {
                 return Ok(());
@@ -440,7 +460,8 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     };
     signal.abort();
     if result.is_err()
-        && let Err(error) = recover_previews(&workspace).await
+        && let Ok(Some(previews)) = PreviewWorkspace::try_open(&workspace)
+        && let Err(error) = previews.recover().await
     {
         eprintln!("Could not remove the interrupted preview. {error:#}");
     }
@@ -477,7 +498,64 @@ async fn refresh_mirror(mirror: &Path, branch: &str) -> Result<()> {
         .context("wait for the release mirror refresh")?
 }
 
-pub(super) fn lock(directory: &Path) -> Result<fs::File> {
+pub(super) struct PreviewWorkspace<'a> {
+    pub(super) publisher: &'a Path,
+    pub(super) projects: PathBuf,
+    _lock: fs::File,
+}
+
+impl<'a> PreviewWorkspace<'a> {
+    pub(super) async fn open(publisher: &'a Path) -> Result<Self> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(workspace) = Self::try_open(publisher)? {
+                    return Ok(workspace);
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .context("another preview or publication is running. Retry after it finishes")?
+    }
+
+    fn try_open(publisher: &'a Path) -> Result<Option<Self>> {
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(publisher.join("previews.lock"))?;
+        match lock.try_lock() {
+            Ok(()) => (),
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(error)) => {
+                return Err(error).context("lock the preview workspace");
+            }
+        }
+        let projects = publisher.join("previews");
+        match instance::create_private_directory(&projects) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                ensure!(
+                    fs::symlink_metadata(&projects)?.is_dir(),
+                    "the preview path must be a directory"
+                );
+            }
+            Err(error) => return Err(error).context("create the preview workspace"),
+        }
+        Ok(Some(Self {
+            publisher,
+            projects,
+            _lock: lock,
+        }))
+    }
+
+    pub(super) async fn recover(&self) -> Result<()> {
+        recover_previews(&self.projects).await
+    }
+}
+
+fn lock(directory: &Path) -> Result<fs::File> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -594,7 +672,7 @@ fn jobs_url(origin: &str, event: Uuid) -> String {
 async fn preview_claim(
     repository: &Path,
     branch: &str,
-    workspace: &Path,
+    workspace: &PreviewWorkspace<'_>,
     wait_seconds: u32,
     build_settings: Option<&BuildSettings>,
     claim: &Claim,
@@ -644,7 +722,7 @@ async fn preview_claim(
             return Ok(Outcome::PreviewFailed { lease: claim.lease });
         }
     };
-    let stack = match PreviewStack::prepare(&definition, workspace) {
+    let stack = match PreviewStack::prepare(&definition, Some(workspace)) {
         Ok(stack) => stack,
         Err(error) => {
             eprintln!(
@@ -658,7 +736,13 @@ async fn preview_claim(
         result = stack.verify(&definition, wait_seconds) => Some(result),
         _ = shutdown.wait_for(|requested| *requested) => None,
     };
-    stack.clean().await?;
+    if let Err(error) = stack.clean().await {
+        eprintln!(
+            "Publication {} could not remove its preview. {error:#}",
+            claim.id
+        );
+        return Ok(Outcome::PreviewFailed { lease: claim.lease });
+    }
     match result {
         Some(Ok(())) => {
             refresh_mirror(repository, branch).await?;
@@ -734,7 +818,7 @@ async fn send_outcome(
         .context("report the preview result to Kitsune")
 }
 
-pub(super) async fn recover_previews(workspace: &Path) -> Result<()> {
+async fn recover_previews(workspace: &Path) -> Result<()> {
     for entry in fs::read_dir(workspace)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -775,4 +859,30 @@ pub(super) async fn recover_previews(workspace: &Path) -> Result<()> {
         stack.clean().await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn preview_recovery_does_not_touch_the_agent_workspace() {
+        let root = std::env::temp_dir().join(format!("kit-preview-{}", Uuid::new_v4()));
+        instance::create_private_directory(&root).unwrap();
+        let agent = lock(&root).unwrap();
+        let preview = PreviewWorkspace::try_open(&root).unwrap().unwrap();
+        assert!(PreviewWorkspace::try_open(&root).unwrap().is_none());
+        let staging = format!(".compose-{}", Uuid::new_v4().simple());
+        let instance = root.join(&staging);
+        fs::create_dir(&instance).unwrap();
+        let interrupted_preview = preview.projects.join(&staging);
+        fs::create_dir(&interrupted_preview).unwrap();
+        preview.recover().await.unwrap();
+        assert!(instance.exists());
+        assert!(!interrupted_preview.exists());
+        drop(preview);
+        assert!(PreviewWorkspace::try_open(&root).unwrap().is_some());
+        drop(agent);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
