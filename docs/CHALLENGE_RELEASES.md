@@ -708,12 +708,21 @@ kit orchestrate agents --event "$event_id" < "$operator_token_file"
 ```
 
 Each resident agent checks its container engine and reports about every 10 seconds.
-A report older than 45 seconds marks the host offline. An agent can still reach
-the API while its container engine is unreachable. On the organizer **Instances**
-view, refresh to see these warnings alongside the workload's last known state.
-Pass `--before` with `next_before` to read another page of agents. Check the
-user service and network connection on an offline host, then use
-`kit orchestrate doctor` to verify the local engine and event connection.
+A report older than 45 seconds marks the host offline. On the organizer
+**Instances** view, refresh to see these warnings alongside the workload's
+last known state. Pass `--before` with `next_before` to read another page of
+agents.
+
+| Observation | Recovery |
+| --- | --- |
+| `offline` | Check the challenge host's network and run `kit orchestrate logs` and `restart` on the challenge VPS or over SSH. Wait for a fresh check-in. |
+| `engine_unreachable` | Run `kit orchestrate doctor` to check the provider connection. Restore the container engine on that host. The agent resumes queued work when the engine returns. |
+| Agent `connected` and workload `unhealthy` | Use `kit orchestrate challenge logs` for the affected instance. Check `kit orchestrate challenge stats` while the gateway recovers. |
+
+An agent with an unreachable engine waits before claiming more instance
+work. If the engine drops during provisioning, the operation can resume on
+the same host with its capacity reservation. Cleanup must succeed before the
+platform frees the slot.
 
 ## Set live pool limits
 

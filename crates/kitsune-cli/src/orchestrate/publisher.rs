@@ -468,13 +468,15 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
     };
     let result = if let Some(engine) = connection.runtime_provider.filter(|_| !options.once) {
         let runtime = async {
+            let (available, reachable) = watch::channel(false);
+            let provider = runtime::ProviderConnection { engine, reachable };
             tokio::try_join!(
                 runtime::run(
                     &client,
                     &connection,
                     &token,
                     &workspace,
-                    engine,
+                    provider.clone(),
                     &options,
                     runtime_shutdown.clone()
                 ),
@@ -491,7 +493,7 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
                     &connection,
                     &token,
                     &workspace,
-                    engine,
+                    provider,
                     runtime_shutdown.clone()
                 )),
                 Box::pin(runtime::agents::heartbeat(
@@ -499,6 +501,7 @@ pub(crate) async fn run(options: PublisherOptions) -> Result<()> {
                     &connection,
                     &token,
                     engine,
+                    available,
                     runtime_shutdown
                 )),
             )

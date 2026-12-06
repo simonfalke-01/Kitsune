@@ -192,6 +192,12 @@ impl ComposeEngine {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct ProviderConnection {
+    pub(super) engine: ComposeEngine,
+    pub(super) reachable: watch::Receiver<bool>,
+}
+
 #[derive(Deserialize)]
 struct Work {
     id: Uuid,
@@ -223,10 +229,11 @@ pub(super) async fn run(
     connection: &Connection,
     token: &SecretString,
     workspace: &Path,
-    engine: ComposeEngine,
+    provider: ProviderConnection,
     options: &PublisherOptions,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    let engine = provider.engine;
     let url = format!(
         "{}/api/v1/events/{}/runtime",
         connection.api_origin, connection.event
@@ -238,6 +245,9 @@ pub(super) async fn run(
             _ = interval.tick() => (),
             _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
         }
+        if !*provider.reachable.borrow() {
+            continue;
+        }
         let response = client
             .post(format!("{url}/claim"))
             .bearer_auth(token.expose_secret())
@@ -245,7 +255,10 @@ pub(super) async fn run(
             .send()
             .await;
         let response = match response {
-            Ok(response) if response.status().is_server_error() => {
+            Ok(response)
+                if response.status().is_server_error()
+                    || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS =>
+            {
                 eprintln!(
                     "Runtime instructions unavailable. HTTP {}",
                     response.status()
@@ -266,7 +279,15 @@ pub(super) async fn run(
             .await
             .context("read the runtime instruction")?;
         let result = tokio::select! {
-            result = operate(&mut work, workspace, engine, options.wait_seconds) => result,
+            result = operate(&mut work, workspace, engine, options.wait_seconds) => {
+                match result {
+                    Err(error) if !*provider.reachable.borrow() || !agents::engine_reachable(engine).await => {
+                        eprintln!("Instance {} paused until the container engine returns. {error:#}", work.id);
+                        Ok(Outcome::Interrupted)
+                    }
+                    result => result,
+                }
+            }
             _ = shutdown.wait_for(|requested| *requested) => Ok(Outcome::Interrupted),
         };
         let outcome = match result {
@@ -291,6 +312,10 @@ pub(super) async fn run(
             .await
         {
             Ok(response) if response.status() == reqwest::StatusCode::CONFLICT => (),
+            Ok(response) if response.status().is_server_error()
+                || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                    eprintln!("Could not report runtime work for {}. HTTP {}", work.id, response.status());
+            }
             Ok(response) => {
                 checked_response(response).await?;
             }

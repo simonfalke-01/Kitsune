@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use super::{
     super::{readiness_client, route_ready},
-    ComposeEngine, Connection, PreviewStack, checked_response, instance_project,
+    ComposeEngine, Connection, PreviewStack, ProviderConnection, checked_response,
+    instance_project,
 };
 
 #[derive(Deserialize)]
@@ -41,9 +42,10 @@ pub(crate) async fn run(
     connection: &Connection,
     token: &SecretString,
     workspace: &Path,
-    engine: ComposeEngine,
+    provider: ProviderConnection,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    let engine = provider.engine;
     let url = format!(
         "{}/api/v1/events/{}/runtime/health",
         connection.api_origin, connection.event
@@ -55,6 +57,9 @@ pub(crate) async fn run(
         tokio::select! {
             _ = interval.tick() => (),
             _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
+        }
+        if !*provider.reachable.borrow() {
+            continue;
         }
         let response = client
             .post(&url)

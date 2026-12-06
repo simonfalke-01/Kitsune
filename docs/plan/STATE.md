@@ -308,6 +308,12 @@ Updated: 2026-12-06 (Asia/Singapore)
   platform URL and cloned its own mirror. The fixture kept a separate
   challenge-host user configuration directory and verified the agent
   settings, relay listeners, bandwidth limit, and image build configuration.
+- A split-directory Docker rehearsal distinguished a missing agent check-in,
+  an unreachable engine, and an unhealthy gateway using the CLI. A request
+  queued during the engine outage and resumed with the same lease ID when
+  the engine returned. Pausing one gateway preserved both reserved slots
+  and the other player's connection. Bringing the gateway and then the
+  systemd agent back restored access to the original containers.
 - `kit orchestrate instance start`, `status`, and `stop` exercised the API
   against a live event. A resident Docker agent created a private project from
   the pinned release. The submission API accepted its flag for the owner.

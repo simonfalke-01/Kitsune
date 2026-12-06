@@ -332,6 +332,9 @@ or scaffolding alone.
   - [x] Recheck running Compose gateways from the assigned challenge agent.
         Verify that relay access pauses on degraded health and returns on the
         same instance after recovery while preserving its capacity reservation.
+  - [x] Keep queued leases pending while the agent cannot reach its engine.
+        Rehearse offline agents, engine outages, and unhealthy gateways from
+        both CLI directories and verify recovery on the existing leases.
   - [x] Run the Caddy, Next.js, PostgreSQL, and Redis workload through managed
         Docker Compose. Verify per-lease gateway access, isolated stores,
         persistence through service restarts, and cleanup after stop.

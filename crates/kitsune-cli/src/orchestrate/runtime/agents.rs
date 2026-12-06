@@ -43,11 +43,27 @@ pub(crate) fn name(input: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+pub(super) async fn engine_reachable(engine: ComposeEngine) -> bool {
+    time::timeout(
+        Duration::from_secs(4),
+        Command::new(engine.provider().as_str())
+            .arg("info")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await
+    .is_ok_and(|status| status.is_ok_and(|status| status.success()))
+}
+
 pub(in crate::orchestrate) async fn heartbeat(
     client: &reqwest::Client,
     connection: &Connection,
     token: &SecretString,
     engine: ComposeEngine,
+    provider_available: watch::Sender<bool>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
     let url = format!(
@@ -62,18 +78,8 @@ pub(in crate::orchestrate) async fn heartbeat(
             _ = shutdown.wait_for(|requested| *requested) => return Ok(()),
         }
         let check_in = async {
-            let reachable = time::timeout(
-                Duration::from_secs(4),
-                Command::new(engine.provider().as_str())
-                    .arg("info")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .kill_on_drop(true)
-                    .status(),
-            )
-            .await
-            .is_ok_and(|status| status.is_ok_and(|status| status.success()));
+            let reachable = engine_reachable(engine).await;
+            provider_available.send_replace(reachable);
             client.put(&url).bearer_auth(token.expose_secret())
                 .json(&json!({"provider":engine,"name":connection.agent_name,"provider_reachable":reachable}))
                 .send().await
