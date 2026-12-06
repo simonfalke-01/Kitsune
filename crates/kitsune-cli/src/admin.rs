@@ -1,4 +1,6 @@
-//! First-run administration through the same setup endpoint as the web app.
+//! First-run administration and account credentials through the platform API.
+
+pub(crate) mod token;
 
 use std::{
     io::{self, IsTerminal as _, Read as _},

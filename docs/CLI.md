@@ -20,6 +20,7 @@ explicit path when you manage more than one instance.
 | `kit metrics set --port <port>`, `kit metrics disable`         | Configure the loopback Prometheus listener. Run `kit up` to apply the change                                                                                                       |
 | `kit doctor --directory <directory>`                          | Check API and PostgreSQL readiness and report whether first-run setup is required                                                                                                 |
 | `kit admin create --directory <directory>`                    | Create the first administrator and organization. Pass the password on standard input                                                                                              |
+| `kit admin token create`, `list`, `revoke`                     | Manage tokens for a local account. Supply the password and any MFA code on standard input. `create` saves the token in a new private file. |
 | `kit down --directory <directory>`                            | Stop the instance and retain its containers, logs, and data                                                                                                                       |
 | `kit backup --directory <directory> --output <new-directory>` | Snapshot a running Compose instance into a private directory with a checksum manifest                                                                                             |
 | `kit restore <backup> --directory <new-directory>`            | Verify a backup and restore it into a separate Compose project. Start the restored project with `kit up`                                                                          |
@@ -43,6 +44,28 @@ Use the same release of `kit` to restore a backup. For an isolated recovery
 check, select an unused local port with `--port`. The restore uses the images
 recorded in the backup. Pass `--skip-pull` when those images are already
 available locally. [Backups and restoration](DEPLOYMENT.md#backups-and-restoration)
+
+### Manage API tokens
+
+Use a local account with the required permissions. Each command signs in,
+performs the operation, and signs out. Provide the password on the first line
+of standard input. For an account with MFA, provide its TOTP or recovery code
+on the second line. Use `--directory` or the [saved platform URL](#choose-the-platform-url).
+
+```sh
+kit admin token create --organization foxden --email owner@example.org \
+  --name 'Challenge host' --event "$event_id" --scope challenge_manage \
+  --scope instance_manage --expires-in-days 14 --output ./agent.token \
+  < "$credentials_file"
+kit admin token list --organization foxden --email owner@example.org \
+  < "$credentials_file"
+kit admin token revoke --organization foxden --email owner@example.org \
+  --id "$token_id" < "$credentials_file"
+```
+
+Use a fresh code for each invocation with MFA. `create` refuses an existing
+output path. It prints the token ID and saves the bearer value only to the
+specified file. Keep the token and any input credential file private.
 
 ## Validate and link challenge sources
 

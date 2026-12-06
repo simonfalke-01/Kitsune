@@ -308,6 +308,11 @@ Updated: 2026-12-06 (Asia/Singapore)
   platform URL and cloned its own mirror. The fixture kept a separate
   challenge-host user configuration directory and verified the agent
   settings, relay listeners, bandwidth limit, and image build configuration.
+- On a fresh PostgreSQL-backed platform, an archived CLI created, listed, and
+  revoked an API token without a browser. The token was usable before revocation,
+  stayed in a mode-0600 file, and the CLI refused to overwrite that path. The CLI
+  closed each temporary session. With MFA enabled, password-only login failed
+  and a recovery code on the second input line worked.
 - A split-directory Docker rehearsal distinguished a missing agent check-in,
   an unreachable engine, and an unhealthy gateway using the CLI. A request
   queued during the engine outage and resumed with the same lease ID when

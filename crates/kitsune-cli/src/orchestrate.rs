@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::{config, instance};
 
-fn platform_origin(directory: Option<&Path>) -> Result<String> {
+pub(crate) fn platform_origin(directory: Option<&Path>) -> Result<String> {
     let target = directory.unwrap_or_else(|| Path::new("."));
     if let Some(connection) = publisher::Connection::configured(target)? {
         return config::api_origin(&connection.api_origin);
@@ -86,7 +86,7 @@ async fn print_release(response: reqwest::Response) -> Result<()> {
     Ok(())
 }
 
-async fn checked_response(response: reqwest::Response) -> Result<reqwest::Response> {
+pub(crate) async fn checked_response(response: reqwest::Response) -> Result<reqwest::Response> {
     if !response.status().is_success() {
         let status = response.status();
         let error: serde_json::Value = response.json().await.unwrap_or_default();

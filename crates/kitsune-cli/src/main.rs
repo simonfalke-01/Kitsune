@@ -225,6 +225,11 @@ enum AdminCommand {
         #[arg(long)]
         email: String,
     },
+    /// Create, list, or revoke API tokens for a local account.
+    Token {
+        #[command(subcommand)]
+        command: admin::token::Command,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -312,25 +317,25 @@ async fn main() -> Result<()> {
                 .await?;
             }
         },
-        Command::Admin {
-            command:
-                AdminCommand::Create {
-                    directory,
-                    organization_name,
-                    organization_slug,
-                    display_name,
-                    email,
-                },
-        } => {
-            admin::create(
-                &directory,
-                &organization_name,
-                &organization_slug,
-                &display_name,
-                &email,
-            )
-            .await?;
-        }
+        Command::Admin { command } => match command {
+            AdminCommand::Create {
+                directory,
+                organization_name,
+                organization_slug,
+                display_name,
+                email,
+            } => {
+                admin::create(
+                    &directory,
+                    &organization_name,
+                    &organization_slug,
+                    &display_name,
+                    &email,
+                )
+                .await?;
+            }
+            AdminCommand::Token { command } => admin::token::run(command).await?,
+        },
         Command::Version => {
             println!(
                 "kit {} (OpenAPI 3.1, schema {})",

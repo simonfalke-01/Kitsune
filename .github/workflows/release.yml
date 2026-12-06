@@ -116,9 +116,20 @@ jobs:
           grep -Fq '/api/v1/events' endpoints.html
           curl --fail --silent --show-error --location http://localhost:53000/api/docs --output swagger.html
           grep -Fq 'Swagger UI' swagger.html
-          openssl rand -hex 24 | ./kit admin create --directory release-smoke \
+          umask 077
+          openssl rand -hex 24 > release-owner.password
+          ./kit admin create --directory release-smoke \
             --organization-name 'Release Smoke' --organization-slug release-smoke \
-            --display-name 'Release Owner' --email release-owner@example.invalid
+            --display-name 'Release Owner' --email release-owner@example.invalid < release-owner.password
+          ./kit admin token create --directory release-smoke --organization release-smoke \
+            --email release-owner@example.invalid --name 'Release smoke' --scope event_read \
+            --expires-in-days 1 --output release-smoke.token < release-owner.password
+          test "$(stat -c '%a' release-smoke.token)" = 600
+          token_id=$(./kit admin token list --directory release-smoke --organization release-smoke \
+            --email release-owner@example.invalid < release-owner.password | jq -er '.[0].id')
+          ./kit admin token revoke --directory release-smoke --organization release-smoke \
+            --email release-owner@example.invalid --id "$token_id" < release-owner.password
+          rm release-owner.password release-smoke.token
           ./kit doctor --directory release-smoke
           ./kit backup --directory release-smoke --output release-smoke-backup
           ./kit restore release-smoke-backup --directory release-smoke-restored --port 53001 --metrics-port 53003 --skip-pull

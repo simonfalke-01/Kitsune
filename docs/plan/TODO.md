@@ -472,6 +472,8 @@ or scaffolding alone.
       files on rerun and allow the operator to point `kit up` at the directory
       from another working directory.
 - [x] Expose first-administrator creation and readiness diagnostics in `kit`.
+- [x] Create, inspect, and revoke scoped operator and agent tokens through
+      `kit admin token`. Use the platform's local-account login and MFA.
       Verify from a fresh instance with supplied OCI images through organizer
       sign-in.
 - [x] Build the Compose API and web images and exercise the single-host
