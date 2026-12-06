@@ -131,6 +131,34 @@ jobs:
             | jq -e --arg id "$event_id" 'any(.[]; .id == $id and .state == "draft")'
           ./kit orchestrate event state --directory release-smoke --event "$event_id" \
             --state live < release-smoke.token | jq -e '.state == "live"'
+          ./kit profile status --directory release-smoke | grep -Fx lean
+          ./kit profile set scale --directory release-smoke
+          ./kit up --directory release-smoke
+          ./kit profile status --directory release-smoke | grep -Fx scale
+          ./kit status --directory release-smoke | grep -F 'redis'
+          ./kit status --directory release-smoke | grep -F 'nats'
+          docker compose --project-directory release-smoke --file release-smoke/compose.yaml \
+            --env-file release-smoke/.env --file release-smoke/compose.scale.yaml exec -T redis \
+            redis-cli SET kitsune-profile-smoke retained
+          ./kit profile set lean --directory release-smoke
+          ./kit up --directory release-smoke
+          ./kit status --directory release-smoke > release-smoke-services.txt
+          if grep -Eq '[[:space:]](redis|nats)[[:space:]]' release-smoke-services.txt; then
+            cat release-smoke-services.txt
+            exit 1
+          fi
+          instance_id=$(sed -n 's/^KIT_INSTANCE_ID=//p' release-smoke/.env)
+          docker volume inspect "kitsune-${instance_id}_redis-data" "kitsune-${instance_id}_nats-data"
+          ./kit profile set scale --directory release-smoke
+          ./kit up --directory release-smoke
+          ./kit status --directory release-smoke | grep -F 'redis'
+          test "$(docker compose --project-directory release-smoke --file release-smoke/compose.yaml \
+            --env-file release-smoke/.env --file release-smoke/compose.scale.yaml exec -T redis \
+            redis-cli GET kitsune-profile-smoke)" = retained
+          ./kit profile set lean --directory release-smoke
+          ./kit up --directory release-smoke
+          ./kit orchestrate event list --directory release-smoke < release-smoke.token \
+            | jq -e --arg id "$event_id" 'any(.[]; .id == $id and .state == "live")'
           token_id=$(./kit admin token list --directory release-smoke --organization release-smoke \
             --email release-owner@example.invalid < release-owner.password | jq -er '.[0].id')
           ./kit admin token revoke --directory release-smoke --organization release-smoke \
