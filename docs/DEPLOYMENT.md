@@ -84,6 +84,25 @@ When testing images already loaded on the host, supply both `--api-image` and
 `KITSUNE_API_ORIGIN=http://api:3001` at build time.
 [Developer references](REFERENCE.md#work-on-kitsune-locally)
 
+## Change the performance profile
+
+`kit profile status` shows the profile saved for the next start. Change it
+with `kit profile set`, then run `kit up` to apply it. The API restarts when
+its adapter settings change. Use a maintenance window during an event.
+
+```sh
+kit profile status --directory ./my-event
+kit profile set scale --directory ./my-event
+kit up --directory ./my-event
+kit doctor --directory ./my-event
+```
+
+Switch back with `kit profile set lean` followed by `kit up`. The Lean
+profile removes the Redis and JetStream containers and retains their volumes
+for a later switch back to Scale. PostgreSQL keeps the competition data under
+both profiles. After switching, use `kit status` to verify the services and
+`kit doctor` to verify platform readiness.
+
 ## Bootstrap the organizer
 
 Create the first administrator after `kit doctor` reports readiness.
@@ -128,7 +147,7 @@ named staff accounts. Typical grants are `challenge_manage` to authors,
 `audit_read` to auditors. Verify each grant using a staff account before
 registration opens. [Manage accounts and permissions](ORGANIZERS.md#manage-accounts-and-permissions)
 
-The installed CLI configures the deployment profile, public origin, Git source,
+The installed CLI configures the [deployment profile](#change-the-performance-profile), public origin, Git source,
 webhook signing key, and protected challenge answers.
 [Set up challenge orchestration](CHALLENGE_RELEASES.md#set-up-challenge-delivery)
 

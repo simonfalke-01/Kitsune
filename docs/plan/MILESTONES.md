@@ -38,7 +38,9 @@ Each exit criterion requires passing focused tests and ledger evidence.
   and plugin management in the CLI and web.
 - [ ] 11 — Lean/full profiles and zero-configuration bootstrap work.
   Interactive `kit init` offers built-in cache and event bus or a scale
-  profile with configured Redis and NATS JetStream.
+  profile with configured Redis and NATS JetStream. Switch an installed
+  Compose instance between Lean and Scale through `kit` and verify that
+  returning to Scale reuses its adapter volumes.
 - [ ] 12 — All player/admin/auth surfaces, including a polished live-ops and
   system/instance-health workspace, design library, theming, i18n, responsive
   behavior, and WCAG AA pass with neutral mascot slots.
